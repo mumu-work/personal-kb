@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light" />
+  <title>知识库 · 本地版</title>
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- 左侧：类型导航 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">知</span>
+        <div class="brand-text">
+          <strong>知识库</strong>
+          <small>本地存储 · 无需联网</small>
+        </div>
+      </div>
+
+      <nav class="nav" id="type-nav" aria-label="按类型筛选"></nav>
+
+      <div class="sidebar-foot">
+        <p class="tip">数据只存在这台电脑的浏览器里。定期点「导出」留一份 JSON 备份。</p>
+      </div>
+    </aside>
+
+    <!-- 右侧：主区域 -->
+    <main class="main">
+      <!-- 列表视图 -->
+      <section class="view" id="view-list">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1 id="list-title">全部条目</h1>
+            <span class="muted" id="list-count">0 条</span>
+          </div>
+          <div class="topbar-actions">
+            <input id="search" class="search" type="search" placeholder="搜索标题 / 正文 / 标签" autocomplete="off" />
+            <button class="btn ghost" id="btn-import" type="button">导入</button>
+            <button class="btn ghost" id="btn-export" type="button">导出</button>
+            <button class="btn primary" id="btn-new" type="button">新建</button>
+          </div>
+        </header>
+
+        <div class="list" id="list"></div>
+
+        <div class="empty" id="empty" hidden>
+          <div class="empty-icon">◇</div>
+          <h2 id="empty-title">还没有任何记录</h2>
+          <p id="empty-desc" class="muted">点右上角「新建」，写下第一条复盘或笔记。</p>
+          <button class="btn primary" id="empty-cta" type="button">新建第一条</button>
+        </div>
+      </section>
+
+      <!-- 编辑器视图 -->
+      <section class="view" id="view-editor" hidden>
+        <header class="topbar">
+          <div class="topbar-title">
+            <h2 id="editor-title">新建条目</h2>
+          </div>
+          <div class="topbar-actions">
+            <button class="btn ghost" id="btn-back" type="button">返回</button>
+            <button class="btn danger ghost" id="btn-delete" type="button" hidden>删除</button>
+            <button class="btn primary" id="btn-save" type="button">保存</button>
+          </div>
+        </header>
+
+        <form class="editor" id="editor-form" autocomplete="off">
+          <input id="f-title" class="input-title" type="text" placeholder="标题" maxlength="120" />
+          <div class="editor-meta">
+            <label class="field">
+              <span>类型</span>
+              <select id="f-type"></select>
+            </label>
+            <label class="field grow">
+              <span>标签</span>
+              <input id="f-tags" type="text" placeholder="用逗号或空格分隔，例如：需求 评审" />
+            </label>
+          </div>
+          <textarea id="f-content" class="editor-body" placeholder="正文。支持 Markdown 语法书写，当前按纯文本展示。"></textarea>
+          <div class="editor-foot muted" id="editor-hint"></div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <input type="file" id="file-input" accept=".json,application/json" hidden />
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="assets/js/store.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>
