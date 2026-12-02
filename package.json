@@ -5,6 +5,9 @@
   "description": "本地优先的个人知识库：工作记录 / 学习笔记 / 面试复盘 / 成长沉淀",
   "scripts": {
     "test": "node tests/store.test.cjs",
+    "test:rules": "node tests/rules-check.cjs",
+    "test:persist": "node tests/persistence-check.cjs",
+    "test:all": "node tests/store.test.cjs && node tests/rules-check.cjs && node tests/persistence-check.cjs",
     "serve": "python -m http.server 8080"
   },
   "dependencies": {},
