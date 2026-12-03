@@ -46,7 +46,11 @@ check('无构建链、无 node_modules', () => {
 });
 
 check('代码里没有硬编码密钥', () => {
-  const files = git('ls-files').split('\n').filter((f) => /\.(js|cjs|html|json|md)$/.test(f));
+  // git ls-files 会列出"已跟踪但已在工作区删除"的文件，读之前先确认还在磁盘上
+  const files = git('ls-files').split('\n')
+    .filter((f) => /\.(js|cjs|html|json|md)$/.test(f))
+    .filter((f) => fs.existsSync(path.join(ROOT, f)));
+  // publishableKey 是公开可嵌入前端的可发布密钥，不属于机密，故不列入
   const patterns = [/AKID[0-9A-Za-z]{10,}/, /sk-[A-Za-z0-9]{20,}/, /BEGIN (RSA )?PRIVATE KEY/, /password\s*[:=]\s*['"][^'"]+['"]/i];
   const hits = [];
   files.forEach((f) => {
@@ -59,8 +63,18 @@ check('代码里没有硬编码密钥', () => {
 });
 
 check('数据层不碰 DOM（分层约束）', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'assets', 'js', 'store.js'), 'utf8');
-  assert.ok(!/document\.|window\.localStorage/.test(src), 'store.js 里出现了 DOM/浏览器 API');
+  const files = ['logic.js', 'repo.js', 'q-cloud.js', 'q-mem.js'];
+  const bad = [];
+  files.forEach((f) => {
+    const src = fs.readFileSync(path.join(ROOT, 'assets', 'js', f), 'utf8');
+    if (/document\.|window\.localStorage|sessionStorage/.test(src)) bad.push(f);
+  });
+  assert.strictEqual(bad.length, 0, '这些文件里出现了 DOM/浏览器存储：' + bad.join(', '));
+});
+
+check('界面层不直接拼 SQL / 不内联 owner_id', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'assets', 'js', 'app.js'), 'utf8');
+  assert.ok(!/owner_id/.test(src), 'app.js 里出现 owner_id：归属必须由数据库 DEFAULT auth.uid() 决定');
 });
 
 /* --- 三、提交纪律 --- */

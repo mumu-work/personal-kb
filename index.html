@@ -2,83 +2,30 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light" />
-  <title>知识与复盘库</title>
+  <meta name="theme-color" content="#F6F4EF" />
+  <title>知返 · 个人知识与复盘库</title>
   <link rel="stylesheet" href="assets/css/app.css" />
 </head>
 <body>
-  <div class="page">
-    <header class="topbar">
-      <div class="brand">
-        <span class="mark">知</span>
-        <div class="brand-text">
-          <h1>知识与复盘库</h1>
-          <p>本地存储 · 数据自持</p>
-        </div>
-      </div>
-      <div class="actions">
-        <button class="chip" id="btn-pending" type="button" hidden>
-          待确认 <b id="pending-n">0</b>
-        </button>
-        <button class="btn ghost" id="btn-import" type="button">导入备份</button>
-        <button class="btn primary" id="btn-new" type="button">新建模块</button>
-      </div>
-    </header>
-
-    <main class="main">
-      <div class="section-head">
-        <h2>全部模块</h2>
-        <p id="summary">0 个模块 · 0 个节点</p>
-      </div>
-
-      <div class="grid" id="grid"></div>
-
-      <div class="empty" id="empty" hidden>
-        <div class="empty-ring"></div>
-        <h2>还没有模块</h2>
-        <p>模块是知识库的骨架：一个主题一个模块，下面再分章、节、知识点。<br />先建一个，或者直接导入旧备份。</p>
-        <div class="empty-actions">
-          <button class="btn primary" id="empty-new" type="button">新建第一个模块</button>
-          <button class="btn ghost" id="empty-import" type="button">导入备份</button>
-        </div>
-      </div>
-    </main>
-
-    <footer class="foot">
-      <span>数据只存在这台电脑的浏览器里</span>
-      <span class="dot"></span>
-      <span>建议每周导出一次备份</span>
-    </footer>
+  <div class="boot" id="boot">
+    <div class="boot-mark">知</div>
+    <p id="boot-text">正在连接数据库…</p>
   </div>
 
-  <dialog class="sheet" id="dlg-module">
-    <form method="dialog" id="form-module">
-      <h2 id="dlg-title">新建模块</h2>
-      <label class="field">
-        <span>模块名<i>必填</i></span>
-        <input id="f-name" type="text" maxlength="40" placeholder="例如：产品方法论" autocomplete="off" />
-      </label>
-      <label class="field">
-        <span>一句话简介</span>
-        <input id="f-intro" type="text" maxlength="80" placeholder="选填，卡片上会显示" autocomplete="off" />
-      </label>
-      <label class="field">
-        <span>备注</span>
-        <input id="f-note" type="text" maxlength="80" placeholder="选填，只在这里可见" autocomplete="off" />
-      </label>
-      <p class="form-error" id="form-error" hidden></p>
-      <div class="sheet-actions">
-        <button class="btn ghost" type="button" id="dlg-cancel">取消</button>
-        <button class="btn primary" type="submit" id="dlg-submit">创建</button>
-      </div>
-    </form>
-  </dialog>
+  <div class="app" id="app" hidden></div>
 
-  <input type="file" id="file-input" accept=".json,application/json" hidden />
-  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="toast-wrap" id="toast-wrap" aria-live="polite"></div>
 
-  <script src="assets/js/core.js"></script>
-  <script src="assets/js/home.js"></script>
+  <dialog class="dlg" id="dlg"></dialog>
+
+  <script src="assets/vendor/workbuddy-cloud.global.js"></script>
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/sdk.js"></script>
+  <script src="assets/js/logic.js"></script>
+  <script src="assets/js/q-cloud.js"></script>
+  <script src="assets/js/repo.js"></script>
+  <script src="assets/js/app.js"></script>
 </body>
 </html>

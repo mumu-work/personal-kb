@@ -1,0 +1,181 @@
+/**
+ * 端到端真登录验证（OTP 版，需真实邮箱）
+ *
+ * 用法：
+ *   node tests/live-auth.cjs <url> <email>            # 第一步：发码，去邮箱取 6 位数字
+ *   node tests/live-auth.cjs <url> <email> <code>     # 第二步：校验 + 全链路验证
+ *
+ * 带 code 时会验证：
+ *   1) 验证码能换到真实会话（服务端签发，不是前端伪造）
+ *   2) 登录后写入一条独有标记串，读回一致
+ *   3) 清空浏览器存储 + 重新加载页面 → 数据仍在（证明存在服务端，不在浏览器）
+ *   4) 退出登录后读不到（账号隔离的服务端前提）
+ * 运行结束打印标记串与账号，便于用数据库侧交叉核对。
+ */
+'use strict';
+const { spawn, execSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const URL_ARG = process.argv[2] || 'https://zhifan-kb-67938.app.workbuddy.host/?sharecode=QO6RGSJCVX';
+const EMAIL = process.argv[3] || '';
+const CODE = process.argv[4] || '';
+const PROFILE = path.join(os.tmpdir(), 'kb-auth-profile');
+const CANDIDATES = [
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe'
+];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+if (!EMAIL) {
+  console.error('用法：node tests/live-auth.cjs <url> <email> [code]');
+  process.exit(1);
+}
+
+function connect(url) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    let id = 0;
+    const pending = new Map();
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.id && pending.has(m.id)) {
+        const { ok, fail } = pending.get(m.id);
+        pending.delete(m.id);
+        m.error ? fail(new Error(m.error.message)) : ok(m.result);
+      }
+    };
+    ws.onerror = reject;
+    ws.onopen = () => resolve({
+      send: (method, params) => new Promise((ok, fail) => {
+        const mid = ++id;
+        pending.set(mid, { ok, fail });
+        ws.send(JSON.stringify({ id: mid, method, params: params || {} }));
+      }),
+      close: () => ws.close()
+    });
+  });
+}
+
+(async function main() {
+  const browser = CANDIDATES.find((p) => fs.existsSync(p));
+  if (!browser) { console.error('找不到 Edge/Chrome'); process.exit(0); }
+  fs.rmSync(PROFILE, { recursive: true, force: true });
+
+  const port = 9800 + Math.floor(Math.random() * 90);
+  const proc = spawn(browser, [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--no-sandbox', '--remote-debugging-port=' + port,
+    '--user-data-dir=' + PROFILE, URL_ARG
+  ], { stdio: 'ignore' });
+
+  let c;
+  let failed = 0;
+  const say = (ok, msg) => {
+    console.log('  ' + (ok ? 'PASS' : 'FAIL') + '  ' + msg);
+    if (!ok) failed++;
+  };
+
+  try {
+    let page;
+    for (let i = 0; i < 80 && !page; i++) {
+      try {
+        const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+        page = list.find((t) => t.type === 'page' && !/^devtools/.test(t.url));
+      } catch (e) { /* wait */ }
+      if (!page) await sleep(300);
+    }
+    c = await connect(page.webSocketDebuggerUrl);
+    await c.send('Runtime.enable');
+    await c.send('Page.enable');
+    await c.send('Page.navigate', { url: URL_ARG });
+
+    const ev = async (expr) => {
+      const r = await c.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+      if (r.exceptionDetails) return { __err: r.exceptionDetails.text + ' ' + ((r.exceptionDetails.exception || {}).description || '') };
+      return r.result.value;
+    };
+
+    for (let i = 0; i < 60; i++) { await sleep(300); if (await ev('!!window.KBCloud')) break; }
+    say((await ev('typeof window.KBCloud')) === 'object', '云 SDK 就绪');
+
+    // 第一步：只发码
+    if (!CODE) {
+      const sent = await ev(`(async function(){
+        try {
+          var r = await window.KBCloud.auth.signInWithOtp({ email: ${JSON.stringify(EMAIL)} });
+          if (r && r.error) return { error: r.error.message || String(r.error.code || r.error) };
+          return { ok: true, vid: r && r.data ? (r.data.verificationId || '').slice(0, 24) + '…' : null, existing: r && r.data ? r.data.isExistingUser : null };
+        } catch (e) { return { thrown: String(e.message || e) }; }
+      })()`);
+      say(!!sent.ok, '验证码已发出（发往 ' + EMAIL + '）' + JSON.stringify(sent));
+      console.log('\n下一步：去邮箱取 6 位验证码，然后运行');
+      console.log('  node tests/live-auth.cjs "' + URL_ARG + '" "' + EMAIL + '" <6位验证码>');
+      if (failed) process.exitCode = 1;
+      return;
+    }
+
+    // 第二步：真发码 → 验证码换会话
+    const login = await ev(`(async function(){
+      try {
+        var s = await window.KBCloud.auth.signInWithOtp({ email: ${JSON.stringify(EMAIL)} });
+        if (s && s.error) return { step: 'send', error: s.error.message || String(s.error.code || s.error) };
+        var v = s.data;
+        var r = await v.verify({ token: ${JSON.stringify(CODE)} });
+        if (r && r.error) return { step: 'verify', error: r.error.message || String(r.error.code || r.error) };
+        var g = await window.KBCloud.auth.getSession();
+        var sess = g && g.data ? (g.data.session || g.data) : null;
+        return { ok: true, uid: sess && sess.user ? sess.user.id : null, hasSession: !!sess };
+      } catch (e) { return { step: 'thrown', thrown: String(e.message || e) }; }
+    })()`);
+    say(!!login.ok, '验证码换到了真实会话 uid=' + (login.uid || JSON.stringify(login)));
+    if (!login.ok) throw new Error('登录失败，后续无法验证');
+
+    const MARK = 'AUTH-PROBE-' + Date.now();
+    const w = await ev(`(async function(){
+      var r = await window.KBCloud.database.from('modules').insert({ name: ${JSON.stringify(MARK)} }).select();
+      if (r.error) return { error: r.error.code || r.error.message };
+      return { rows: (r.data || []).length, owner: r.data && r.data[0] ? r.data[0].owner_id : null };
+    })()`);
+    say(w.rows === 1, '登录后写入成功 ' + JSON.stringify(w));
+    say(!!w.owner && w.owner !== 'anon', 'owner_id 由服务端填成真实用户（不是 anon）：' + w.owner);
+
+    // 清存储 + 重载，模拟另一台设备：所有状态重建，只能从服务端拿
+    await ev('try{localStorage.clear();sessionStorage.clear();}catch(e){}');
+    await c.send('Page.reload', { ignoreCache: true });
+    await sleep(500);
+    for (let i = 0; i < 60; i++) { await sleep(300); if (await ev('!!window.KBCloud')) break; }
+
+    const after = await ev(`(async function(){
+      var g = await window.KBCloud.auth.getSession();
+      var sess = g && g.data ? (g.data.session || g.data) : null;
+      var r = await window.KBCloud.database.from('modules').select('*').eq('name', ${JSON.stringify(MARK)});
+      return { sessionKept: !!sess, rows: (r.data || []).length, error: r.error ? (r.error.code || r.error.message) : null };
+    })()`);
+    say(after.sessionKept, '清空本地存储后重载，登录态由服务端会话恢复');
+    say(after.rows === 1, '清空本地存储后数据仍在（确实存服务端）' + JSON.stringify(after));
+
+    await ev('window.KBCloud.auth.signOut()');
+    await sleep(800);
+    const out = await ev(`(async function(){
+      var r = await window.KBCloud.database.from('modules').select('*').eq('name', ${JSON.stringify(MARK)});
+      return { rows: (r.data || []).length, error: r.error ? (r.error.code || r.error.message) : null };
+    })()`);
+    say(out.rows === 0, '退出登录后读不到（隔离的服务端前提）' + JSON.stringify(out));
+
+    console.log('\n标记串：' + MARK + '（可在数据库交叉核对 owner_id）');
+    console.log(failed ? '\n' + failed + ' 项未通过' : '\n真登录端到端验证通过');
+    if (failed) process.exitCode = 1;
+  } catch (e) {
+    console.error('FAIL ' + e.message);
+    process.exitCode = 1;
+  } finally {
+    if (c) { try { await c.send('Browser.close'); } catch (e) {} }
+    await sleep(300);
+    try { proc.kill(); } catch (e) {}
+    try { execSync('taskkill /PID ' + proc.pid + ' /T /F', { stdio: 'ignore' }); } catch (e) {}
+    try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch (e) {}
+  }
+})();

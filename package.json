@@ -1,14 +1,13 @@
 {
-  "name": "personal-knowledge-base",
-  "version": "0.1.0",
+  "name": "zhifan-kb",
+  "version": "0.2.0",
   "private": true,
-  "description": "本地优先的个人知识库：工作记录 / 学习笔记 / 面试复盘 / 成长沉淀",
+  "description": "知返 · 个人知识与复盘库（静态前端 + 云数据库）",
   "scripts": {
-    "test": "node tests/store.test.cjs",
-    "test:core": "node tests/core.test.cjs",
+    "test": "node tests/probe.test.cjs",
     "test:rules": "node tests/rules-check.cjs",
-    "test:persist": "node tests/persistence-check.cjs",
-    "test:all": "node tests/store.test.cjs && node tests/core.test.cjs && node tests/rules-check.cjs && node tests/persistence-check.cjs",
+    "test:ui": "node tests/ui-smoke.cjs",
+    "test:all": "node tests/probe.test.cjs && node tests/rules-check.cjs",
     "serve": "python -m http.server 8080"
   },
   "dependencies": {},
