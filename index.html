@@ -4,91 +4,81 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light" />
-  <title>知识库 · 本地版</title>
-  <link rel="stylesheet" href="assets/css/style.css" />
+  <title>知识与复盘库</title>
+  <link rel="stylesheet" href="assets/css/app.css" />
 </head>
 <body>
-  <div class="app">
-    <!-- 左侧：类型导航 -->
-    <aside class="sidebar">
+  <div class="page">
+    <header class="topbar">
       <div class="brand">
-        <span class="brand-mark">知</span>
+        <span class="mark">知</span>
         <div class="brand-text">
-          <strong>知识库</strong>
-          <small>本地存储 · 无需联网</small>
+          <h1>知识与复盘库</h1>
+          <p>本地存储 · 数据自持</p>
         </div>
       </div>
-
-      <nav class="nav" id="type-nav" aria-label="按类型筛选"></nav>
-
-      <div class="sidebar-foot">
-        <p class="tip">数据只存在这台电脑的浏览器里。定期点「导出」留一份 JSON 备份。</p>
+      <div class="actions">
+        <button class="chip" id="btn-pending" type="button" hidden>
+          待确认 <b id="pending-n">0</b>
+        </button>
+        <button class="btn ghost" id="btn-import" type="button">导入备份</button>
+        <button class="btn primary" id="btn-new" type="button">新建模块</button>
       </div>
-    </aside>
+    </header>
 
-    <!-- 右侧：主区域 -->
     <main class="main">
-      <!-- 列表视图 -->
-      <section class="view" id="view-list">
-        <header class="topbar">
-          <div class="topbar-title">
-            <h1 id="list-title">全部条目</h1>
-            <span class="muted" id="list-count">0 条</span>
-          </div>
-          <div class="topbar-actions">
-            <input id="search" class="search" type="search" placeholder="搜索标题 / 正文 / 标签" autocomplete="off" />
-            <button class="btn ghost" id="btn-import" type="button">导入</button>
-            <button class="btn ghost" id="btn-export" type="button">导出</button>
-            <button class="btn primary" id="btn-new" type="button">新建</button>
-          </div>
-        </header>
+      <div class="section-head">
+        <h2>全部模块</h2>
+        <p id="summary">0 个模块 · 0 个节点</p>
+      </div>
 
-        <div class="list" id="list"></div>
+      <div class="grid" id="grid"></div>
 
-        <div class="empty" id="empty" hidden>
-          <div class="empty-icon">◇</div>
-          <h2 id="empty-title">还没有任何记录</h2>
-          <p id="empty-desc" class="muted">点右上角「新建」，写下第一条复盘或笔记。</p>
-          <button class="btn primary" id="empty-cta" type="button">新建第一条</button>
+      <div class="empty" id="empty" hidden>
+        <div class="empty-ring"></div>
+        <h2>还没有模块</h2>
+        <p>模块是知识库的骨架：一个主题一个模块，下面再分章、节、知识点。<br />先建一个，或者直接导入旧备份。</p>
+        <div class="empty-actions">
+          <button class="btn primary" id="empty-new" type="button">新建第一个模块</button>
+          <button class="btn ghost" id="empty-import" type="button">导入备份</button>
         </div>
-      </section>
-
-      <!-- 编辑器视图 -->
-      <section class="view" id="view-editor" hidden>
-        <header class="topbar">
-          <div class="topbar-title">
-            <h2 id="editor-title">新建条目</h2>
-          </div>
-          <div class="topbar-actions">
-            <button class="btn ghost" id="btn-back" type="button">返回</button>
-            <button class="btn danger ghost" id="btn-delete" type="button" hidden>删除</button>
-            <button class="btn primary" id="btn-save" type="button">保存</button>
-          </div>
-        </header>
-
-        <form class="editor" id="editor-form" autocomplete="off">
-          <input id="f-title" class="input-title" type="text" placeholder="标题" maxlength="120" />
-          <div class="editor-meta">
-            <label class="field">
-              <span>类型</span>
-              <select id="f-type"></select>
-            </label>
-            <label class="field grow">
-              <span>标签</span>
-              <input id="f-tags" type="text" placeholder="用逗号或空格分隔，例如：需求 评审" />
-            </label>
-          </div>
-          <textarea id="f-content" class="editor-body" placeholder="正文。支持 Markdown 语法书写，当前按纯文本展示。"></textarea>
-          <div class="editor-foot muted" id="editor-hint"></div>
-        </form>
-      </section>
+      </div>
     </main>
+
+    <footer class="foot">
+      <span>数据只存在这台电脑的浏览器里</span>
+      <span class="dot"></span>
+      <span>建议每周导出一次备份</span>
+    </footer>
   </div>
+
+  <dialog class="sheet" id="dlg-module">
+    <form method="dialog" id="form-module">
+      <h2 id="dlg-title">新建模块</h2>
+      <label class="field">
+        <span>模块名<i>必填</i></span>
+        <input id="f-name" type="text" maxlength="40" placeholder="例如：产品方法论" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>一句话简介</span>
+        <input id="f-intro" type="text" maxlength="80" placeholder="选填，卡片上会显示" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>备注</span>
+        <input id="f-note" type="text" maxlength="80" placeholder="选填，只在这里可见" autocomplete="off" />
+      </label>
+      <p class="form-error" id="form-error" hidden></p>
+      <div class="sheet-actions">
+        <button class="btn ghost" type="button" id="dlg-cancel">取消</button>
+        <button class="btn primary" type="submit" id="dlg-submit">创建</button>
+      </div>
+    </form>
+  </dialog>
 
   <input type="file" id="file-input" accept=".json,application/json" hidden />
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="assets/js/store.js"></script>
-  <script src="assets/js/app.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/home.js"></script>
 </body>
 </html>

@@ -124,14 +124,17 @@ async function evalIn(c, expr) {
     await c.send('Runtime.enable');
     await sleep(700);
 
-    // 第一步：模拟用户新建两条记录
+    // 第一步：模拟用户新建模块与节点
     const created = await evalIn(c, `(function(){
-      var s = KBStore.createStore(localStorage);
-      var a = s.createNote({ title: '持久化探针 A', content: '第一次写入', type: 'work', tags: '测试' });
-      var b = s.createNote({ title: '持久化探针 B', content: '第一次写入', type: 'interview', tags: '测试 复盘' });
-      return { ids: [a.id, b.id], count: s.listNotes().length };
+      var s = KBCore.createCore(localStorage);
+      var m = s.createModule({ name: '持久化探针模块', intro: '自动化测试创建' });
+      var n = s.createNode({ moduleId: m.id, title: '1.1 探针节点' });
+      s.setStatus(n.id, 'done');
+      s.setBookmark(m.id, n.id, '下次继续');
+      return { moduleId: m.id, nodeId: n.id, count: s.listModules().length, nodes: s.listNodes(m.id).length };
     })()`);
-    assert.deepStrictEqual(created.count, 2, '写入后应有 2 条');
+    assert.strictEqual(created.count, 1, '应有 1 个模块');
+    assert.strictEqual(created.nodes, 1, '应有 1 个节点');
 
     // 第二步：关掉浏览器（模拟「今天下班」）
     await shutdown(c, proc);
@@ -146,34 +149,41 @@ async function evalIn(c, expr) {
     await sleep(800);
 
     const reopened = await evalIn(c, `(function(){
-      var s = KBStore.createStore(localStorage);
-      var list = s.listNotes();
+      var s = KBCore.createCore(localStorage);
+      var mods = s.listModules();
+      var nodes = mods.length ? s.listNodes(mods[0].id) : [];
       return {
-        count: list.length,
-        titles: list.map(function(n){ return n.title; }),
-        firstId: list.length ? list[0].id : null,
-        counts: s.counts()
+        count: mods.length,
+        firstId: mods.length ? mods[0].id : null,
+        nodes: nodes.length,
+        title: nodes.length ? nodes[0].title : '',
+        code: nodes.length ? nodes[0].code : '',
+        status: nodes.length ? nodes[0].status : '',
+        bookmark: mods.length ? s.getBookmark(mods[0].id) : null
       };
     })()`);
 
-    assert.strictEqual(reopened.count, 2, '重开后条数丢了');
-    assert.deepStrictEqual(reopened.titles.sort(), ['持久化探针 A', '持久化探针 B'], '重开后标题不对');
-    assert.ok(created.ids.includes(reopened.firstId), '重开后 id 与写入时不一致');
-    assert.strictEqual(reopened.counts.byType.interview, 1, '类型统计丢失');
+    assert.strictEqual(reopened.count, 1, '重开后模块丢了');
+    assert.strictEqual(reopened.firstId, created.moduleId, '重开后模块 ID 变了');
+    assert.strictEqual(reopened.nodes, 1, '重开后节点丢了');
+    assert.strictEqual(reopened.title, '探针节点', '标题不对（编号应被剥离）');
+    assert.strictEqual(reopened.code, '1.1', '编号丢了');
+    assert.strictEqual(reopened.status, 'done', '整理状态丢了');
+    assert.strictEqual(reopened.bookmark.nodeId, created.nodeId, '书签丢了');
 
     // 第四步：导出 JSON 再导入，验证数据可带走
     const roundTrip = await evalIn(c, `(function(){
-      var s = KBStore.createStore(localStorage);
-      var dump = s.exportData();
-      var obj = JSON.parse(dump);
-      var r = s.importData(dump);
-      return { exported: obj.notes.length, added: r.added, updated: r.updated, total: r.total };
+      var s = KBCore.createCore(localStorage);
+      var dump = s.exportJSON();
+      var r = s.importJSON(dump);
+      return { modules: r.modules, nodes: r.nodes, total: s.listModules().length };
     })()`);
-    assert.strictEqual(roundTrip.exported, 2, '导出条数不对');
-    assert.strictEqual(roundTrip.total, 2, '重复导入产生了副本');
+    assert.strictEqual(roundTrip.modules, 1, '导出模块数不对');
+    assert.strictEqual(roundTrip.nodes, 1, '导出节点数不对');
+    assert.strictEqual(roundTrip.total, 1, '导入后模块数不应变化');
 
-    console.log('  PASS  新建 2 条 → 关闭浏览器 → 重开仍是 2 条且内容一致');
-    console.log('  PASS  导出 JSON 再导入不产生副本（按 id 合并）');
+    console.log('  PASS  模块+节点+状态+书签：关掉浏览器重开全部还在');
+    console.log('  PASS  导出 JSON 再导入，结构不重复');
     console.log('\n2/2 通过');
   } catch (err) {
     console.log('  FAIL  ' + (err && err.message ? err.message : err));
