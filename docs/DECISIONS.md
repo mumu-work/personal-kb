@@ -54,5 +54,6 @@
 
 - **决策**：日常提交仍在本地 `main`（小步提交、完整历史）；GitHub 私有仓库 `personal-kb` 作为远端备份与 Pages 发布源。**不启用 GitHub Issues**，任务仍只在 WorkBuddy 看板。
 - **理由**：看板是给人看的，Issues 面向开发者，两者并存必然出现两套任务状态；代码托管只需要承担版本与发布职责。
-- **现状（2026-12-03）**：远端**尚未打通**。GitHub 连接器当前只有读权限（建仓请求返回 403 `Resource not accessible by integration`），本机也无 `gh` CLI 与凭据，`git push` 无法认证。
+- **现状（2026-12-03 已打通）**：私有仓库 `mumu-work/personal-kb` 已建立，首次推送完成（13 次提交 / 73 个对象），本地 `main` 跟踪 `origin/main`，Windows 凭据管理器已保存授权。协作者 `doniglynn-dev` 已加入。
+- **已知限制**：WorkBuddy 的 GitHub 连接器对新私有库返回 404（授权范围不覆盖），所以 GitHub 相关操作一律走本地 `git`，不经连接器。
 - **代价**：打通前，远端不构成备份；代码安全依赖本地仓库 + 资产里的 bundle 包。
