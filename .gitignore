@@ -14,3 +14,6 @@ Thumbs.db
 # 本地备份文件（导出的 JSON 由用户自行保管，不入库）
 backups/
 kb-backup-*.json
+
+# 交付产物暂存：定稿产物归项目「资产」，不重复进 Git（单一真相源）
+output/
