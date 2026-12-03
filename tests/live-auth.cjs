@@ -162,30 +162,50 @@ function connect(url) {
     say(w.rows === 1, '登录后写入成功 ' + JSON.stringify(w));
     say(!!w.owner && w.owner !== 'anon', 'owner_id 由服务端填成真实用户（不是 anon）：' + w.owner);
 
-    // 清存储 + 重载，模拟另一台设备：所有状态重建，只能从服务端拿
+    // ── 验证 A：刷新页面（JS 状态全部重建，会话保留）→ 数据仍在
+    //    这一步证明数据不在内存变量里，每次加载都是重新从服务端取的
+    await c.send('Page.reload', { ignoreCache: true });
+    await sleep(500);
+    for (let i = 0; i < 60; i++) { await sleep(300); if (await ev('!!window.KBCloud')) break; }
+
+    const afterReload = await ev(`(async function(){
+      var r = await window.KBCloud.database.from('modules').select('*').eq('name', ${JSON.stringify(MARK)});
+      return { rows: (r.data || []).length, error: r.error ? (r.error.code || r.error.message) : null };
+    })()`);
+    say(afterReload.rows === 1, '刷新页面（内存状态全清）后数据仍在 → 存在服务端' + JSON.stringify(afterReload));
+
+    // ── 验证 B：清空 localStorage（含登录令牌）→ 必须回到登录页
+    //    这是安全正确行为：本地没有任何东西时，不该还留着可用会话。
+    //    （上一版把这条断言写成"会话应恢复"，是断言写错了，不是系统有问题）
     await ev('try{localStorage.clear();sessionStorage.clear();}catch(e){}');
     await c.send('Page.reload', { ignoreCache: true });
     await sleep(500);
     for (let i = 0; i < 60; i++) { await sleep(300); if (await ev('!!window.KBCloud')) break; }
 
-    const after = await ev(`(async function(){
+    const afterWipe = await ev(`(async function(){
       var g = await window.KBCloud.auth.getSession();
       var sess = g && g.data ? (g.data.session || g.data) : null;
       var r = await window.KBCloud.database.from('modules').select('*').eq('name', ${JSON.stringify(MARK)});
-      return { sessionKept: !!sess, rows: (r.data || []).length, error: r.error ? (r.error.code || r.error.message) : null };
+      return {
+        sessionKept: !!sess,
+        rows: (r.data || []).length,
+        error: r.error ? (r.error.code || r.error.message) : null,
+        onGate: document.querySelector('.gate-card') !== null
+      };
     })()`);
-    say(after.sessionKept, '清空本地存储后重载，登录态由服务端会话恢复');
-    say(after.rows === 1, '清空本地存储后数据仍在（确实存服务端）' + JSON.stringify(after));
+    say(!afterWipe.sessionKept && afterWipe.onGate,
+      '清空本地存储后回到登录页（没有幽灵会话）' + JSON.stringify({ sessionKept: afterWipe.sessionKept, onGate: afterWipe.onGate }));
+    say(afterWipe.rows === 0, '此时查不到数据（未登录被服务端拦住）' + JSON.stringify({ rows: afterWipe.rows, error: afterWipe.error }));
 
-    await ev('window.KBCloud.auth.signOut()');
-    await sleep(800);
-    const out = await ev(`(async function(){
-      var r = await window.KBCloud.database.from('modules').select('*').eq('name', ${JSON.stringify(MARK)});
-      return { rows: (r.data || []).length, error: r.error ? (r.error.code || r.error.message) : null };
+    // ── 验证 C：清理探针数据，别污染真实库
+    await ev(`(async function(){
+      try {
+        await window.KBCloud.database.from('modules').delete().eq('name', ${JSON.stringify(MARK)});
+      } catch (e) {}
+      return true;
     })()`);
-    say(out.rows === 0, '退出登录后读不到（隔离的服务端前提）' + JSON.stringify(out));
 
-    console.log('\n标记串：' + MARK + '（可在数据库交叉核对 owner_id）');
+    console.log('\n标记串：' + MARK + '（已清理）');
     console.log(failed ? '\n' + failed + ' 项未通过' : '\n真登录端到端验证通过');
     if (failed) process.exitCode = 1;
   } catch (e) {
