@@ -76,10 +76,11 @@ check('最近提交信息符合 type(scope): 说明', () => {
   assert.strictEqual(bad.length, 0, '不合规提交：' + bad.join(' | '));
 });
 
-check('没有 push 到远程（本地仓库约束）', () => {
-  let remotes = '';
-  try { remotes = git('remote'); } catch (e) { remotes = ''; }
-  assert.strictEqual(remotes, '', '已配置远程，需人工确认是否越权推送');
+check('远程配置符合 D-009（只有 origin，指向 personal-kb）', () => {
+  const remotes = git('remote').split('\n').filter(Boolean);
+  assert.deepStrictEqual(remotes, ['origin'], '出现了非预期远程：' + remotes.join(', '));
+  const url = git('remote get-url origin');
+  assert.ok(/github\.com[/:]mumu-work\/personal-kb(\.git)?$/.test(url), 'origin 指向了别的仓库：' + url);
 });
 
 /* --- 四、执行侧记忆载体 --- */
