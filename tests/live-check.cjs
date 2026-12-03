@@ -102,18 +102,29 @@ async function attach(port) {
       return r.result.value;
     };
 
-    // 等页面真正就绪，三层都要满足，不能只看 <title>（title 是静态的，会瞬间命中）：
-    //   1) 标题正确（站点先给无 cookie 请求 403，随后跳转到应用）
-    //   2) 业务脚本已执行 —— KBCloud 或 KB_INIT_ERROR 至少有一个已落位
-    //   3) 首屏已渲染 —— 出现登录门或应用壳
+    // 等页面真正就绪，不能只看 <title>（title 是静态的，会瞬间命中）。
+    // 站点带 sharecode 时会先 403 再跳转，页面可能经历一次重载：
+    // 那一刻 window.KBCloud 可能短暂存在但 database 还没挂上，取到的是半成品。
+    // 因此要求 database.from 真的可用，且连续两次检测稳定才算就绪。
+    const isReady = () => '(function(){' +
+      'var t=/知返/.test(document.title||"");' +
+      'var c=window.KBCloud;' +
+      'var db=!!(c && c.database && typeof c.database.from === "function");' +
+      'var painted=document.querySelector(".gate-card")!==null || document.querySelector(".side")!==null;' +
+      'return t && db && painted;' +
+      '})()';
     let title = '';
     let ready = false;
-    for (let i = 0; i < 60; i++) {
+    let stable = 0;
+    for (let i = 0; i < 80; i++) {
       await sleep(300);
       title = (await ev0('document.title')) || '';
-      const boot = await ev0('(typeof window.KBCloud !== "undefined") || (typeof window.KB_INIT_ERROR !== "undefined")');
-      const painted = await ev0('document.querySelector(".gate-card") !== null || document.querySelector(".side") !== null');
-      if (/知返/.test(title) && boot && painted) { ready = true; break; }
+      if (await ev0(isReady())) {
+        stable++;
+        if (stable >= 2) { ready = true; break; }
+      } else {
+        stable = 0;
+      }
     }
     if (!ready) {
       const where = await ev0('location.href');
