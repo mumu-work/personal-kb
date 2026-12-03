@@ -101,33 +101,53 @@ function connect(url) {
     for (let i = 0; i < 60; i++) { await sleep(300); if (await ev('!!window.KBCloud')) break; }
     say((await ev('typeof window.KBCloud')) === 'object', '云 SDK 就绪');
 
-    // 第一步：只发码
+    // 第一步：发码，并把 verificationId 存下来。
+    // 注意：不能第二步再发一次码——重发会让上一个 verificationId 失效，
+    // 用户刚收到的验证码就对不上了（这个坑踩过一次）。
+    const VID_FILE = path.join(os.tmpdir(), 'kb-otp-vid.json');
     if (!CODE) {
       const sent = await ev(`(async function(){
         try {
           var r = await window.KBCloud.auth.signInWithOtp({ email: ${JSON.stringify(EMAIL)} });
           if (r && r.error) return { error: r.error.message || String(r.error.code || r.error) };
-          return { ok: true, vid: r && r.data ? (r.data.verificationId || '').slice(0, 24) + '…' : null, existing: r && r.data ? r.data.isExistingUser : null };
+          return { ok: true, vid: r && r.data ? r.data.verificationId : null, existing: r && r.data ? r.data.isExistingUser : null };
         } catch (e) { return { thrown: String(e.message || e) }; }
       })()`);
-      say(!!sent.ok, '验证码已发出（发往 ' + EMAIL + '）' + JSON.stringify(sent));
+      if (sent.ok && sent.vid) {
+        fs.writeFileSync(VID_FILE, JSON.stringify({
+          email: EMAIL, vid: sent.vid, at: Date.now(), existing: sent.existing
+        }), 'utf8');
+      }
+      say(!!sent.ok && !!sent.vid, '验证码已发出（发往 ' + EMAIL + '）existing=' + sent.existing);
       console.log('\n下一步：去邮箱取 6 位验证码，然后运行');
       console.log('  node tests/live-auth.cjs "' + URL_ARG + '" "' + EMAIL + '" <6位验证码>');
       if (failed) process.exitCode = 1;
       return;
     }
 
-    // 第二步：真发码 → 验证码换会话
+    // 第二步：用第一步存下的 verificationId 直接校验，不再重发
+    let saved = null;
+    try { saved = JSON.parse(fs.readFileSync(VID_FILE, 'utf8')); } catch (e) { /* 没有就先重发 */ }
+    if (saved && saved.email !== EMAIL) saved = null;
+
     const login = await ev(`(async function(){
       try {
-        var s = await window.KBCloud.auth.signInWithOtp({ email: ${JSON.stringify(EMAIL)} });
-        if (s && s.error) return { step: 'send', error: s.error.message || String(s.error.code || s.error) };
-        var v = s.data;
-        var r = await v.verify({ token: ${JSON.stringify(CODE)} });
+        var vid = ${JSON.stringify(saved ? saved.vid : '')};
+        var existing = ${JSON.stringify(saved ? !!saved.existing : true)};
+        if (!vid) {
+          // 没有存下的校验 ID 才重新发一次（此时用户需要重新取码）
+          var s = await window.KBCloud.auth.signInWithOtp({ email: ${JSON.stringify(EMAIL)} });
+          if (s && s.error) return { step: 'send', error: s.error.message || String(s.error.code || s.error) };
+          vid = s.data.verificationId; existing = !!s.data.isExistingUser;
+        }
+        var r = await window.KBCloud.auth.verifyOtp({
+          verificationId: vid, token: ${JSON.stringify(CODE)},
+          email: ${JSON.stringify(EMAIL)}, isExistingUser: existing
+        });
         if (r && r.error) return { step: 'verify', error: r.error.message || String(r.error.code || r.error) };
         var g = await window.KBCloud.auth.getSession();
         var sess = g && g.data ? (g.data.session || g.data) : null;
-        return { ok: true, uid: sess && sess.user ? sess.user.id : null, hasSession: !!sess };
+        return { ok: true, uid: sess && sess.user ? sess.user.id : null, hasSession: !!sess, reused: !!${JSON.stringify(saved ? saved.vid : '')} };
       } catch (e) { return { step: 'thrown', thrown: String(e.message || e) }; }
     })()`);
     say(!!login.ok, '验证码换到了真实会话 uid=' + (login.uid || JSON.stringify(login)));
