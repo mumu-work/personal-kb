@@ -47,8 +47,10 @@ check('无构建链、无 node_modules', () => {
 
 check('代码里没有硬编码密钥', () => {
   // git ls-files 会列出"已跟踪但已在工作区删除"的文件，读之前先确认还在磁盘上
+  // assets/vendor 是原样引入的第三方产物，不按自研代码审查（其内部变量名会误报）
   const files = git('ls-files').split('\n')
     .filter((f) => /\.(js|cjs|html|json|md)$/.test(f))
+    .filter((f) => !/^assets\/vendor\//.test(f))
     .filter((f) => fs.existsSync(path.join(ROOT, f)));
   // publishableKey 是公开可嵌入前端的可发布密钥，不属于机密，故不列入
   const patterns = [/AKID[0-9A-Za-z]{10,}/, /sk-[A-Za-z0-9]{20,}/, /BEGIN (RSA )?PRIVATE KEY/, /password\s*[:=]\s*['"][^'"]+['"]/i];
