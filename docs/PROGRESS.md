@@ -306,6 +306,55 @@ DDL 必须走 Supabase Dashboard 的 SQL Editor。
    `versions.payload` 粒度。确认后才能重写 `repo.js` 的数据访问层。
 3. 认证一并从 WorkBuddy 云切到 Supabase Auth（邮箱密码原生支持）。
 
+## 数据字典带来的三处关键修正（2026-12-04 15:05）
+
+读了产品提供的《个人知识与复盘库 · 数据字典》（飞书），**推翻了本文件上一节的三个判断**：
+
+### 1. RLS 不是"没配"，是"按设计默认拒绝"
+
+数据字典第九节原文：14 张表全部开行级权限且默认拒绝；未登录身份连查询权限都没有被授予；
+13 个 `fn_*` 函数只授权给登录用户。
+
+所以 `anon` 返回 42501 是**设计生效**，不是缺陷。**已撤回上一版 `supabase-init.sql` 里的
+`revoke / grant / drop policy` 全部内容** —— 那会破坏产品设计好的策略。
+现在的 `docs/supabase-init.sql` 只做一件事：给 `nodes` 补 `tags` 与 `is_sensitive` 两列。
+
+### 2. 业务逻辑在数据库里，不在网页里
+
+产品已经把关键动作封成函数（事务性，要么全成要么全不动）：
+
+`fn_stats` / `fn_snapshot_payload` / `fn_create_version` / `fn_version_rollback` /
+`fn_apply_import` / `fn_batch_undo` / `fn_module_impact` / `fn_module_delete` /
+`fn_module_reorder` / `fn_relations_for` / `fn_pending_list` / `fn_pending_resolve` /
+`fn_material_reveal`，另有汇总视图 `v_module_stats`。
+
+**架构随之调整**：前端不再用 `repo.js` 自己拼 SQL，改为读视图 / 表 + 调 `rpc/fn_*`。
+这比在前端重写业务逻辑更安全（撤销、回滚、导入都靠数据库事务保证）。
+
+### 3. 枚举与字段的真实定义（与之前从原型猜的不同）
+
+| 项 | 真实值 |
+| --- | --- |
+| `blocks.type` | 原大纲 / 我的理解 / 易混淆 / 例子与案例 / 回答结论 / 待确认 / 自定义（7 种） |
+| `relations.type` | 上游依赖 / 下游延伸 / 对比辨析 / 跨模块协同 / 实战案例应用 / 面试考察记录 / 矛盾待裁决 |
+| `nodes.status` | 未整理 / 整理中 / 已整理 / 待补充 / 待确认 |
+| `nodes.mastery` | 未学 / 在学 / 能讲清 |
+| `nodes.path` | 层级路径展示位，**明确不要拿来存标签**；标签另开 `nodes.tags` |
+| `versions.payload` | 整库正文存档（十张内容表），`kind` = auto / manual / pre-rollback / pre-undo / pre-delete |
+| `pending_items.source_type` | 区块 / 状态位 / 收件箱 |
+| `relations` 唯一约束 | 同一对节点 + 同一类型只能一条 |
+
+### 数据字典里自陈的三个已知缺口（对应产品缺陷清单）
+
+1. 普通保存不写 `events` 流水 → BUG-012
+2. 接口层能读出敏感资料正文（界面藏住了）→ BUG-002
+3. 状态位改成「待确认」不进 `pending_items` → BUG-011
+
+### 下一步
+
+需要 `docs/supabase-introspect.sql` 的输出（函数签名、authenticated 表权限、策略现状、
+`v_module_stats` 列），才能按真实签名接前端。**不再猜。**
+
 ## 未完成（下一步，按优先级）
 
 1. **设置密码并真实登录一次**：打开线上地址 → 「设置 / 忘记密码」→ 邮箱 `2033855837@qq.com`
