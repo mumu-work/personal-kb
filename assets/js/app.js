@@ -132,7 +132,10 @@
     // 若当前会话没有邮箱，说明不是邮箱账号：明确告知并可一键退出，
     // 避免用户误以为"数据丢了"。
     var u = (state.session && state.session.user) || {};
-    if (!window.__KB_TEST_REPO && !u.email && !document.querySelector('.acct-warn')) {
+    // 只在"明确是第三方身份"时提示：没有邮箱，且登录名不像邮箱。
+    // 若会话里没有这些字段，就不猜、不提示，避免误报给正常用户。
+    var looksSocial = !u.email && typeof u.username === 'string' && u.username.indexOf('@') < 0;
+    if (!window.__KB_TEST_REPO && looksSocial && !document.querySelector('.acct-warn')) {
       var bar = document.createElement('div');
       bar.className = 'acct-warn';
       bar.innerHTML = '<span>当前登录的是 WorkBuddy 账号的独立空间，邮箱账号下的数据不在这里。</span>' +
