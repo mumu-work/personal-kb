@@ -258,6 +258,54 @@ DDL 必须走 Supabase Dashboard 的 SQL Editor。
 
 > 认证也要一并从 WorkBuddy 云切到 Supabase Auth（邮箱密码原生支持，正好省掉每次收验证码）。
 
+## Supabase 表结构对齐（2026-12-04 14:50）
+
+产品提供 14 张表的真实结构，与当前前端用的 7 表模型**不是同一套设计**。
+
+### 真实结构（Supabase public schema，全部 `id uuid`，RLS 已开，各 1 条策略，均无 owner_id）
+
+| 表 | 关键列 | 对应功能 |
+| --- | --- | --- |
+| `modules` | name, intro, note, sort_index, archived_at | 模块（归档用 `archived_at` 非空） |
+| `nodes` | module_id, parent_id, number, title, path, status, mastery, bookmark_note, sort_index, deleted_at | 知识卡片 + 目录树；软删 `deleted_at`；收藏用 `bookmark_note` |
+| `blocks` | node_id, type, title, content, content_hash, source_batch, sort_index | 卡片区块（原大纲 / 我的理解 / 待确认 / 自定义） |
+| `relations` | from_node, to_node, type, note, extra | 双向关联 |
+| `pending_items` | source_type, source_id, node_id, text, resolved_at | 待确认（文本类） |
+| `pending_links` | from_node, target_text, type, note, activated_relation_id | 待确认（关联类，未激活） |
+| `versions` | kind, label, is_milestone, payload jsonb, bytes | 版本（整库/模块级快照，`payload` 存内容） |
+| `batches` | source_digest, file_summary, receipt, created_node_ids[], created_module_ids[], created_relation_ids[], updated_blocks, undone_at | 导入批次与精确撤销 |
+| `snapshots` | module_id, name, bookmark_node_id, distribution, note | 模块快照 |
+| `config` | key, value jsonb | 元信息（替代 meta 表） |
+| `events` | object_type, object_id, action, detail | 操作日志 |
+| `projects` | name, company, role_scope, landing_scope, start_date, end_date, note | 项目经历 |
+| `interviews` | question, answer, note | 面试问答 |
+| `materials` | title, body, is_sensitive, status | 素材库（敏感标记在这里） |
+
+### 从原型（`知返-个人知识库功能版 (1).html`）挖到的真实枚举
+
+- `status`：未整理 / 整理中 / 已整理 / 待补充 / 待确认 —— 与现有代码一致
+- `mastery`：未学 / 在学 / 能讲清 —— 一致
+- `blocks.type`：`outline`（原大纲，只读）/ `understanding`（我的理解）/ `pending`（待确认）/ `custom`（自定义区块）
+- `relations.type`：**上游依赖 / 下游延伸 / 对比辨析 / 跨模块协同 / 矛盾待裁决 / 实战案例应用 / 面试考察记录**
+  （与现有代码的「上游/下游/相似/对比/案例/引用/疑问」不同，需切换）
+- 节点的原型字段还有 `tags`、`aliases`、`source`、`relationDesc`，但**14 表中 nodes 没有对应列**
+
+### 双轨方案（产品定）
+
+| 轨道 | 用途 | 数据 | 发布纪律 |
+| --- | --- | --- | --- |
+| A：GitHub + Supabase | 长期正式使用 | 产品自己的 Supabase | 提交即 push |
+| B：WorkBuddy 网址 | 调试测试 | 同一套 Supabase（待确认） | **只有产品说「全量发布」才发布** |
+
+两套共用同一份代码与同一套 14 表结构，靠 `assets/js/config.js` 切换后端配置。
+
+### 卡点与下一步
+
+1. **权限未通**：`docs/supabase-init.sql` 需产品在 SQL Editor 执行一次（GRANT + RLS）。
+2. **映射待确认**：`nodes.path` 语义、标签（tags）落在哪一列、敏感是卡片级还是仅素材级、
+   `versions.payload` 粒度。确认后才能重写 `repo.js` 的数据访问层。
+3. 认证一并从 WorkBuddy 云切到 Supabase Auth（邮箱密码原生支持）。
+
 ## 未完成（下一步，按优先级）
 
 1. **设置密码并真实登录一次**：打开线上地址 → 「设置 / 忘记密码」→ 邮箱 `2033855837@qq.com`
