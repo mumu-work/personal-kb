@@ -87,7 +87,7 @@ check('工作区干净（无未提交改动）', () => {
 
 check('最近提交信息符合 type(scope): 说明', () => {
   const log = git('log -5 --pretty=%s').split('\n').filter(Boolean);
-  const re = /^(feat|fix|docs|chore|refactor|test|perf)(\([a-z0-9-]+\))?: .{4,}/;
+  const re = /^(feat|fix|docs|style|chore|refactor|test|perf|build|ci)(\([a-z0-9-]+\))?: .{4,}/;
   const bad = log.filter((m) => !re.test(m));
   assert.strictEqual(bad.length, 0, '不合规提交：' + bad.join(' | '));
 });
