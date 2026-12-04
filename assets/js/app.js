@@ -11,11 +11,12 @@
 
   var state = {
     session: null,
-    gateStage: 'email',
+    gateStage: 'password',   // password | email | code | reset | reset-code
     gateEmail: '',
     gateError: '',
     gateNote: '',
     challenge: null,
+    resetFlow: null,
     modules: [],
     nodes: [],
     stats: {},
@@ -127,6 +128,21 @@
   }
 
   async function enterApp() {
+    // 同一人可能存在多个身份（WorkBuddy 账号登录会开一个独立空间）。
+    // 若当前会话没有邮箱，说明不是邮箱账号：明确告知并可一键退出，
+    // 避免用户误以为"数据丢了"。
+    var u = (state.session && state.session.user) || {};
+    if (!window.__KB_TEST_REPO && !u.email && !document.querySelector('.acct-warn')) {
+      var bar = document.createElement('div');
+      bar.className = 'acct-warn';
+      bar.innerHTML = '<span>当前登录的是 WorkBuddy 账号的独立空间，邮箱账号下的数据不在这里。</span>' +
+        '<button class="btn ghost sm" id="acct-warn-out">退出，改用邮箱登录</button>';
+      document.body.appendChild(bar);
+      document.body.classList.add('acct-warn-on');
+      var ob = $('acct-warn-out');
+      if (ob) ob.onclick = signOut;
+    }
+
     repo = window.KBR.createRepo(window.KBQCloud.createCloudQuery(cloud.database));
     try {
       await repo.ensureSeed();
@@ -167,8 +183,47 @@
 
   function renderGate() {
     var app = $('app');
+    var stage = state.gateStage;
     app.hidden = false;
     app.style.gridTemplateColumns = '1fr';
+
+    var body;
+    if (stage === 'password') {
+      body = '<label class="field"><span>邮箱</span>' +
+        '<input id="gate-email" type="email" autocomplete="email" placeholder="you@example.com" value="' +
+        esc(state.gateEmail) + '" /></label>' +
+        '<label class="field"><span>密码</span>' +
+        '<input id="gate-pass" type="password" autocomplete="current-password" placeholder="你的登录密码" /></label>' +
+        '<button class="btn primary" id="gate-signin">登录</button>' +
+        '<p class="gate-foot"><button class="btn plain" id="gate-use-code">用邮箱验证码登录</button>' +
+        '<span class="gate-dot"> · </span>' +
+        '<button class="btn plain" id="gate-use-reset">设置 / 忘记密码</button></p>';
+    } else if (stage === 'email') {
+      body = '<label class="field"><span>邮箱</span>' +
+        '<input id="gate-email" type="email" autocomplete="email" placeholder="you@example.com" value="' +
+        esc(state.gateEmail) + '" /></label>' +
+        '<button class="btn primary" id="gate-send">发送登录验证码</button>' +
+        '<p class="gate-foot"><button class="btn plain" id="gate-use-pass">改用密码登录</button></p>';
+    } else if (stage === 'code') {
+      body = '<label class="field"><span>验证码（发往 ' + esc(state.gateEmail) + '）</span>' +
+        '<input id="gate-code" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字" /></label>' +
+        '<button class="btn primary" id="gate-verify">登录</button>' +
+        '<p class="gate-foot"><button class="btn plain" id="gate-back">换个邮箱</button></p>';
+    } else if (stage === 'reset') {
+      body = '<label class="field"><span>邮箱</span>' +
+        '<input id="gate-email" type="email" autocomplete="email" placeholder="you@example.com" value="' +
+        esc(state.gateEmail) + '" /></label>' +
+        '<button class="btn primary" id="gate-reset-send">发送验证码</button>' +
+        '<p class="gate-foot"><button class="btn plain" id="gate-use-pass">返回密码登录</button></p>';
+    } else {
+      body = '<label class="field"><span>验证码（发往 ' + esc(state.gateEmail) + '）</span>' +
+        '<input id="gate-code" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字" /></label>' +
+        '<label class="field"><span>新密码（至少 6 位）</span>' +
+        '<input id="gate-newpass" type="password" autocomplete="new-password" placeholder="设一个自己记得住的" /></label>' +
+        '<button class="btn primary" id="gate-reset-do">设置密码并登录</button>' +
+        '<p class="gate-foot"><button class="btn plain" id="gate-back">返回</button></p>';
+    }
+
     app.innerHTML =
       '<div class="gate"><div class="gate-card">' +
       '<div class="gate-mark">知</div>' +
@@ -176,38 +231,149 @@
       '<p class="sub">个人知识与复盘库。数据存在服务端，换台设备登录就能接着用。</p>' +
       (state.gateError ? '<p class="gate-err">' + esc(state.gateError) + '</p>' : '') +
       (state.gateNote ? '<p class="gate-note">' + esc(state.gateNote) + '</p>' : '') +
-      (state.gateStage === 'email'
-        ? '<label class="field"><span>邮箱</span>' +
-          '<input id="gate-email" type="email" autocomplete="email" placeholder="you@example.com" value="' +
-          esc(state.gateEmail) + '" /></label>' +
-          '<button class="btn primary" id="gate-send">发送登录验证码</button>'
-        : '<label class="field"><span>验证码（发往 ' + esc(state.gateEmail) + '）</span>' +
-          '<input id="gate-code" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字" /></label>' +
-          '<button class="btn primary" id="gate-verify">登录</button>' +
-          '<p class="gate-foot"><button class="btn plain" id="gate-back">换个邮箱</button></p>') +
-      '<div class="gate-sep">或</div>' +
-      '<button class="btn ghost" id="gate-wb">使用 WorkBuddy 账号登录</button>' +
+      body +
       '<p class="gate-foot">登录后数据按账号隔离，别人看不到你的内容。</p>' +
       '</div></div>';
 
-    if (state.gateStage === 'email') {
+    var switchStage = function (to) {
+      state.gateStage = to;
+      state.gateError = '';
+      state.gateNote = '';
+      renderGate();
+    };
+
+    if (stage === 'password') {
+      var pe = $('gate-email');
+      var pp = $('gate-pass');
+      $('gate-signin').onclick = passwordSignIn;
+      pe.onkeydown = function (e) { if (e.key === 'Enter') pp.focus(); };
+      pp.onkeydown = function (e) { if (e.key === 'Enter') passwordSignIn(); };
+      pe.focus();
+      $('gate-use-code').onclick = function () { switchStage('email'); };
+      $('gate-use-reset').onclick = function () { switchStage('reset'); };
+    } else if (stage === 'email') {
       $('gate-send').onclick = sendCode;
       var inp = $('gate-email');
       inp.onkeydown = function (e) { if (e.key === 'Enter') sendCode(); };
       inp.focus();
-    } else {
+      $('gate-use-pass').onclick = function () { switchStage('password'); };
+    } else if (stage === 'code') {
       $('gate-verify').onclick = verifyCode;
       var c = $('gate-code');
       c.onkeydown = function (e) { if (e.key === 'Enter') verifyCode(); };
       c.focus();
-      $('gate-back').onclick = function () {
-        state.gateStage = 'email';
-        state.gateError = '';
-        state.gateNote = '';
-        renderGate();
-      };
+      $('gate-back').onclick = function () { switchStage('email'); };
+    } else if (stage === 'reset') {
+      $('gate-reset-send').onclick = sendResetCode;
+      var re = $('gate-email');
+      re.onkeydown = function (e) { if (e.key === 'Enter') sendResetCode(); };
+      re.focus();
+      $('gate-use-pass').onclick = function () { switchStage('password'); };
+    } else {
+      var rc = $('gate-code');
+      var rp = $('gate-newpass');
+      $('gate-reset-do').onclick = doResetPassword;
+      rc.onkeydown = function (e) { if (e.key === 'Enter') rp.focus(); };
+      rp.onkeydown = function (e) { if (e.key === 'Enter') doResetPassword(); };
+      rc.focus();
+      $('gate-back').onclick = function () { switchStage('reset'); };
     }
-    $('gate-wb').onclick = signInWorkBuddy;
+  }
+
+  /* ---------- 登录方式一：密码 ---------- */
+
+  async function passwordSignIn() {
+    var email = ($('gate-email').value || '').trim();
+    var pass = $('gate-pass').value || '';
+    state.gateError = '';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      state.gateError = '邮箱格式不对';
+      renderGate();
+      return;
+    }
+    if (!pass) {
+      state.gateError = '请填密码';
+      renderGate();
+      return;
+    }
+    var btn = $('gate-signin');
+    btn.disabled = true;
+    btn.textContent = '登录中…';
+    try {
+      var res = await cloud.auth.signInWithPassword({ email: email, password: pass });
+      if (res && res.error) throw res.error;
+      var s = pickSession(res) || await getSession();
+      if (!s) throw new Error('密码通过但没拿到会话，请重试');
+      state.session = s;
+      state.gateEmail = email;
+      state.gateStage = 'password';
+      state.gateNote = '';
+      $('app').innerHTML = '';
+      await enterApp();
+    } catch (e) {
+      state.gateError = '登录失败：' + errText(e) + '。没设过密码就用「设置 / 忘记密码」。';
+      renderGate();
+    }
+  }
+
+  /* ---------- 登录方式二：设置 / 重置密码 ---------- */
+
+  async function sendResetCode() {
+    var email = ($('gate-email').value || '').trim();
+    state.gateError = '';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      state.gateError = '邮箱格式不对';
+      renderGate();
+      return;
+    }
+    var btn = $('gate-reset-send');
+    btn.disabled = true;
+    btn.textContent = '发送中…';
+    try {
+      var res = await cloud.auth.resetPasswordForEmail(email);
+      if (res && res.error) throw res.error;
+      var d = (res && res.data) || res || {};
+      state.resetFlow = typeof d.updateUser === 'function' ? d : ((d.data && d.data.updateUser) || d);
+      state.gateEmail = email;
+      state.gateStage = 'reset-code';
+      state.gateNote = '验证码已发出。填入验证码和新密码，设完直接登录。';
+      renderGate();
+    } catch (e) {
+      state.gateError = '发送失败：' + errText(e);
+      renderGate();
+    }
+  }
+
+  async function doResetPassword() {
+    var code = ($('gate-code').value || '').trim();
+    var pass = $('gate-newpass').value || '';
+    state.gateError = '';
+    if (!code) { state.gateError = '请填验证码'; renderGate(); return; }
+    if (pass.length < 6) { state.gateError = '密码至少 6 位'; renderGate(); return; }
+    var flow = state.resetFlow || {};
+    var updater = flow.updateUser || (flow.data && flow.data.updateUser);
+    if (typeof updater !== 'function') {
+      state.gateError = '这次发码没拿到设置凭据，请返回重新发一次';
+      renderGate();
+      return;
+    }
+    var btn = $('gate-reset-do');
+    btn.disabled = true;
+    btn.textContent = '设置中…';
+    try {
+      var res = await updater({ nonce: code, password: pass });
+      if (res && res.error) throw res.error;
+      var s = pickSession(res) || await getSession();
+      if (!s) throw new Error('密码已设置，但没拿到会话，请用新密码登录');
+      state.session = s;
+      state.gateStage = 'password';
+      state.gateNote = '';
+      $('app').innerHTML = '';
+      await enterApp();
+    } catch (e) {
+      state.gateError = '设置失败：' + errText(e);
+      renderGate();
+    }
   }
 
   async function sendCode() {
@@ -254,27 +420,12 @@
       var s = pickSession(res) || await getSession();
       if (!s) throw new Error('验证通过但没有拿到会话，请重试');
       state.session = s;
-      state.gateStage = 'email';
+      state.gateStage = 'password';
       state.gateNote = '';
       $('app').innerHTML = '';
       await enterApp();
     } catch (e) {
       state.gateError = '登录失败：' + errText(e);
-      renderGate();
-    }
-  }
-
-  async function signInWorkBuddy() {
-    try {
-      var back = new URL(location.href);
-      back.pathname = '/';
-      ['code', 'state', 'provider'].forEach(function (k) { back.searchParams.delete(k); });
-      var res = await cloud.auth.signInWithOAuth({ provider: 'workbuddy', redirectTo: back.toString() });
-      if (res && res.error) throw res.error;
-      if (res && res.data && res.data.url) location.assign(res.data.url);
-      else throw new Error('没有拿到授权地址');
-    } catch (e) {
-      state.gateError = 'WorkBuddy 登录失败：' + errText(e);
       renderGate();
     }
   }
