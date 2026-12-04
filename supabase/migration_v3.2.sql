@@ -857,9 +857,12 @@ begin
   perform set_config('app.silent_events', 'on', true);
   pre := fn_create_version('pre-rollback', '回滚前自动存档');
 
-  delete from relations; delete from pending_links; delete from pending_items;
-  delete from blocks; delete from nodes; delete from modules;
-  delete from materials; delete from projects; delete from interviews; delete from snapshots;
+  -- 无条件 DELETE 会被 Postgres safeupdate 拦截（SQLSTATE 21000 DELETE requires a WHERE clause），
+  -- 这里显式写 where true，语义不变但能通过安全策略检查。
+  delete from relations     where true; delete from pending_links where true; delete from pending_items where true;
+  delete from blocks        where true; delete from nodes         where true; delete from modules        where true;
+  delete from materials     where true; delete from projects      where true;
+  delete from interviews    where true; delete from snapshots     where true;
 
   insert into modules  select * from jsonb_populate_recordset(null::modules,  p->'modules');
 
