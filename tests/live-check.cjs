@@ -169,6 +169,13 @@ async function attach(port) {
 
     const gate = await ev('document.querySelector(".gate-card") !== null');
     say(gate, '未登录时停在登录页（没有放行到应用壳）');
+
+    // 登录门必须是"邮箱 + 密码"，且不能再出现会开独立空身份的第三方入口。
+    // 背景：WorkBuddy 账号登录会创建一个没有邮箱的新账号，用户进去看不到原有数据。
+    const gateForm = await ev('JSON.stringify({pass:!!document.querySelector("#gate-pass"),email:!!document.querySelector("#gate-email"),signin:!!document.querySelector("#gate-signin"),oauth:!!document.querySelector("#gate-wb")})');
+    const gf = JSON.parse(gateForm || '{}');
+    say(gf.pass && gf.email && gf.signin && !gf.oauth,
+      '登录门为邮箱+密码，且无第三方空账号入口 ' + gateForm);
     say(!(await ev('document.querySelector(".side") !== null')), '未登录时看不到侧栏与任何数据');
 
     // 访问口令/身份由服务端判定：未登录直接查库，应被 RLS 过滤成空
