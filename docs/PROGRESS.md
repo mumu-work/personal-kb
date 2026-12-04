@@ -355,6 +355,42 @@ DDL 必须走 Supabase Dashboard 的 SQL Editor。
 需要 `docs/supabase-introspect.sql` 的输出（函数签名、authenticated 表权限、策略现状、
 `v_module_stats` 列），才能按真实签名接前端。**不再猜。**
 
+## Supabase 链路打通（2026-12-04 16:20）
+
+用真实账号（`2033855837@qq.com`）在本地跑通整条链路，不再是"配置好了但没验证"。
+
+### 实测结果
+
+| 环节 | 结果 |
+| --- | --- |
+| 密码登录（Supabase Auth） | 通过，session 里 user.id = `05456055-e848-40bc-8e12-d6d31885e9db` |
+| 进应用壳 | 通过 |
+| 首页渲染 | 4 个模块 / 11 个节点 / 待确认 7；模块卡统计正确（如「数据治理基础 3 个节点 6 B」） |
+| `fn_stats` | 通过，返回 nodes 11 / blocks 9 / relations 3 / pendingItems 7 |
+| `fn_pending_list` | 通过 |
+| 表读取 | 10 张通过；`blocks` / `versions` / `batches` / `materials` 返回 42501 |
+
+### 新增代码
+
+| 文件 | 作用 |
+| --- | --- |
+| `assets/js/sb-auth.js` | Supabase 认证（密码 / OTP / 会话刷新），接口与旧云一致，app.js 登录门不用重写 |
+| `assets/js/q-supabase.js` | PostgREST 适配器（select/insert/update/del + `rpc` 调 `fn_*`） |
+| `assets/js/repo-sb.js` | 14 表 → 界面数据形状的映射层；blocks 按节点聚合；缺权限的表降级不崩页 |
+| `tests/sb-smoke.cjs` | 链路冒烟（密码从命令行传入，不进仓库） |
+
+`assets/js/config.js` 增加 `backend: 'supabase'` 与 Supabase 配置，旧 WorkBuddy 配置保留便于回切。
+
+### 唯一阻塞
+
+`blocks`（正文）/ `versions` / `batches` / `materials` 四张表没有给 `authenticated` 授权，
+需在 Supabase SQL Editor 执行 `docs/supabase-init.sql`（只补 GRANT + 两个字段，不动 RLS 策略）。
+
+### 尚未接通（明确报错，不静默失败）
+
+`fn_apply_import`（导入）/ `fn_batch_undo`（撤销）/ `fn_version_rollback`（回滚）/
+`fn_pending_resolve`（处理待确认）—— 等 `docs/supabase-introspect.sql` 拿到函数签名后接。
+
 ## 未完成（下一步，按优先级）
 
 1. **设置密码并真实登录一次**：打开线上地址 → 「设置 / 忘记密码」→ 邮箱 `2033855837@qq.com`

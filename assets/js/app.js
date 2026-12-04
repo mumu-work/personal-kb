@@ -146,13 +146,19 @@
       if (ob) ob.onclick = signOut;
     }
 
-    repo = window.KBR.createRepo(window.KBQCloud.createCloudQuery(cloud.database));
+    repo = window.KB_BACKEND === 'supabase'
+      ? window.KBRSB.createRepo(window.KBQSupabase.createSupabaseQuery(cloud.auth, window.KB_CONFIG))
+      : window.KBR.createRepo(window.KBQCloud.createCloudQuery(cloud.database));
     try {
       await repo.ensureSeed();
     } catch (e) {
       toast('初始化数据失败：' + errText(e), 'bad');
     }
     await refresh();
+    if (window.KB_DATA_WARNINGS && window.KB_DATA_WARNINGS.length) {
+      toast('有 ' + window.KB_DATA_WARNINGS.length + ' 张表读不到（缺权限）：' +
+        window.KB_DATA_WARNINGS.join('、') + '。补完授权后刷新即可。', 'bad');
+    }
     $('boot').hidden = true;
     $('app').hidden = false;
     if (!location.hash) location.hash = '#/home';
