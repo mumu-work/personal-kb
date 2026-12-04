@@ -124,9 +124,18 @@ async function attach(port) {
       }
       return false;
     };
-    if (!(await waitReady(4, 80))) {
-      console.log('        未就绪，当前地址：' + (await ev0('location.href')) +
-        '，title=' + (await ev0('document.title')));
+    let readyNow = await waitReady(4, 120);
+    if (!readyNow) {
+      // 冷启动 / 首次 403 重定向慢：重新导航一次再等，
+      // 避免把加载问题继续跑成一串假 FAIL（那会被误读成产品缺陷）。
+      await c.send('Page.navigate', { url: URL_ARG });
+      readyNow = await waitReady(4, 120);
+    }
+    if (!readyNow) {
+      const where = await ev0('location.href');
+      const t = await ev0('document.title');
+      throw new Error('站点未就绪（等待超时），当前地址：' + where + '，title：' + t +
+        '。这不是功能缺陷，请检查网络后重试。');
     }
 
     // 断言期间若页面又重载（上下文销毁 / KBCloud 短暂消失），自动等稳定后重试，
