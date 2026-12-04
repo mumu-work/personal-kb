@@ -102,10 +102,9 @@ async function attach(port) {
       return r.result.value;
     };
 
-    // 等页面真正就绪，不能只看 <title>（title 是静态的，会瞬间命中）。
-    // 站点带 sharecode 时会先 403 再跳转，页面可能经历一次重载：
-    // 那一刻 window.KBCloud 可能短暂存在但 database 还没挂上，取到的是半成品。
-    // 因此要求 database.from 真的可用，且连续两次检测稳定才算就绪。
+    // 等页面真正就绪。带 sharecode 的入口会先 403 再跳转，而且可能在
+    // 首屏渲染之后又重载一次；若此时执行断言，Runtime 上下文已销毁，
+    // 得到的是 crashed:true 的假失败。因此要求连续多次检测都稳定。
     const isReady = () => '(function(){' +
       'var t=/知返/.test(document.title||"");' +
       'var c=window.KBCloud;' +
@@ -113,31 +112,43 @@ async function attach(port) {
       'var painted=document.querySelector(".gate-card")!==null || document.querySelector(".side")!==null;' +
       'return t && db && painted;' +
       '})()';
-    let title = '';
-    let ready = false;
-    let stable = 0;
-    for (let i = 0; i < 80; i++) {
-      await sleep(300);
-      title = (await ev0('document.title')) || '';
-      if (await ev0(isReady())) {
-        stable++;
-        if (stable >= 2) { ready = true; break; }
-      } else {
-        stable = 0;
+    const waitReady = async (minStable, maxTicks) => {
+      let stable = 0;
+      for (let i = 0; i < (maxTicks || 80); i++) {
+        await sleep(300);
+        if (await ev0(isReady())) {
+          if (++stable >= (minStable || 4)) return true;
+        } else {
+          stable = 0;
+        }
       }
-    }
-    if (!ready) {
-      const where = await ev0('location.href');
-      console.log('        未就绪，当前地址：' + where + '，title=' + title);
+      return false;
+    };
+    if (!(await waitReady(4, 80))) {
+      console.log('        未就绪，当前地址：' + (await ev0('location.href')) +
+        '，title=' + (await ev0('document.title')));
     }
 
-    const ev = async (expr) => {
-      const r = await c.send('Runtime.evaluate', {
-        expression: expr, returnByValue: true, awaitPromise: true
-      });
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' +
-        (r.exceptionDetails.exception && r.exceptionDetails.exception.description || ''));
-      return r.result.value;
+    // 断言期间若页面又重载（上下文销毁 / KBCloud 短暂消失），自动等稳定后重试，
+    // 避免把加载时序问题误报成产品缺陷。
+    const ev = async (expr, tries) => {
+      const max = tries || 3;
+      for (let k = 0; k < max; k++) {
+        const r = await c.send('Runtime.evaluate', {
+          expression: expr, returnByValue: true, awaitPromise: true
+        });
+        const bad = !!r.exceptionDetails;
+        const v = bad ? null : r.result.value;
+        const crashed = v && typeof v === 'object' && v.crashed === true;
+        if (!bad && !crashed) return v;
+        if (k === max - 1) {
+          if (bad) throw new Error(r.exceptionDetails.text + ' ' +
+            (r.exceptionDetails.exception && r.exceptionDetails.exception.description || ''));
+          return v;
+        }
+        await sleep(700);
+        await waitReady(3, 60);
+      }
     };
 
     const title2 = await ev('document.title');

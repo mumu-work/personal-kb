@@ -186,6 +186,70 @@ const VIEWS = [
       '  待确认联动 ' + pendingBefore + ' → ' + pendingAfter);
     if (pendingAfter !== pendingBefore - 1) errors.push('待确认标记后条目没有减少');
 
+    // ===== 7 组功能复验：UI 交互断言（一律从数据层读回，不把页面文案当证据）=====
+    const repoEv = (body) => evIface('(async function(){' + body + '})()');
+
+    // BUG-012 编辑保存：数据层读回 + 版本真实新增 + 界面提示
+    await evIface("location.hash = '#/n/11'");
+    await sleep(340);
+    const editMark = 'UIPROBE-' + Date.now();
+    const beforeVer = await repoEv('var v=await window.__KB_TEST_REPO.listVersions(11);return v.length;');
+    await evIface('(function(){var t=document.querySelector("#note-editor");t.value=' + JSON.stringify(editMark) + ';t.dispatchEvent(new Event("input",{bubbles:true}));})()');
+    await evIface('document.querySelector("#btn-save").click()');
+    await sleep(750);
+    const afterNote = await repoEv('var n=await window.__KB_TEST_REPO.getNode(11);return n.body_note;');
+    const afterVer = await repoEv('var v=await window.__KB_TEST_REPO.listVersions(11);return v.length;');
+    const saveLabel = await evIface('(document.querySelector(".save-note.ok")||{}).textContent||""');
+    const pass012 = afterNote === editMark && afterVer === beforeVer + 1 && /已保存/.test(saveLabel) && /历史版本/.test(saveLabel);
+    console.log('  ' + (pass012 ? 'PASS' : 'FAIL') + '  BUG-012 编辑保存落盘：数据层读回「' + afterNote + '」，版本 ' + beforeVer + '→' + afterVer + '，界面「' + saveLabel.trim() + '」');
+    if (!pass012) errors.push('BUG-012 编辑保存没有真正写入数据层');
+
+    // BUG-010 关联：直接选节点，不再出现「目标不存在」
+    await evIface("location.hash = '#/n/11'");
+    await sleep(340);
+    const peerInfo = await evIface('(function(){var s=document.querySelector("#link-peer");return {isSelect:!!(s&&s.tagName==="SELECT"),count:s?s.options.length:0,err:/目标不存在/.test(document.body.innerText),first:s&&s.options[0]?s.options[0].textContent:""};})()');
+    const peerId = await evIface('(function(){var s=document.querySelector("#link-peer");s.selectedIndex=0;return s.value;})()');
+    const linkBefore = await repoEv('var l=await window.__KB_TEST_REPO.listLinks(11);return l.length;');
+    await evIface('document.querySelector("#btn-link").click()');
+    await sleep(700);
+    const linkAfter = await repoEv('var l=await window.__KB_TEST_REPO.listLinks(11);return l.length;');
+    const peerHas = await repoEv('var l=await window.__KB_TEST_REPO.listLinks(' + Number(peerId) + ');return l.length;');
+    const pass010 = peerInfo.isSelect && peerInfo.count > 0 && !peerInfo.err && linkAfter === linkBefore + 1 && peerHas > 0;
+    console.log('  ' + (pass010 ? 'PASS' : 'FAIL') + '  BUG-010 关联直接选节点：下拉 ' + peerInfo.count + ' 个真实节点，首项「' + peerInfo.first + '」，数据层 ' + linkBefore + '→' + linkAfter + '，对端可见 ' + peerHas);
+    if (!pass010) errors.push('BUG-010 关联不是真实节点选择器或未写入两端');
+
+    // BUG-008 版本体积显示真实 KB
+    const verInfo = await evIface('(async function(){var v=await window.__KB_TEST_REPO.listVersions(11);var shown=[].map.call(document.querySelectorAll(".vrow .sz"),function(e){return e.textContent;});return {count:v.length,bytes:v.length?v[0].size_bytes:0,shown:shown.sort().join("|"),expect:v.map(function(x){return window.KBL.formatBytes(x.size_bytes);}).sort().join("|")};})()');
+    const pass008 = verInfo.count > 0 && verInfo.bytes > 0 && verInfo.shown === verInfo.expect;
+    console.log('  ' + (pass008 ? 'PASS' : 'FAIL') + '  BUG-008 版本体积来自真实字节：' + verInfo.bytes + ' B，界面显示「' + verInfo.shown + '」');
+    if (!pass008) errors.push('BUG-008 版本体积不是真实数据');
+
+    // 导入全流程：预览 → 写入 → 整批撤销（数据层计数回退）
+    await evIface("location.hash = '#/import'");
+    await sleep(320);
+    await evIface('document.querySelector("#btn-fill-sample").click()');
+    await sleep(140);
+    await evIface('document.querySelector("#btn-parse").click()');
+    await sleep(360);
+    const expectN = await evIface('window.KBL.parseTemplate(window.KBL.TEMPLATE_SAMPLE).nodes.length');
+    const nBefore = await repoEv('var n=await window.__KB_TEST_REPO.allNodes();return n.length;');
+    const hasWrite = await evIface('document.querySelector("#btn-do-import")!==null');
+    if (hasWrite) { await evIface('document.querySelector("#btn-do-import").click()'); await sleep(900); }
+    const nAfter = await repoEv('var n=await window.__KB_TEST_REPO.allNodes();return n.length;');
+    await evIface("location.hash = '#/batches'");
+    await sleep(360);
+    const undoBtn = await evIface('document.querySelector("[data-undo]")!==null');
+    if (undoBtn) {
+      await evIface('document.querySelector("[data-undo]").click()');
+      await sleep(220);
+      await evIface('document.querySelector("#dlg-ok").click()');
+      await sleep(900);
+    }
+    const nUndone = await repoEv('var n=await window.__KB_TEST_REPO.allNodes();return n.length;');
+    const passImp = hasWrite && undoBtn && expectN > 0 && nAfter === nBefore + expectN && nUndone === nBefore;
+    console.log('  ' + (passImp ? 'PASS' : 'FAIL') + '  导入全流程：预览 ' + expectN + ' 条 → 写入 ' + nBefore + '→' + nAfter + ' → 整批撤销 ' + nAfter + '→' + nUndone);
+    if (!passImp) errors.push('导入预览/写入/整批撤销没有形成完整闭环');
+
     // 控制台异常
     const logs = await evIface("JSON.stringify(window.__kbErr || [])");
     void logs;
