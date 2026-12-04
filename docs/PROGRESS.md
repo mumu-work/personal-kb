@@ -223,6 +223,41 @@ WorkBuddy 账号登录会创建一个**独立空身份**，所以进去看不到
   所以设置密码必须收一次验证码（之后就不再需要）。
 - `administrator` 空账号仍留在库里：无数据、无入口，不影响使用。
 
+## Supabase 接入（2026-12-04 14:40，核实阶段）
+
+产品提供 Project URL `https://ikpksxfhngikgcnbqger.supabase.co` 与 publishable key，
+要求把数据存到 Supabase。
+
+### 实测结果（用 publishable key 直接打 PostgREST）
+
+| 表 | HTTP | 结论 |
+| --- | --- | --- |
+| `modules` | 401 `42501 permission denied` | **表存在**，但未授权 |
+| `nodes` | 401 `42501 permission denied` | **表存在**，未授权 |
+| `versions` | 401 `42501` | **表存在**，未授权 |
+| `batches` | 401 `42501` | **表存在**，未授权 |
+| `links` | 404 | 表不存在 |
+| `bookmarks` | 404 | 表不存在 |
+| `meta` | 404 | 表不存在 |
+
+- key 有效：若 key 无效会全部 401，而 `links` 返回 404，说明请求已通过鉴权、只是表不存在。
+- 报错原文带提示 `GRANT SELECT ON public.modules TO anon` —— 说明**列建好了，但 GRANT 与 RLS 策略都没配**，
+  当前任何人（含登录后）都读不到数据。
+
+### 卡点
+
+publishable / anon key **只能读写数据，不能建表、不能改授权**；
+`/rest/v1/` 根端点（OpenAPI）明确返回 `Secret API key required`。
+DDL 必须走 Supabase Dashboard 的 SQL Editor。
+
+### 下一步（需要产品操作一次）
+
+在 SQL Editor 执行 `docs/supabase-check.sql`（只读，一条 SELECT），把结果贴回来。
+拿到真实列名与类型（尤其 `owner_id` 是 `uuid` 还是 `text`）后，才能生成精确的
+「建缺失表 + 补列 + GRANT + RLS」脚本，再接前端数据层与认证。
+
+> 认证也要一并从 WorkBuddy 云切到 Supabase Auth（邮箱密码原生支持，正好省掉每次收验证码）。
+
 ## 未完成（下一步，按优先级）
 
 1. **设置密码并真实登录一次**：打开线上地址 → 「设置 / 忘记密码」→ 邮箱 `2033855837@qq.com`
@@ -256,5 +291,7 @@ python -m http.server 8080   # 本地预览
 ## Git 约定（重要）
 
 - 每完成一件事 → 测试通过 → 立即提交，提交信息写清「做了什么」。
-- **未经确认禁止 `git push`、禁止删分支、禁止覆盖他人修改。**
+- **每轮提交后直接 `git push origin main`**（2026-12-04 产品授权，长期有效，不再逐次确认）。
+  push 失败（网络/代理）必须如实报告并重试，不能假装已同步。
+- **禁止删分支、禁止覆盖他人修改。**
 - 提交身份：`暮暮 <mumu@local>`（仓库级，未改全局）。
