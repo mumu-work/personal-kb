@@ -186,10 +186,16 @@
     }
     var bm = q('#page-dashboard .hero-side');
     var top = D.active.slice().sort(function (a, b) { return String(b.updated_at).localeCompare(String(a.updated_at)); })[0];
-    if (bm && top) {
-      set(bm, '.bookmark-path span', top.path || (top.module_name + ' / ' + top.number));
-      set(bm, 'h3', top.title);
-      set(bm, '.hero-memo', top.bookmark_note || '尚未填写当前位置备忘。');
+    if (bm) {
+      if (top) {
+        set(bm, '.bookmark-path span', top.path || (top.module_name + ' / ' + (top.number || '')));
+        set(bm, 'h3', top.title);
+        set(bm, '.hero-memo', top.bookmark_note || '尚未填写当前位置备忘。');
+      } else {
+        set(bm, '.bookmark-path span', '—');
+        set(bm, 'h3', '—');
+        set(bm, '.hero-memo', '尚未填写当前位置备忘。');
+      }
     }
   }
   function evLabel(ev) {
@@ -257,12 +263,20 @@
     var noRel = nodes.filter(function (n) { return !D.relations.some(function (r) { return r.from_node === n.id || r.to_node === n.id; }); }).length;
     if (hg[0]) hg[0].textContent = noRel;
     if (hg[1]) hg[1].textContent = nodes.filter(function (n) { return !(D.blocks[n.id] || []).length; }).length;
-    var top = nodes[0];
+    // 当前位置：优先本模块内当前选中节点，其次本模块首个节点；都没有则诚实空态
+    var curN = nodeById(current.nodeId);
+    var top = (curN && curN.module_id === current.moduleId) ? curN : nodes[0];
     var bc = q('#page-module .bookmark-card');
-    if (bc && top) {
-      set(bc, '.muted', (top.path || mod.name));
-      set(bc, 'h3', top.title);
-      set(bc, 'p', top.bookmark_note || '尚未填写当前位置备忘。');
+    if (bc) {
+      if (top) {
+        set(bc, '#moduleBookmarkPath', top.path || (top.module_name + ' / ' + (top.number || '')));
+        set(bc, '#moduleBookmarkTitle', top.title);
+        set(bc, '#moduleBookmarkNote', top.bookmark_note || '尚未填写当前位置备忘。');
+      } else {
+        set(bc, '#moduleBookmarkPath', '—');
+        set(bc, '#moduleBookmarkTitle', '本模块暂无节点');
+        set(bc, '#moduleBookmarkNote', '尚未填写当前位置备忘。');
+      }
     }
     set(page, '#moduleDistTotal', nodes.length + ' 节点');
     var ms = (D.stats && D.stats.mastery) || {};
@@ -365,7 +379,7 @@
     if (!n) return;
     current.nodeId = n.id;
     set(q('#page-knowledge'), '#nodeTitle', n.title);
-    set(q('#page-knowledge'), '#nodeDesc', n.bookmark_note || '记录本节在知识体系中的作用与位置。');
+    set(q('#page-knowledge'), '#nodeDesc', n.bookmark_note || '尚未填写');
     var mod = D.modules.filter(function (m) { return m.module_id === n.module_id; })[0] || {};
     set(q('#page-knowledge'), '#nodeModuleName', mod.name || n.module_name || '—');
     set(q('#page-knowledge'), '#nodeModuleIntro', mod.intro || '尚未填写模块说明。');
@@ -983,7 +997,16 @@
         return r && r.id;
       }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () { toast('节点已创建'); }).catch(fail);
     },
+    '[data-open="relationModal"]': function () {
+      var n = nodeById(current.nodeId);
+      var src = q('#relationFrom');
+      if (src) src.value = n ? ((n.number ? n.number + ' ' : '') + n.title) : '';
+      if (!n) { toast('请先在左侧选择一个节点，再建立关联'); return; }
+      var u = ui(); if (u.openModal) u.openModal('relationModal');
+      else { var m = q('#relationModal'); if (m) m.hidden = false; }
+    },
     '#saveRelationBtn': function () {
+      if (!current.nodeId || !nodeById(current.nodeId)) { toast('请先选择一个节点，再建立关联'); return; }
       var target = val('#relationTarget'), desc = val('#relationDesc'), type = q('#relationType') ? q('#relationType').value : '上游依赖';
       if (!target || !desc) { toast('目标对象与关联说明均为必填'); return; }
       var hit = D.active.filter(function (n) { return n.title === target || n.number === target || (n.number + ' ' + n.title) === target; })[0];
