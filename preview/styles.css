@@ -941,6 +941,12 @@ body.acct-warn-on .app { margin-top: 46px; min-height: calc(100vh - 46px); }
 }
 
 @media (max-width: 720px) {
+  /* 移动端：侧栏改为可换行的两段式头部，禁止内部横向滚动裁切导航 */
+  .side { flex-wrap: wrap; overflow: visible; padding: 10px 12px 12px; gap: 8px 10px; }
+  .nav { flex-wrap: wrap; width: 100%; gap: 4px 6px; }
+  .nav-item { width: auto; flex: 0 0 auto; max-width: 100%; }
+  .nav-item .n { margin-left: 6px; }
+  .side-foot { margin-left: auto; }
   .topbar { padding: 9px 12px; gap: 8px 10px; }
   .topbar .crumb { font-size: 12px; }
   .searchbox { width: 100%; order: 3; }
