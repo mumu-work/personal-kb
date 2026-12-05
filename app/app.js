@@ -25,7 +25,9 @@
       if (!src) return null;
       if (TPL_CACHE) TPL_CACHE.set(h, src);
     }
-    return src.cloneNode(true);
+    var clone = src.cloneNode(true);
+    if (clone.removeAttribute) clone.removeAttribute('data-zf-tpl');
+    return clone;
   }
   function set(root, sel, text) { var el = q(sel, root); if (el) el.textContent = text; return el; }
   function clear(host) { var h = typeof host === 'string' ? q(host) : host; if (h) h.innerHTML = ''; return h; }
@@ -101,6 +103,8 @@
     var cards = qa('#page-dashboard .stats-grid .stat-card');
     var vals = [String(st.nodes || D.active.length), String((st.statusCounts && st.statusCounts['已整理']) || 0), '0', String(st.pendingItems || D.pending.length)];
     cards.forEach(function (c, i) { var s = q('strong', c); if (s && vals[i] != null) s.textContent = vals[i]; });
+    var hp = q('#heroDonePct');
+    if (hp) hp.textContent = '整理至 ' + pct((st.statusCounts && st.statusCounts['已整理']) || 0, st.nodes || D.active.length) + '%';
     var sc = q('#page-dashboard .coverage-strip');
     if (sc) {
       var m = st.mastery || {};
@@ -123,6 +127,25 @@
         el.dataset.route = 'module'; el.dataset.moduleId = mod.module_id;
         el.addEventListener('click', function () { current.moduleId = mod.module_id; renderModule(); renderKnowledge(); nav('module'); });
         grid.appendChild(el);
+      });
+    }
+    var act = q('#page-dashboard .activity-list');
+    if (act) {
+      var aTpl = act.firstElementChild;
+      act.innerHTML = '';
+      if (!D.events.length) {
+        var an = document.createElement('div');
+        an.className = 'position-note';
+        an.innerHTML = '<span><strong>暂无足迹</strong> 写入、确认与揭示都会记入事件表，这里按时间倒序显示。</span>';
+        act.appendChild(an);
+      }
+      D.events.slice(0, 5).forEach(function (ev) {
+        var el = aTpl ? aTpl.cloneNode(true) : document.createElement('div');
+        if (!aTpl) el.className = 'activity-item';
+        var copy = q('.activity-copy', el) || el;
+        set(copy, 'span', evLabel(ev));
+        set(copy, 'small', when(ev.created_at) + ' · ' + (ev.object_type || '事件'));
+        act.appendChild(el);
       });
     }
     var head = q('#page-dashboard .module-panel .section-title small');
@@ -240,6 +263,12 @@
       set(bc, 'h3', top.title);
       set(bc, 'p', top.bookmark_note || '尚未填写当前位置备忘。');
     }
+    set(page, '#moduleDistTotal', nodes.length + ' 节点');
+    var ms = (D.stats && D.stats.mastery) || {};
+    set(page, '#modalMastery', '掌握状态：未学 ' + (ms['未学'] || 0) + ' · 在学 ' + (ms['在学'] || 0) + ' · 能讲清 ' + (ms['能讲清'] || 0));
+    set(page, '#moduleOutlineNote', '原文来源未在库中记录；当前模块 ' + nodes.length + ' 个节点，拆分后与资料血缘双向可查。');
+    var cutoff = Date.now() - 14 * 86400000;
+    set(page, '#modalHealth2', String(nodes.filter(function (n) { return n.updated_at && new Date(n.updated_at).getTime() < cutoff; }).length));
   }
 
   /* ---------- 知识节点页 ---------- */
@@ -250,36 +279,36 @@
   }
   function renderTree() {
     var list = q('#page-knowledge .tree-list');
-    var tpl = tmpl(list);
-    if (!list || !tpl) return;
+    var tplLi = tmpl(list);
+    if (!list || !tplLi) return;
+    var tplBtn = q('.tree-node', tplLi) || tplLi;
     var nodes = moduleNodes(current.moduleId).slice().sort(function (a, b) { return (a.sort_index || 0) - (b.sort_index || 0); });
     list.innerHTML = '';
+    var byParent = {};
     nodes.forEach(function (n) {
-      var d = depthOf(n, nodes);
-      var li = document.createElement('li');
-      var btn = tpl.cloneNode(true);
-      btn.className = 'tree-node';
-      btn.style.paddingLeft = (10 + d * 14) + 'px';
-      btn.dataset.nodeId = n.id;
-      var dot = q('.status-dot', btn);
-      if (dot) dot.className = 'status-dot ' + (n.status === '已整理' ? 'done' : n.status === '待确认' ? 'pending' : '');
-      var label = qa('span', btn)[1];
-      if (label) label.textContent = (n.number ? n.number + '. ' : '') + n.title;
-      var cnt = q('.tree-count', btn);
-      if (cnt) {
-        var kids = nodes.filter(function (x) { return x.parent_id === n.id; }).length;
-        cnt.textContent = kids ? String(kids) : '';
-        if (!kids) cnt.remove();
-      }
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        qa('#page-knowledge .tree-node').forEach(function (x) { x.classList.remove('active'); });
-        btn.classList.add('active');
-        openNode(n.id);
-      });
-      li.appendChild(btn);
-      list.appendChild(li);
+      var key = n.parent_id && nodes.some(function (x) { return x.id === n.parent_id; }) ? n.parent_id : '__root';
+      (byParent[key] = byParent[key] || []).push(n);
     });
+    function build(ul, parentKey) {
+      (byParent[parentKey] || []).forEach(function (n) {
+        var li = document.createElement('li');
+        var btn = tplBtn.cloneNode(true);
+        btn.dataset.nodeId = n.id;
+        if (n.id === current.nodeId) btn.classList.add('active');
+        var dot = q('.status-dot', btn);
+        if (dot) dot.className = 'status-dot' + (n.status === '已整理' ? ' done' : n.status === '待确认' ? ' pending' : '');
+        var label = qa('span', btn)[1];
+        if (label) label.textContent = (n.number ? n.number + ' ' : '') + n.title;
+        var subCount = (byParent[n.id] || []).length;
+        var cnt = q('.tree-count', btn);
+        if (cnt) { if (subCount) cnt.textContent = String(subCount); else cnt.remove(); }
+        btn.addEventListener('click', function (e) { e.stopPropagation(); openNode(n.id); });
+        li.appendChild(btn);
+        if (subCount) { var sub = document.createElement('ul'); build(sub, n.id); li.appendChild(sub); }
+        ul.appendChild(li);
+      });
+    }
+    build(list, '__root');
   }
   function fillBlock(sectionSel, block, opts) {
     var sec = q(sectionSel);
@@ -336,6 +365,12 @@
     current.nodeId = n.id;
     set(q('#page-knowledge'), '#nodeTitle', n.title);
     set(q('#page-knowledge'), '#nodeDesc', n.bookmark_note || '记录本节在知识体系中的作用与位置。');
+    var mod = D.modules.filter(function (m) { return m.module_id === n.module_id; })[0] || {};
+    set(q('#page-knowledge'), '#nodeModuleName', mod.name || n.module_name || '—');
+    set(q('#page-knowledge'), '#nodeModuleIntro', mod.intro || '尚未填写模块说明。');
+    var mnodes = moduleNodes(n.module_id);
+    var cEl = q('#nodeModuleCount'); if (cEl) cEl.textContent = String(mnodes.length);
+    var dEl = q('#nodeModuleDone'); if (dEl) dEl.textContent = pct(mnodes.filter(function (x) { return x.status === '已整理'; }).length, mnodes.length) + '%';
     var bc = q('#page-knowledge .breadcrumb');
     if (bc) {
       bc.innerHTML = '';
@@ -350,6 +385,13 @@
     var tags = q('#page-knowledge .node-meta .tag');
     if (tags) { tags.textContent = '# ' + n.title.slice(0, 12); }
     renderTree();
+    var sibs = mnodes.slice().sort(function (a, b) { return (a.sort_index || 0) - (b.sort_index || 0); });
+    var idx = sibs.map(function (x) { return x.id; }).indexOf(n.id);
+    var pb = q('#nodePrevBtn'), nb = q('#nodeNextBtn');
+    var prev = idx > 0 ? sibs[idx - 1] : null;
+    var next = idx >= 0 && idx < sibs.length - 1 ? sibs[idx + 1] : null;
+    if (pb) { pb.disabled = !prev; pb.dataset.jumpNode = prev ? prev.id : ''; set(pb, 'span', prev ? ('← ' + (prev.number ? prev.number + ' ' : '') + prev.title) : '← 上一节'); }
+    if (nb) { nb.disabled = !next; nb.dataset.jumpNode = next ? next.id : ''; set(nb, 'span', next ? ('下一节：' + (next.number ? next.number + ' ' : '') + next.title + ' →') : '下一节'); }
 
     var bOrig = blockByType(n.id, '原大纲');
     fillBlock('#block-original', bOrig, { title: '原大纲内容' });
@@ -500,6 +542,16 @@
         wrap.appendChild(el);
       });
     }
+    var rows = qa('#page-snapshots .distribution-row');
+    var sc = (D.stats && D.stats.statusCounts) || {};
+    var total = (D.stats && D.stats.nodes) || 0;
+    rows.forEach(function (r) {
+      var label = q('span', r); var num = qa('span', r)[1];
+      if (!label || !num) return;
+      var v = sc[label.textContent.trim()] || 0;
+      num.textContent = String(v);
+      var bar = q('.progress span', r); if (bar) bar.style.width = pct(v, total) + '%';
+    });
   }
 
   /* ---------- 收件箱与资料 ---------- */
@@ -519,6 +571,8 @@
         host.appendChild(el);
       });
       var tc = q('#todayCount'); if (tc) tc.textContent = inboxItems.length + ' 条';
+      var td = q('#todayDate'); if (td) td.textContent = (new Date().getMonth() + 1) + ' 月 ' + new Date().getDate() + ' 日';
+      var ip = q('#inboxProgress'); if (ip) ip.style.width = '0%';
     }
     var big = q('#inboxBigCount');
     if (big) big.textContent = String(inboxItems.length);
@@ -584,18 +638,32 @@
         rows.forEach(function (it) {
           var el = tpl.cloneNode(true);
           set(el, '.result-title strong', it.title || it.name || '未命名');
-          set(el, '.result-copy p', it.snippet || '');
-          var badge = q('.result-title .badge', el); if (badge) badge.textContent = it.kind || '知识节点';
-          var path = q('.result-path span', el); if (path) path.textContent = it.path || '';
-          if (it.id && (it.kind || '').indexOf('节点') >= 0) el.addEventListener('click', function () { openNode(it.id); });
+          var badge = q('.result-title .badge', el);
+          if (badge) {
+            badge.textContent = it.type || '知识节点';
+            badge.className = 'badge ' + (it.type === '区块' ? 'blue' : 'green');
+          }
+          var mark = qa('.result-title .badge', el)[1];
+          if (mark) mark.hidden = true;
+          var p = q('.result-copy p', el);
+          if (p) { if (it.snippet) p.textContent = it.snippet; else p.remove(); }
+          var path = q('.result-path span', el); if (path) path.textContent = it.route ? ('定位：' + it.route) : '';
+          if (it.nodeId) {
+            el.style.cursor = 'pointer';
+            el.addEventListener('click', function () { openNode(it.nodeId); });
+          }
           host.appendChild(el);
         });
+        if (!rows.length) {
+          var note = document.createElement('div');
+          note.className = 'position-note';
+          note.innerHTML = '<span><svg><use href="#i-search"/></svg></span><span><strong>没有匹配结果</strong> 换一个关键词，或到「全库搜索」页面按模块筛选。</span>';
+          host.appendChild(note);
+        }
         var cnt = q('#searchResultCount'); if (cnt) cnt.textContent = String(rows.length);
       }).catch(function (e) { toast('搜索失败：' + e.message); });
     }, 260);
   }
-
-
   /* ---------- 导入中心 ---------- */
   var lastPlan = null, lastReport = null;
   async function buildPreview(strategy) {
@@ -722,8 +790,30 @@
         set(el, '.version-copy small', when(v.created_at) + ' · ' + (v.kind || 'manual') + ' · ' + (v.bytes ? Math.round(v.bytes / 1024) + ' KB' : ''));
         var btn = qa('.btn', el)[0];
         if (btn) { btn.dataset.rollback = v.id; btn.textContent = '只读回看'; }
+        var bdg = q('.badge', el);
+        if (bdg) { bdg.textContent = v.kind === 'milestone' ? '里程碑' : '自动'; bdg.className = 'badge ' + (v.kind === 'milestone' ? 'green' : 'outline'); }
         host.appendChild(el);
       });
+    }
+    var st = D.stats || {};
+    var lbb = q('#lastBackupBadge');
+    if (lbb) lbb.textContent = st.lastBackupAt ? ('上次备份：' + when(st.lastBackupAt) + ' · ' + Math.round((st.lastBackupBytes || 0) / 1024) + ' KB') : '上次备份：暂无';
+    var sa = q('#sidebarBackupAt'); if (sa) sa.textContent = st.lastBackupAt ? ('上次备份 · ' + when(st.lastBackupAt)) : '尚无备份';
+    set(q('#page-data'), '#bkRow1', '文本表：模块 ' + (st.modules || 0) + '、节点 ' + (st.nodes || 0) + '、区块 ' + (st.blocks || 0) + '、关联 ' + (st.relations || 0));
+    set(q('#page-data'), '#bkRow2', '整理与关联：待确认 ' + (st.pendingItems || 0) + ' · 待连接 ' + (st.pendingLinks || 0));
+    var sens = Object.keys(D.blocks).reduce(function (a, k) { return a + D.blocks[k].filter(function (b) { return b.is_sensitive; }).length; }, 0);
+    set(q('#page-data'), '#bkRow4', '敏感区块：' + sens + ' 条（导出按占位过滤）');
+    set(q('#page-data'), '#exportHint', '本次导出将按占位过滤 ' + sens + ' 条敏感区块；正文不出现在包内。');
+    set(q('#page-data'), '#schemaVersionNote', '模型版本 v' + (st.schemaVersion || '—'));
+    var vbytes = D.versions.reduce(function (a, v) { return a + (v.bytes || 0); }, 0);
+    set(q('#page-data'), '#verSizeText', (vbytes ? Math.round(vbytes / 1024) + ' KB' : '0 KB') + ' / 500 MB');
+    var vb = q('#verSizeBar'); if (vb) vb.style.width = pct(vbytes, 500 * 1024 * 1024) + '%';
+    var sel = q('#exportScope');
+    if (sel) {
+      var cur = sel.value;
+      sel.innerHTML = '<option value="">全部模块</option>';
+      D.modules.forEach(function (m) { var o = document.createElement('option'); o.value = m.module_id; o.textContent = m.name; sel.appendChild(o); });
+      if (cur && sel.querySelector('option[value="' + cur + '"]')) sel.value = cur;
     }
   }
 
@@ -739,15 +829,8 @@
     page.insertBefore(box, page.children[1] || null);
   }
   function renderGaps() {
-    gap('projects', '待接入', '项目案例表当前只有占位记录，缺少她的项目字段（角色、边界、量化结果），尚未建立视图与函数，已列入缺口清单。');
-    gap('project-detail', '待接入', '项目完整档案依赖项目表字段扩展，暂不提供伪造数据。');
-    gap('interviews', '待接入', '面试表仅有问题/回答/备注三列，无法支撑场次、对比与标准答案，待你确认字段后再接。');
-    gap('question-detail', '待接入', '同上，面试问题详情暂为只读占位。');
-    gap('resource-detail', '待接入', '资料正文详情需逐条揭示授权，当前仅在资料列表提供一次性查看入口。');
-    gap('version', '待接入', '版本 payload 按红线④不外泄，只读回看接口尚未开放到前端。');
     gap('app', '已移除', '原「功能中心」是运行时注入的并行脚手架页，不属她设计的 18 页，未纳入本次接线。');
   }
-
 
   /* ---------- 写操作接管（捕获阶段拦截，替掉原型的假写入） ---------- */
   function afterWrite(msg) {
@@ -801,8 +884,14 @@
       }).then(afterWrite('关联已建立，两端同步呈现')).catch(fail);
     },
     '#savePendingBtn': function () { toast('新增待确认需绑定节点区块，当前请在对应对节点内登记（已列入缺口）'); },
+    '#moduleImpactBtn': function () {
+      API.moduleImpact(current.moduleId).then(function (r) {
+        var d = r || {};
+        toast('结构预演：本模块 ' + (d.nodes || 0) + ' 个节点 · 跨模块关联 ' + (d.crossRels || 0) + ' · 快照 ' + (d.snapshots || 0) + '（只读预演，未做写入）');
+      }).catch(fail);
+    },
     '#exportMarkdownBtn': function () {
-      API.exportMarkdown({}).then(function (r) {
+      API.exportMarkdown({ moduleId: val('#exportScope') }).then(function (r) {
         var md = (r && (r.markdown || r.content)) || '';
         if (!md) { toast('导出为空'); return; }
         download('知返-阅读版导出.md', md, 'text/markdown;charset=utf-8');
@@ -875,6 +964,7 @@
   };
 
   var DELEGATED = [
+    ['#compareAnswersBtn', function () { toast('面试表暂无场次与问答，无法对比；接入后在此展开'); }],
     ['[data-zf-reveal]', function (el) {
       var id = el.dataset.zfReveal;
       API.revealBlock(id).then(function (r) {
@@ -911,8 +1001,25 @@
     ['[data-reveal-material]', function (el) {
       API.revealMaterial(el.dataset.revealMaterial).then(function (r) {
         var body = r && (r.body || (r.material && r.material.body));
-        el.textContent = '本次可见';
-        toast(body ? ('资料正文仅本次可见：' + String(body).slice(0, 40) + '…') : '资料正文仅本次可见');
+        var card = el.closest ? el.closest('.resource-card') : null;
+        var copy = card ? q('.resource-copy', card) : null;
+        if (copy && body != null) {
+          var box = q('.zf-material-body', copy);
+          if (!box) {
+            box = document.createElement('div');
+            box.className = 'zf-material-body';
+            box.style.cssText = 'margin-top:8px;padding:8px 10px;background:var(--surface-2);border-radius:7px;font-size:11px;line-height:1.6';
+            copy.appendChild(box);
+          }
+          box.innerHTML = '';
+          String(body).split(/\n+/).filter(function (t) { return t.trim(); }).forEach(function (t) {
+            var p = document.createElement('p'); p.textContent = t; box.appendChild(p);
+          });
+          el.textContent = '已显示正文';
+          var bdg = card ? q('.badge', card) : null;
+          if (bdg) { bdg.textContent = '本次可见 · 已留痕'; bdg.className = 'badge amber'; }
+        }
+        toast('资料正文仅本次可见，导出仍会过滤');
       }).catch(fail);
     }],
     ['[data-activate]', function () { toast('待连接激活接口待接入（缺口清单）'); }],
@@ -972,6 +1079,14 @@
     try { renderRecycle(); } catch (e) { console.error(e); }
     try { renderGaps(); } catch (e) { console.error(e); }
     var count = q('#inboxCount'); if (count) count.textContent = String(D.pending.filter(function (p) { return p.sourceType === 'inbox'; }).length);
+    var nr = q('#navRelCount'); if (nr) nr.textContent = String(D.relations.length);
+    var np = q('#navPendingCount'); if (np) np.textContent = String((D.stats && D.stats.pendingItems) || D.pending.length);
+    var nn = q('#navNodeCount'); if (nn) nn.textContent = String(D.active.length);
+    var sf = q('#searchModuleFilter');
+    if (sf) {
+      sf.innerHTML = '<option value="">全部模块</option>';
+      D.modules.forEach(function (m) { var o = document.createElement('option'); o.textContent = m.name; sf.appendChild(o); });
+    }
   }
 
   async function boot() {
@@ -998,7 +1113,6 @@
       U.navigate = function (route) { origNav(route); if (current.nodeId && D.blocks[current.nodeId]) { try { renderKnowledge(); } catch (e) { console.error(e); } } };
     }
     var f = lockFields();
-    if (f.email && !f.email.value) f.email.value = '2033855837@qq.com';
     var note = document.createElement('p');
     note.id = 'lockError';
     note.style.color = 'var(--red, #b42318)';
