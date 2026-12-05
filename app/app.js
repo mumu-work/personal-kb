@@ -473,10 +473,14 @@
       var sm = q('.relation-group-head small', g);
       if (sm) sm.textContent = String(rows.length);
     });
-    var links = q('#page-relations .full-list');
-    var lt = tmpl(links);
-    if (links && lt) {
-      links.innerHTML = '';
+    // 待连接：容器是 section.panel.full-list，标题与条目同在容器内，模板必须取条目本身
+    var pendPanel = q('#page-relations [data-tab-panel-id="pending"]');
+    var pendHost = pendPanel ? q('.full-list-item', pendPanel) : null;
+    if (pendHost) {
+      var lt = TPL_CACHE && TPL_CACHE.get(pendPanel) ? TPL_CACHE.get(pendPanel) : pendHost.cloneNode(true);
+      if (TPL_CACHE && !TPL_CACHE.get(pendPanel)) TPL_CACHE.set(pendPanel, lt.cloneNode(true));
+      var host = pendHost.parentNode;
+      qa('.full-list-item', host).forEach(function (el) { host.removeChild(el); });
       D.links.forEach(function (l) {
         var el = lt.cloneNode(true);
         set(el, 'strong', l.target_text);
@@ -485,9 +489,16 @@
         var act = qa('.btn', el);
         if (act[0]) act[0].disabled = true;
         if (act[1]) { act[1].textContent = '待接入'; act[1].disabled = true; }
-        links.appendChild(el);
+        host.appendChild(el);
       });
     }
+    // 面板徽标与子导航计数改真实值（原型里的静态数字已移除）
+    var pendBadge = q('#page-relations [data-tab-panel-id="pending"] .badge.amber');
+    if (pendBadge) pendBadge.textContent = String(D.links.length) + ' 条';
+    var tabPending = q('#page-relations [data-tab-target="pending"] span');
+    if (tabPending) tabPending.textContent = '待连接 ' + D.links.length;
+    var tabRepair = q('#page-relations [data-tab-target="repair"] span');
+    if (tabRepair) tabRepair.textContent = '待修复';
   }
 
   /* ---------- 待确认清单 ---------- */
@@ -864,6 +875,86 @@
   }
   function val(sel) { var el = q(sel); return el ? el.value.trim() : ''; }
 
+  /* ---------- 标签编辑：接 nodes.tags 真实字段（写路径 fn_node_update 白名单含 tags） ---------- */
+  function fillTagModal() {
+    var n = nodeById(current.nodeId);
+    var ta = q('#tagInput');
+    if (ta) ta.value = (n && n.tags && n.tags.length) ? n.tags.join('\n') : '';
+    var hint = q('#tagHint');
+    if (hint) {
+      hint.textContent = n
+        ? ('当前节点：' + (n.number ? n.number + ' ' : '') + n.title +
+           (n.tags && n.tags.length ? '｜已有 ' + n.tags.length + ' 个标签' : '｜暂无标签'))
+        : '当前未选中节点';
+    }
+  }
+  function tagLines() {
+    var ta = q('#tagInput');
+    var raw = (ta ? ta.value : '').split('\n');
+    var out = [];
+    raw.forEach(function (s) { var v = s.trim(); if (v && out.indexOf(v) < 0) out.push(v); });
+    return out;
+  }
+  function sameTags(a, b) {
+    a = a || []; b = b || [];
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  /* ---------- 命令面板：接真实搜索，替掉原型静态结果 ---------- */
+  function paintCommand(items, labelText) {
+    var host = q('#commandResults');
+    if (!host) return;
+    host.innerHTML = '';
+    var label = document.createElement('span');
+    label.className = 'command-label';
+    label.textContent = labelText;
+    host.appendChild(label);
+    if (!items.length) {
+      var none = document.createElement('span');
+      none.className = 'command-empty muted';
+      none.style.padding = '18px';
+      none.textContent = '没有匹配结果';
+      host.appendChild(none);
+      return;
+    }
+    items.slice(0, 6).forEach(function (it) {
+      var btn = document.createElement('button');
+      btn.className = 'command-result';
+      btn.innerHTML = '<div class="result-icon"><svg><use href="#i-book"/></svg></div><span><strong></strong><small></small></span><svg><use href="#i-arrow"/></svg>';
+      set(btn, 'strong', it.title);
+      set(btn, 'small', it.sub || '');
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation(); e.preventDefault();
+        var u = ui(); if (u.closeModals) u.closeModals();
+        if (it.nodeId) openNode(it.nodeId); else nav(it.route || 'search');
+      });
+      host.appendChild(btn);
+    });
+  }
+  function renderCommand(kw) {
+    var term = (kw || '').trim();
+    if (!term) {
+      var recent = D.nodes.slice()
+        .sort(function (a, b) { return (a.sort_index || 0) - (b.sort_index || 0); })
+        .slice(0, 4)
+        .map(function (n) {
+          return { title: (n.number ? n.number + ' ' : '') + n.title,
+                   sub: (n.status || '') + (n.module_name ? ' · ' + n.module_name : ''),
+                   nodeId: n.id };
+        });
+      paintCommand(recent, '最近访问与推荐');
+      return;
+    }
+    API.search(term).then(function (r) {
+      paintCommand(((r && r.items) || []).map(function (x) {
+        return { title: x.title, sub: (x.type || '') + (x.snippet ? ' · ' + x.snippet : ''), nodeId: x.nodeId, route: x.route };
+      }), '搜索「' + term + '」');
+    }).catch(function () { paintCommand([], '搜索「' + term + '」'); });
+  }
+
+
   var CLICK = {
     '#unlockBtn': function () { doLogin(); },
     '#addInboxBtn': function () {
@@ -926,6 +1017,31 @@
     '#restorePreviewBtn': function () { toast('恢复预检接口未开放，已列入缺口，不做假校验'); },
     '#saveVersionBtn': function () {
       API.createVersion('手动里程碑', true).then(afterWrite('整库里程碑已保存')).catch(fail);
+    },
+    '[data-open="tagModal"]': function () {
+      fillTagModal();
+      var u = ui();
+      if (u.openModal) u.openModal('tagModal');
+      else { var m = q('#tagModal'); if (m) m.hidden = false; }
+    },
+    '#saveTagsBtn': function () {
+      var n = nodeById(current.nodeId);
+      if (!n) { toast('请先选择节点'); return; }
+      var next = tagLines();
+      if (sameTags(n.tags || [], next)) {
+        var u0 = ui(); if (u0.closeModals) u0.closeModals();
+        toast('标签未变化');
+        return;
+      }
+      API.updateNode(n.id, { tags: next })
+        .then(function () { var u = ui(); if (u.closeModals) u.closeModals(); })
+        .then(afterWrite('标签已更新：' + next.length + ' 个')).catch(fail);
+    },
+    '#loadTplBtn': function () {
+      var ta = q('#importText');
+      if (!ta) return;
+      ta.value = '# 模块名\n## 章节名\n#### 节点标题\n[位置说明] 这个节点解决什么问题、边界在哪\n[我的理解] 用自己的话写清楚\n[待确认] 还没想清楚的点\n[关联] 关联类型 ｜ 目标节点编号 ｜ 说明\n[来源] 来源类型 ｜ 出处 ｜ 时间 ｜ 可信度';
+      toast('已载入模板骨架：只有占位说明，不含任何示例数据');
     },
     '#saveAccessBtn': function () {
       var b = q('#accessStatusBadge');
@@ -1074,6 +1190,7 @@
   document.addEventListener('input', function (e) {
     var t = e.target;
     if (t.id === 'mainSearchInput') { e.stopPropagation(); renderSearch(t.value.trim()); }
+    else if (t.id === 'commandInput') { e.stopPropagation(); renderCommand(t.value); }
     else if (t.id === 'treeSearch') {
       e.stopPropagation();
       var kw = t.value.trim().toLowerCase();
@@ -1130,6 +1247,13 @@
     if (U && U.navigate) {
       var origNav = U.navigate.bind(U);
       U.navigate = function (route) { origNav(route); if (current.nodeId && D.blocks[current.nodeId]) { try { renderKnowledge(); } catch (e) { console.error(e); } } };
+    }
+    // 命令面板打开时填充真实数据（原型静态结果已移除，只有真实搜索与真实节点）
+    var cmd = q('#commandModal');
+    if (cmd && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (!cmd.hidden) renderCommand(q('#commandInput') ? q('#commandInput').value : '');
+      }).observe(cmd, { attributes: true, attributeFilter: ['hidden'] });
     }
     var f = lockFields();
     var note = document.createElement('p');

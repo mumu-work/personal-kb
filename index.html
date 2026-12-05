@@ -1070,7 +1070,7 @@
                   <h1 id="nodeTitle">OEE 指标口径与常见误区</h1>
                   <div class="node-title-actions"><button class="icon-btn small" id="bookmarkBtn" aria-label="设为当前位置"><svg><use href="#i-bookmark"/></svg></button><button class="icon-btn small" data-toast="更多节点操作"><svg><use href="#i-more"/></svg></button></div>
                 </div>
-                <div class="node-meta"><span class="badge outline">2.1.1</span><select class="status-select" id="organizeStatus" aria-label="整理状态"><option>整理中</option><option>未整理</option><option>已整理</option><option>待补充</option><option>待确认</option></select><select class="status-select mastery" aria-label="掌握状态"><option>在学</option><option>未学</option><option>能讲清</option></select><button class="icon-btn small" data-toast="添加标签" aria-label="添加标签"><svg><use href="#i-plus"/></svg></button></div>
+                <div class="node-meta"><span class="badge outline">2.1.1</span><select class="status-select" id="organizeStatus" aria-label="整理状态"><option>整理中</option><option>未整理</option><option>已整理</option><option>待补充</option><option>待确认</option></select><select class="status-select mastery" aria-label="掌握状态"><option>在学</option><option>未学</option><option>能讲清</option></select><button class="icon-btn small" data-open="tagModal" aria-label="管理标签"><svg><use href="#i-plus"/></svg></button></div>
                 <div class="source-row" id="nodeSourceRow" hidden><span><svg><use href="#i-clock"/></svg><span id="nodeUpdatedAt">—</span></span></div>
                 <!-- 别名/标签暂无字段（nodes 无 aliases 列），整行隐藏，不展示虚构别名；tagModal 无入口，随标签建模一并删除 -->
               </div>
@@ -1141,23 +1141,23 @@
         <!-- ===== 视图：双向关联枢纽 ===== -->
         <section class="page" id="page-relations" data-title="双向关联枢纽">
           <div class="page-heading"><div class="page-heading-copy"><span class="eyebrow">BIDIRECTIONAL LINKS</span><h1>双向关联枢纽</h1><p>让知识、项目、面试与资料彼此回链，失效与待连接都有明确去处。</p></div><div class="page-actions"><button class="btn btn-primary" data-open="relationModal"><svg><use href="#i-plus"/></svg><span>建立关联</span></button></div></div>
-          <div class="subnav"><button class="subnav-btn active" data-tab-group="relations" data-tab-target="overview"><svg><use href="#i-link"/></svg><span>六组关联</span></button><button class="subnav-btn" data-tab-group="relations" data-tab-target="repair"><svg><use href="#i-edit"/></svg><span>待修复 2</span></button><button class="subnav-btn" data-tab-group="relations" data-tab-target="pending"><svg><use href="#i-clock"/></svg><span>待连接 2</span></button></div>
+          <div class="subnav"><button class="subnav-btn active" data-tab-group="relations" data-tab-target="overview"><svg><use href="#i-link"/></svg><span>六组关联</span></button><button class="subnav-btn" data-tab-group="relations" data-tab-target="repair"><svg><use href="#i-edit"/></svg><span>待修复</span></button><button class="subnav-btn" data-tab-group="relations" data-tab-target="pending"><svg><use href="#i-clock"/></svg><span>待连接</span></button></div>
           <div data-tab-panel="relations" data-tab-panel-id="overview">
             <div class="position-note"><svg><use href="#i-link"/></svg><span><strong>成环提示</strong>设备状态 → OEE 指标 → 生产节拍 → 设备状态形成上游依赖环。仅提示，不阻止保存。</span><button class="btn btn-sm" data-toast="已定位成环路径">查看路径</button></div>
             <div class="relation-overview">
-              <section class="panel relation-group"><div class="relation-group-head"><span>←</span><h3>上游依赖</h3><small>2</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>设备状态与停机分类</strong><p>先明确时间分类，再计算时间开动率。</p><small>已核实 · 来自 OEE 指标口径</small></div><div class="relation-list-item" data-route="knowledge"><strong>标准工时维护机制</strong><p>性能开动率依赖稳定的理论节拍。</p><small>推断 · 待补充来源</small></div></div></section>
-              <section class="panel relation-group"><div class="relation-group-head"><span>→</span><h3>下游延伸</h3><small>2</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>跨产线 OEE 对比</strong><p>统一口径后才具备横向比较条件。</p><small>已核实 · 反向显示同步</small></div><div class="relation-list-item" data-route="project-detail"><strong>设备效率改善专项</strong><p>指标口径用于定位改善空间。</p><small>项目案例应用</small></div></div></section>
-              <section class="panel relation-group"><div class="relation-group-head"><span>↔</span><h3>跨模块 / 对比</h3><small>2</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>生产节拍与标准工时</strong><p>对比维度：时间基准、维护频率、用途。</p><small>对比辨析</small></div><div class="relation-list-item" data-route="knowledge"><strong>QMS 合格品判定</strong><p>协同接口：检验批次与生产批次。</p><small>跨模块协同</small></div></div></section>
-              <section class="panel relation-group"><div class="relation-group-head"><span style="background:var(--red-soft);color:var(--red)">⚡</span><h3>矛盾待裁决</h3><small>1</small></div><div class="relation-list"><div class="relation-list-item" data-route="pending"><strong>计划内保养的时间归类</strong><p>两种资料对负荷时间的定义不一致。</p><small>未裁决 · 影响跨产线比较</small></div></div></section>
-              <section class="panel relation-group"><div class="relation-group-head"><span style="background:var(--amber-soft);color:var(--amber)">★</span><h3>项目与面试</h3><small>3</small></div><div class="relation-list"><div class="relation-list-item" data-route="project-detail"><strong>生产指标看板口径治理</strong><p>实战案例应用 · 实测已验证。</p><small>项目案例</small></div><div class="relation-list-item" data-route="question-detail"><strong>如何统一不同部门的指标算法？</strong><p>面试考察记录 · 已沉淀升级版回答。</p><small>面试问题</small></div></div></section>
-              <section class="panel relation-group"><div class="relation-group-head"><span style="background:var(--blue-soft);color:var(--blue)">↩</span><h3>被引用</h3><small>2</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>设备综合效率定义</strong><p>被「跨产线指标对比」正文引用。</p><small>区块引用 · 跳转有效</small></div><div class="relation-list-item" data-route="resource-detail"><strong>设备效率分析对话</strong><p>本节点引用了原稿第 4 段。</p><small>原始资料 · 血缘可查</small></div></div></section>
+              <section class="panel relation-group"><div class="relation-group-head"><span>←</span><h3>上游依赖</h3><small>2</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>—</strong><p>—</p><small>—</small></div></div></section>
+              <section class="panel relation-group"><div class="relation-group-head"><span>→</span><h3>下游延伸</h3><small>2</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>—</strong><p>—</p><small>—</small></div></div></section>
+              <section class="panel relation-group"><div class="relation-group-head"><span>↔</span><h3>跨模块 / 对比</h3><small>2</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>—</strong><p>—</p><small>—</small></div></div></section>
+              <section class="panel relation-group"><div class="relation-group-head"><span style="background:var(--red-soft);color:var(--red)">⚡</span><h3>矛盾待裁决</h3><small>1</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>—</strong><p>—</p><small>—</small></div></div></section>
+              <section class="panel relation-group"><div class="relation-group-head"><span style="background:var(--amber-soft);color:var(--amber)">★</span><h3>项目与面试</h3><small>3</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>—</strong><p>—</p><small>—</small></div></div></section>
+              <section class="panel relation-group"><div class="relation-group-head"><span style="background:var(--blue-soft);color:var(--blue)">↩</span><h3>被引用</h3><small>2</small></div><div class="relation-list"><div class="relation-list-item" data-route="knowledge"><strong>—</strong><p>—</p><small>—</small></div></div></section>
             </div>
           </div>
           <div data-tab-panel="relations" data-tab-panel-id="repair" hidden>
-            <section class="panel"><div class="section-head" style="padding:18px 18px 0"><div class="section-title"><h2>关联待修复</h2><small>编号变更或目标删除导致的失效</small></div><span class="badge red">2 条</span></div><div class="data-table-wrap"><table class="data-table"><thead><tr><th><span>来源对象</span></th><th><span>原目标</span></th><th><span>失效原因</span></th><th><span>关联说明</span></th><th><span>操作</span></th></tr></thead><tbody><tr><td><div class="table-title"><strong>OEE 指标口径</strong><small>数据治理 / 2.1.1</small></div></td><td><span>3.2 设备状态分类</span></td><td><span class="badge red">匹配键失效</span></td><td><span>先明确时间分类</span></td><td><button class="btn btn-sm" data-repair>重新指定</button></td></tr><tr><td><div class="table-title"><strong>跨产线指标对比</strong><small>数据治理 / 4.1</small></div></td><td><span>旧版 OEE 说明</span></td><td><span class="badge red">引用对象已删</span></td><td><span>历史口径参照</span></td><td><button class="btn btn-sm" data-repair>重新指定</button></td></tr></tbody></table></div></section>
+            <section class="panel"><div class="section-head" style="padding:18px 18px 0"><div class="section-title"><h2>关联待修复</h2><small>编号变更或目标删除导致的失效</small></div><span class="badge red">0 条</span></div><div class="data-table-wrap"><table class="data-table"><thead><tr><th><span>来源对象</span></th><th><span>原目标</span></th><th><span>失效原因</span></th><th><span>关联说明</span></th><th><span>操作</span></th></tr></thead><tbody><tr><td colspan="5" style="text-align:center;color:var(--text-3)">— 暂无失效关联；失效检测接口未开放，已列入缺口</td></tr></tbody></table></div></section>
           </div>
           <div data-tab-panel="relations" data-tab-panel-id="pending" hidden>
-            <section class="panel full-list"><div class="section-head" style="padding:18px 18px 0"><div class="section-title"><h2>待连接</h2><small>目标尚不存在，文字与说明已保留</small></div><span class="badge amber">2 条</span></div><article class="full-list-item"><div class="result-icon"><svg><use href="#i-clock"/></svg></div><div class="full-list-copy"><strong>工厂日历与计划停机规则</strong><p>目标类型：同模块节点 · 关联类型：上游依赖</p><div class="full-list-meta"><small>说明：需要明确计划停机的日历来源</small><span class="badge amber">待连接</span></div></div><button class="btn btn-sm" data-open="nodeModal">创建目标</button><button class="btn btn-sm" data-activate>激活关联</button></article><article class="full-list-item"><div class="result-icon"><svg><use href="#i-clock"/></svg></div><div class="full-list-copy"><strong>设备效率改善专项</strong><p>目标类型：项目案例 · 关联类型：实战案例应用</p><div class="full-list-meta"><small>说明：记录 OEE 口径统一后的改善应用</small><span class="badge amber">待连接</span></div></div><button class="btn btn-sm" data-route="projects">创建项目</button><button class="btn btn-sm" data-activate>激活关联</button></article></section>
+            <section class="panel full-list"><div class="section-head" style="padding:18px 18px 0"><div class="section-title"><h2>待连接</h2><small>目标尚不存在，文字与说明已保留</small></div><span class="badge amber">0 条</span></div><article class="full-list-item"><div class="result-icon"><svg><use href="#i-clock"/></svg></div><div class="full-list-copy"><strong>—</strong><p>—</p><div class="full-list-meta"><small>—</small><span class="badge amber">待连接</span></div></div><button class="btn btn-sm" data-open="nodeModal">创建目标</button><button class="btn btn-sm" data-activate>激活关联</button></article></section>
           </div>
         </section>
 
@@ -1239,18 +1239,7 @@
           <div class="page-heading"><div class="page-heading-copy"><span class="eyebrow">STRUCTURED IMPORT</span><h1>把整理稿变成知识体系</h1><p>粘贴标准模板，先预览结构、匹配结果与副作用，再决定是否写入。</p></div></div>
           <div class="stepper" id="importStepper"><div class="step active"><span class="step-number">1</span><span>粘贴内容</span></div><div class="step-line"></div><div class="step"><span class="step-number">2</span><span>导入预览</span></div><div class="step-line"></div><div class="step"><span class="step-number">3</span><span>写入策略</span></div><div class="step-line"></div><div class="step"><span class="step-number">4</span><span>完成回执</span></div></div>
           <div class="import-grid">
-            <section class="panel import-editor"><div class="import-editor-head"><div class="import-tabs"><button class="import-tab active">完整 / 章节导入</button><button class="import-tab">单节点补充</button><button class="import-tab">AI 对话整理稿</button></div><button class="icon-btn small" data-toast="已载入示例模板" aria-label="载入示例"><svg><use href="#i-file"/></svg></button></div><textarea class="import-textarea" id="importText" spellcheck="false">[模板版本] v2
-# 数据治理与指标体系
-## 2. 指标体系设计
-### 2.1 生产效率指标
-#### 2.1.1 OEE 指标口径与常见误区
-[位置说明] 统一时间、数量与业务边界
-[我的理解] OEE 的核心不是公式，而是口径。
-[待确认] 计划内保养是否从负荷时间中扣除？
-[关联] 上游依赖 ｜ 3.2 设备状态与停机分类 ｜ 先明确时间分类
-[来源] AI 整理 ｜ 设备效率分析对话 ｜ 2026-12-03 ｜ 待核实
-#### 2.1.2 生产节拍与标准工时
-[我的理解] 性能开动率的计算依赖稳定的理论节拍。</textarea><div class="ai-options" id="aiImportOptions" hidden><div class="section-title"><h3>AI 整理稿预处理</h3><span class="badge green">原稿自动留档</span></div><div class="ai-options-grid"><div class="ai-option">代码围栏归一化<br><span class="muted">避免生成 markdown 区块</span></div><div class="ai-option">前置说明识别<br><span class="muted">进入疑似非模板段</span></div><div class="ai-option">对话痕迹默认剥离<br><span class="muted">可转收件箱或自定义区块</span></div></div><button class="btn btn-sm" style="margin-top:10px" data-toast="AI 模板指令块已复制，可粘贴到任意 AI"><svg><use href="#i-copy"/></svg><span>复制给 AI 的模板指令</span></button></div><div class="import-editor-foot"><span>支持 # 层级、[字段] 与关联三段式语法</span><button class="btn btn-primary" id="parseImportBtn"><span>生成导入预览</span><svg><use href="#i-arrow"/></svg></button></div></section>
+            <section class="panel import-editor"><div class="import-editor-head"><div class="import-tabs"><button class="import-tab active">完整 / 章节导入</button><button class="import-tab">单节点补充</button><button class="import-tab">AI 对话整理稿</button></div><button class="icon-btn small" id="loadTplBtn" aria-label="载入模板骨架"><svg><use href="#i-file"/></svg></button></div><textarea class="import-textarea" id="importText" spellcheck="false" placeholder="# 模块名&#10;#### 节点标题&#10;[位置说明] 这个节点解决什么问题、边界在哪&#10;[我的理解] 用自己的话写清楚&#10;[待确认] 还没想清楚的点&#10;[关联] 关联类型 ｜ 目标节点编号 ｜ 说明&#10;[来源] 来源类型 ｜ 出处 ｜ 时间 ｜ 可信度"></textarea><div class="ai-options" id="aiImportOptions" hidden><div class="section-title"><h3>AI 整理稿预处理</h3><span class="badge green">原稿自动留档</span></div><div class="ai-options-grid"><div class="ai-option">代码围栏归一化<br><span class="muted">避免生成 markdown 区块</span></div><div class="ai-option">前置说明识别<br><span class="muted">进入疑似非模板段</span></div><div class="ai-option">对话痕迹默认剥离<br><span class="muted">可转收件箱或自定义区块</span></div></div><button class="btn btn-sm" style="margin-top:10px" data-toast="AI 模板指令块已复制，可粘贴到任意 AI"><svg><use href="#i-copy"/></svg><span>复制给 AI 的模板指令</span></button></div><div class="import-editor-foot"><span>支持 # 层级、[字段] 与关联三段式语法</span><button class="btn btn-primary" id="parseImportBtn"><span>生成导入预览</span><svg><use href="#i-arrow"/></svg></button></div></section>
             <aside class="panel syntax-card"><div class="section-title"><h3>模板语法速览</h3></div><div class="syntax-list"><div class="syntax-item"><code># 层级</code><span>生成模块、章节与知识节点</span></div><div class="syntax-item"><code>[字段]</code><span>写入对应内容区块</span></div><div class="syntax-item"><code>[关联]</code><span>类型 ｜ 目标路径 ｜ 说明</span></div><div class="syntax-item"><code>[来源]</code><span>类型 ｜ 出处 ｜ 时间 ｜ 可信度</span></div><div class="syntax-item"><code>[状态]</code><span>控制字段，不会生成自定义区块</span></div></div><div class="inbox-tip" style="margin-top:18px"><h3>默认保护你的内容</h3><p>追加补充为默认策略；未在模板中出现的自定义区块不会被替换。</p></div></aside>
           </div>
           <section class="panel import-preview" id="importPreview" hidden>
@@ -1318,13 +1307,8 @@
   <div class="modal-backdrop" id="commandModal" hidden>
     <div class="modal wide" role="dialog" aria-modal="true" aria-label="全库搜索">
       <div class="command-input"><svg><use href="#i-search"/></svg><input id="commandInput" placeholder="搜索知识、项目、面试或资料…"><span class="key">ESC</span></div>
-      <div class="command-results" id="commandResults"><span class="command-label">最近访问与推荐</span>
-        <button class="command-result" data-route="knowledge" data-command="OEE 指标口径 知识"><div class="result-icon"><svg><use href="#i-book"/></svg></div><span><strong>OEE 指标口径与常见误区</strong><small>知识节点 · 数据治理与指标体系</small></span><span class="badge amber">整理中</span><svg><use href="#i-arrow"/></svg></button>
-        <button class="command-result" data-route="projects" data-command="生产指标看板 项目"><div class="result-icon" style="background:var(--amber-soft);color:var(--amber)"><svg><use href="#i-briefcase"/></svg></div><span><strong>生产指标看板口径治理</strong><small>项目案例 · 已上线验收</small></span><svg><use href="#i-arrow"/></svg></button>
-        <button class="command-result" data-route="interviews" data-command="指标统一 面试"><div class="result-icon" style="background:var(--blue-soft);color:var(--blue)"><svg><use href="#i-chat"/></svg></div><span><strong>不同部门对同一个指标各有一套算法，怎么统一？</strong><small>面试问题 · 2026-11-28</small></span><svg><use href="#i-arrow"/></svg></button>
-        <button class="command-result" data-route="inbox" data-command="设备效率 AI 对话 资料"><div class="result-icon" style="background:var(--surface-3);color:var(--text-2)"><svg><use href="#i-file"/></svg></div><span><strong>设备效率分析对话 · AI 整理原稿</strong><small>原始资料 · 拆出 6 个节点</small></span><svg><use href="#i-arrow"/></svg></button>
-      </div>
-      <div class="command-foot"><span><span class="key">↑↓</span>选择</span><span><span class="key">Enter</span>打开</span><span>支持标题、正文、别名与标签</span></div>
+      <div class="command-results" id="commandResults"></div>
+      <div class="command-foot"><span><span class="key">↑↓</span>选择</span><span><span class="key">Enter</span>打开</span><span>支持标题、正文与标签</span></div>
     </div>
   </div>
 
@@ -1356,8 +1340,7 @@
   <div class="modal-backdrop" id="interviewModal" hidden><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>新建面试场次</h2><button class="icon-btn small" data-close><svg><use href="#i-x"/></svg></button></div><div class="modal-body"><div class="field-grid"><label class="field"><span>公司 / 团队</span><input id="newInterviewCompany" placeholder="公司或团队名称"></label><label class="field"><span>岗位</span><input id="newInterviewRole" placeholder="岗位名称"></label><label class="field"><span>轮次</span><select><option>一面</option><option>二面</option><option>终面</option><option>其他</option></select></label><label class="field"><span>时间</span><input type="date" value="2026-12-03"></label><label class="field"><span>结果</span><select><option>待跟进</option><option>已通过</option><option>未通过</option><option>主动终止</option></select></label><label class="field"><span>个人去向</span><select><option>待定</option><option>继续流程</option><option>不考虑</option><option>已归档</option></select></label></div><label class="field"><span>整场复盘总结</span><textarea placeholder="关注点 / 亮点 / 薄弱点 / 匹配度，均可稍后填写"></textarea></label><p class="form-hint">本系统不出现评分、评级、通过率或自动评价。</p></div><div class="modal-foot"><button class="btn" data-close>取消</button><button class="btn btn-primary" id="saveInterviewBtn"><svg><use href="#i-plus"/></svg><span>创建场次</span></button></div></div></div>
 
   <!-- ===== 标签与别名管理弹窗 ===== -->
-  <div class="modal-backdrop" id="tagModal" hidden><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>标签与别名管理</h2><button class="icon-btn small" data-close><svg><use href="#i-x"/></svg></button></div><div class="modal-body"><label class="field"><span>节点别名（每行一个）</span><textarea style="min-height:80px">设备综合效率
-OEE 口径</textarea></label><p class="form-hint">别名参与搜索与被引用候选；重复别名会标记冲突，但不参与导入兜底匹配。</p><div class="section-head" style="margin-top:20px"><div class="section-title"><h3>当前标签</h3></div><button class="text-link" data-toast="已新增一个空标签"><svg><use href="#i-plus"/></svg><span>新建标签</span></button></div><div class="check-list"><div class="check-row"><svg><use href="#i-tag"/></svg><span>OEE · 设备综合效率相关概念</span><span class="badge outline">12 个节点</span><button class="text-link" data-toast="标签改名与合并入口">管理</button></div><div class="check-row"><svg><use href="#i-tag"/></svg><span>指标口径 · 业务定义与统计边界</span><span class="badge outline">18 个节点</span><button class="text-link" data-toast="标签改名与合并入口">管理</button></div><div class="check-row"><svg><use href="#i-tag"/></svg><span>待归类 · 暂未使用</span><span class="badge amber">0 使用</span><button class="text-link" data-toast="0 使用标签可批量解绑或删除">清理</button></div></div></div><div class="modal-foot"><button class="btn" data-close>取消</button><button class="btn btn-primary" data-close data-toast="标签与别名已保存">保存</button></div></div></div>
+  <div class="modal-backdrop" id="tagModal" hidden><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>标签管理</h2><button class="icon-btn small" data-close><svg><use href="#i-x"/></svg></button></div><div class="modal-body"><label class="field"><span>节点标签（每行一个）</span><textarea id="tagInput" style="min-height:80px" placeholder="一行一个标签，例如：口径"></textarea></label><p class="form-hint" id="tagHint">—</p><p class="form-hint">标签保存后参与搜索与关联候选；别名暂无字段支撑，已列入缺口清单。</p></div><div class="modal-foot"><button class="btn" data-close>取消</button><button class="btn btn-primary" id="saveTagsBtn">保存</button></div></div></div>
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
@@ -1606,12 +1589,7 @@ OEE 口径</textarea></label><p class="form-hint">别名参与搜索与被引用
     $('#cancelImportBtn').addEventListener('click', () => {
       $('#importPreview').hidden = true; setImportStep(1); $('.import-editor').scrollIntoView({ behavior: 'smooth' });
     });
-    $('#confirmImportBtn').addEventListener('click', () => {
-      setImportStep(4);
-      $('#confirmImportBtn').innerHTML = '<svg><use href="#i-check"/></svg><span>已写入 · 批次 #20261203</span>';
-      $('#confirmImportBtn').disabled = true;
-      toast('导入完成：新建 1、更新 1，可按批次撤销');
-    });
+    // 已移除：原型假导入回执（假批次行）。真实行为由 app.js 接管，不再产出示例数据。
 
     // ===== 搜索页过滤 =====
     $('#mainSearchInput').addEventListener('input', event => {
@@ -1777,20 +1755,10 @@ OEE 口径</textarea></label><p class="form-hint">别名参与搜索与被引用
     $$('.export-option').forEach(option => option.addEventListener('click', () => {
       $$('.export-option').forEach(item => item.classList.toggle('active', item === option));
     }));
-    $('#exportMarkdownBtn').addEventListener('click', () => {
-      const markdown = '# OEE 指标口径与常见误区\n\n> 来源：AI 整理｜设备效率分析对话｜2026-12-03｜待核实\n\n## 我的理解\n\nOEE 的核心不是公式，而是口径。\n\n## 待确认\n\n- 计划内保养是否应该从负荷时间中扣除？\n\n---\n已隐藏 2 条敏感内容。建议配单节点局部补充模式重导入。\n';
-      downloadFile('OEE指标口径-阅读版.md', markdown, 'text/markdown;charset=utf-8'); toast('Markdown 已导出，敏感内容已过滤');
-    });
-    $('#backupNowBtn').addEventListener('click', () => {
-      const backup = { schema_version: 'v3.1', exported_at: '2026-12-03T11:00:00+08:00', counts: { modules: 6, nodes: 128, projects: 12, interviews: 8 }, manifest: { attachments: 24, duplicate_attachments: 0, sensitive_items_filtered: 2 }, note: '知返 UI 原型示例备份，不包含真实业务数据' };
-      downloadFile('知返-全量备份清单示例.json', JSON.stringify(backup, null, 2), 'application/json;charset=utf-8'); toast('全量备份清单已生成，附件哈希校验通过');
-    });
-    $('#restorePreviewBtn').addEventListener('click', () => toast('清单校验通过：新增 128、覆盖 0、跳过 6，取消则零写入'));
-    $('#saveVersionBtn').addEventListener('click', () => {
-      const row = document.createElement('article'); row.className = 'version-row';
-      row.innerHTML = '<div class="version-marker"><svg><use href="#i-archive"/></svg></div><div class="version-copy"><strong>新的手动里程碑</strong><small>刚刚 · 手动保存 · 文本全量，附件去重</small></div><span class="badge green">里程碑</span><button class="btn btn-sm" data-route="version">只读回看</button>';
-      $('#versionList').prepend(row); toast('整库里程碑已保存，可只读回看');
-    });
+    // 已移除：原型假导出（写死示例 Markdown）。真实行为由 app.js 接管，不再产出示例数据。
+    // 已移除：原型假备份（示例清单与假体积）。真实行为由 app.js 接管，不再产出示例数据。
+    // 已移除：原型假恢复预检（假校验数字）。真实行为由 app.js 接管，不再产出示例数据。
+    // 已移除：原型假里程碑（假版本行）。真实行为由 app.js 接管，不再产出示例数据。
     $('#saveAccessBtn').addEventListener('click', () => {
       if (!$('#accessPassword').value) { $('#accessPassword').focus(); toast('请输入要设置的口令'); return; }
       $('#accessPassword').value = ''; $('#accessStatusBadge').textContent = '保护已开启'; $('#accessStatusBadge').className = 'badge green';
