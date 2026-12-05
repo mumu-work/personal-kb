@@ -1,0 +1,150 @@
+/* 知返 · 数据访问层（红线②：浏览器侧不直连任何表）
+   读：v_nodes / v_blocks / v_materials / v_module_stats / v_relations / v_events / v_links + fn_* 只读函数
+   写：fn_* 安全函数（服务端 security definer，逐条校验、留痕、可回滚） */
+(function (root) {
+  'use strict';
+  var C = root.ZF_CONFIG || {};
+  var SB = root.SB;
+  SB.configure({ SUPABASE_URL: C.SUPABASE_URL, SUPABASE_ANON_KEY: C.SUPABASE_KEY });
+
+  function AuthError(msg) { var e = new Error(msg); e.code = 'unauthenticated'; return e; }
+
+  function onUnauth() {
+    try { SB.signOut(); } catch (e) {}
+    root.dispatchEvent(new Event('zf:unauth'));
+  }
+
+  async function guard() {
+    if (!SB.session || !SB.session.access_token) throw AuthError('尚未登录');
+    if (SB.session.expires_at && SB.session.expires_at - Date.now() < 60000) {
+      var ok = await SB.refresh();
+      if (!ok) { onUnauth(); throw AuthError('会话已失效，请重新登录'); }
+    }
+  }
+
+  async function read(view, query) {
+    await guard();
+    try {
+      return await SB.table(view, query || 'select=*');
+    } catch (e) {
+      if (e.status === 401) onUnauth();
+      throw e;
+    }
+  }
+
+  async function call(fn, args) {
+    await guard();
+    try {
+      return await SB.rpc(fn, args || {});
+    } catch (e) {
+      if (e.status === 401) onUnauth();
+      throw e;
+    }
+  }
+
+  function list(r) { return (r && r.items) || []; }
+
+  var API = {
+    /* ---------- 会话 ---------- */
+    session: function () { return SB.session; },
+    signIn: function (email, password) { return SB.signIn(email, password); },
+    signOut: function () { SB.signOut(); },
+
+    /* ---------- 只读：全部走视图 / 只读函数 ---------- */
+    stats: function () { return call('fn_stats', {}); },
+    schema: async function () {
+      try { await read('v_nodes', 'select=id&limit=1'); return 'v3.3'; }
+      catch (e) { return e.status === 404 ? 'v3.2' : 'unknown'; }
+    },
+    modules: function () { return read('v_module_stats', 'select=*&order=sort_index.asc'); },
+    nodes: function () { return read('v_nodes', 'select=*&order=sort_index.asc'); },
+    trashNodes: function () { return read('v_nodes', 'select=*&deleted_at=not.is.null&order=deleted_at.desc'); },
+    blocks: function (nodeId) {
+      return read('v_blocks', 'select=*&node_id=eq.' + nodeId + '&order=sort_index.asc');
+    },
+    allBlocks: function () { return read('v_blocks', 'select=*&order=node_id.asc&limit=500'); },
+    relations: function () { return read('v_relations', 'select=*&order=created_at.desc'); },
+    links: function () { return read('v_links', 'select=*&order=created_at.desc'); },
+    materials: function () { return read('v_materials', 'select=*&order=created_at.desc'); },
+    events: function (limit) { return read('v_events', 'select=*&order=created_at.desc&limit=' + (limit || 40)); },
+
+    pending: function () { return call('fn_pending_list', {}).then(list); },
+    versions: function () { return call('fn_version_list', { p_limit: 50 }).then(list); },
+    batches: function () { return call('fn_batch_list', { p_limit: 30 }).then(list); },
+    search: function (q) { return call('fn_search', { p_q: q }); },
+
+    /* ---------- 写：全部走 fn_* ---------- */
+    revealBlock: function (id) { return call('fn_block_reveal', { p_block: id }); },
+    setBlockSensitive: function (id, sensitive) {
+      return call('fn_block_set_sensitive', { p_block: id, p_sensitive: !!sensitive });
+    },
+    saveBlock: function (id, content, hash) {
+      return call('fn_block_save', { p_block: id, p_content: content, p_content_hash: hash || null });
+    },
+    createBlock: function (nodeId, payload) {
+      return call('fn_block_create', {
+        p_node: nodeId, p_type: payload.type, p_title: payload.title || null,
+        p_content: payload.content || '', p_sensitive: !!payload.sensitive
+      });
+    },
+    blockMove: function (id, dir) { return call('fn_block_move', { p_block: id, p_dir: dir }); },
+    blockDelete: function (id) { return call('fn_block_delete', { p_block: id }); },
+
+    createNode: function (o) {
+      return call('fn_node_create', {
+        p_module: o.moduleId, p_parent: o.parentId || null, p_number: o.number || null,
+        p_title: o.title, p_path: o.path || null,
+        p_status: o.status || '未整理', p_mastery: o.mastery || '未学'
+      });
+    },
+    updateNode: function (id, patch) { return call('fn_node_update', { p_node: id, p_patch: patch }); },
+    trashNode: function (id) { return call('fn_node_trash', { p_node: id }); },
+    restoreNode: function (id) { return call('fn_node_restore', { p_node: id }); },
+
+    createRelation: function (o) {
+      return call('fn_relation_create', { p_from: o.from, p_to: o.to, p_type: o.type, p_note: o.note || '' });
+    },
+    deleteRelation: function (id) { return call('fn_relation_delete', { p_relation: id }); },
+
+    createModule: function (name, intro) { return call('fn_module_create', { p_name: name, p_intro: intro || '' }); },
+    updateModule: function (id, patch) { return call('fn_module_update', { p_module: id, p_patch: patch }); },
+    archiveModule: function (id, flag) { return call('fn_module_archive', { p_module: id, p_flag: !!flag }); },
+    moduleImpact: function (id) { return call('fn_module_impact', { p_module: id }); },
+    deleteModule: function (id) { return call('fn_module_delete', { p_module: id }); },
+    reorderModules: function (ids) { return call('fn_module_reorder', { p_ids: ids }); },
+
+    inboxAdd: function (text) { return call('fn_inbox_add', { p_text: text }); },
+    resolvePending: function (o) {
+      if (o.id) return call('fn_pending_resolve', { p_item: o.id });
+      if (o.nodeId) return call('fn_pending_resolve_node', { p_node: o.nodeId });
+      return Promise.reject(new Error('缺少待确认标识'));
+    },
+    revealMaterial: function (id) { return call('fn_material_reveal', { p_id: id }); },
+
+    applyImport: function (plan) { return call('fn_apply_import', { p_plan: plan }); },
+    undoBatch: function (id) { return call('fn_batch_undo', { p_batch: id }); },
+
+    createVersion: function (label, milestone) {
+      return call('fn_create_version', { p_kind: 'manual', p_label: label || '手动里程碑', p_milestone: !!milestone });
+    },
+    versionDetail: function (id) { return call('fn_version_view', { p_id: id }); },
+    rollback: function (id) { return call('fn_version_rollback', { p_version_id: id }); },
+
+    exportMarkdown: function (opts) {
+      return call('fn_export', {
+        p_opts: { moduleId: (opts && opts.moduleId) || '', includeMaterials: !!(opts && opts.includeMaterials), placeholder: true }
+      });
+    },
+    backup: function () {
+      return call('fn_backup', {}).then(function (r) {
+        var blob = new Blob([JSON.stringify(r.payload, null, 2)], { type: 'application/json' });
+        return {
+          bytes: r.bytes || blob.size, at: r.at, maskedBlocks: r.maskedBlocks || 0,
+          blob: blob, filename: 'zhifan-backup-' + String(r.at).slice(0, 10) + '.json'
+        };
+      });
+    }
+  };
+
+  root.ZF_API = API;
+})(window);
