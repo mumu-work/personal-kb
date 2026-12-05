@@ -379,12 +379,25 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   #view { padding: 14px 12px 48px; }
   .panel { padding: 14px; }
   .gate { margin: 18px 12px; padding: 18px; }
-  .topbar { padding: 10px 12px; gap: 10px; }
-  .topbar-actions { margin-left: 0; width: 100%; }
+  /* 顶栏压缩：品牌与操作同一行、导航独占整行，吸顶栏不再占掉 1/5 屏高 */
+  .topbar { padding: 8px 12px; gap: 6px 8px; }
+  .topbar nav { order: 2; flex: 1 0 100%; gap: 2px; }
+  .topbar nav a { padding: 4px 8px; font-size: 13px; white-space: nowrap; }
+  .topbar-actions { order: 1; margin-left: auto; width: auto; }
+  .topbar-actions .btn { min-height: 30px; }
+  /* 触控目标：正文按钮不低于 40px，小按钮不低于 32px（原 27px 偏小） */
+  .btn { min-height: 40px; }
+  .btn.small { min-height: 32px; padding: 5px 10px; }
+  /* 输入控件回到 16px：iOS 聚焦时不再自动放大整页（<16px 会触发缩放） */
+  input, select, textarea { font-size: 16px; }
   .kpis { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
   .cards { grid-template-columns: 1fr; }
-  .tbl { display: block; overflow-x: auto; }
+  /* 表格：窄屏降一档字号并允许表头换行，减少横向滚动 */
+  .tbl { display: block; overflow-x: auto; font-size: 12px; }
+  .tbl th { white-space: normal; }
   .kpi-value { font-size: 17px; }
+  /* 深层树的缩进收窄，给正文留出可读宽度 */
+  .tree ul { margin-left: 10px; padding-left: 8px; }
 }
 
 /* v3.2 新增：标签徽章、敏感段落、服务端屏蔽占位 */
