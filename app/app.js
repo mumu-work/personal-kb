@@ -247,7 +247,8 @@
     var counts = { '已整理': 0, '整理中': 0, '待补充': 0, '待确认': 0, '未整理': 0 };
     nodes.forEach(function (n) { counts[n.status] = (counts[n.status] || 0) + 1; });
     qa('#page-module .distribution-row').forEach(function (r) {
-      var label = q('span', r); var num = qa('span', r)[1];
+      var label = q('span', r); var num = r.lastElementChild;
+      if (!num || num.tagName !== 'SPAN') num = qa('span', r)[2];
       if (label && num && counts[label.textContent.trim()] != null) num.textContent = counts[label.textContent.trim()];
       var bar = q('.progress span', r);
       if (bar) bar.style.width = pct(counts[label.textContent.trim()] || 0, nodes.length) + '%';
@@ -380,10 +381,27 @@
     }
     var meta = q('#page-knowledge .node-meta .badge');
     if (meta) meta.textContent = n.number || '';
+    // 页头来源行：节点无「AI 整理 / 来源材料」字段，不展示虚构来源；只留真实更新时间，无值整行隐藏
+    var srcRow = q('#nodeSourceRow');
+    if (srcRow) {
+      var stamp = n.updated_at || n.created_at;
+      var upd = q('#nodeUpdatedAt', srcRow);
+      if (stamp && upd) { upd.textContent = '更新于 ' + when(stamp); srcRow.hidden = false; }
+      else { srcRow.hidden = true; if (upd) upd.textContent = ''; }
+    }
+    // 标签 chip 接 nodes.tags 真实字段，空则不出（不写死 # OEE 之类原型标签）
+    var metaBox = q('#page-knowledge .node-meta');
+    if (metaBox) {
+      qa('.tag', metaBox).forEach(function (t) { t.remove(); });
+      var tagBtn = q('.icon-btn', metaBox);
+      (n.tags || []).forEach(function (tg) {
+        var chip = document.createElement('span');
+        chip.className = 'tag'; chip.textContent = '# ' + tg;
+        if (tagBtn) metaBox.insertBefore(chip, tagBtn); else metaBox.appendChild(chip);
+      });
+    }
     var org = q('#organizeStatus'); if (org) org.value = n.status || '未整理';
     var mas = q('.status-select.mastery'); if (mas) mas.value = n.mastery || '未学';
-    var tags = q('#page-knowledge .node-meta .tag');
-    if (tags) { tags.textContent = '# ' + n.title.slice(0, 12); }
     renderTree();
     var sibs = mnodes.slice().sort(function (a, b) { return (a.sort_index || 0) - (b.sort_index || 0); });
     var idx = sibs.map(function (x) { return x.id; }).indexOf(n.id);
@@ -546,7 +564,8 @@
     var sc = (D.stats && D.stats.statusCounts) || {};
     var total = (D.stats && D.stats.nodes) || 0;
     rows.forEach(function (r) {
-      var label = q('span', r); var num = qa('span', r)[1];
+      var label = q('span', r); var num = r.lastElementChild;
+      if (!num || num.tagName !== 'SPAN') num = qa('span', r)[2];
       if (!label || !num) return;
       var v = sc[label.textContent.trim()] || 0;
       num.textContent = String(v);
