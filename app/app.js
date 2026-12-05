@@ -115,6 +115,7 @@
       el.hidden = true;
       return el;
     }
+    var link = null;
     var forgot = card();
     forgot.id = 'forgotCard';
     forgot.innerHTML = [
@@ -144,7 +145,7 @@
     host.appendChild(forgot);
     host.appendChild(reset);
     if (orig) {
-      var link = document.createElement('button');
+      link = document.createElement('button');
       link.className = 'text-link';
       link.id = 'forgotLink';
       link.style.marginTop = '4px';
@@ -153,13 +154,14 @@
       if (orig.parentNode) orig.parentNode.insertBefore(link, orig.nextSibling);
       else host.appendChild(link);
     }
-    AUTH_UI = { host: host, orig: orig, forgot: forgot, reset: reset };
+    AUTH_UI = { host: host, orig: orig, forgot: forgot, reset: reset, link: link };
     return AUTH_UI;
   }
   function authView(which, msg) {
     var U = buildAuthUI();
     if (!U) return;
     if (U.orig) U.orig.hidden = which !== 'login';
+    if (U.link) U.link.hidden = which !== 'login';
     if (U.forgot) U.forgot.hidden = which !== 'forgot';
     if (U.reset) U.reset.hidden = which !== 'reset';
     var fh = q('#forgotHint'); if (fh) fh.textContent = (which === 'forgot') ? (msg || '') : '';
