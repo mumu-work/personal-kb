@@ -172,6 +172,7 @@
     var st = (e && e.status) || 0;
     var raw = String((e && e.message) || '');
     if (st === 429 || /rate limit|over_email_send_rate_limit/i.test(raw)) return '发送过于频繁，请 1 分钟后再试';
+    if (/Failed to fetch|NetworkError|Load failed|network/i.test(raw)) return '网络异常，请检查网络后重试';
     if (phase === 'send') {
       if (st === 422 || /invalid email|Unable to validate email/i.test(raw)) return '邮箱格式不正确，请检查后重试';
       return '发送失败：' + (raw || '网络异常，请稍后重试');
