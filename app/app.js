@@ -68,7 +68,7 @@
     };
   }
   function showLock(msg) {
-    nav('lock');
+    authView('login');
     var f = lockFields();
     if (f.btn) { f.btn.disabled = false; }
     var note = q('#lockError');
@@ -94,6 +94,140 @@
       toast(m);
     } finally {
       f.btn.disabled = false;
+    }
+  }
+
+  /* ---------- 忘记密码 · 邮箱自助重置（沿用暗绿登录页设计语言，仅追加卡片，不改原卡片结构） ---------- */
+  var AUTH_UI = null;
+  function resetRedirect() { return location.origin + location.pathname; }
+  function clearHash() {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  }
+  function buildAuthUI() {
+    if (AUTH_UI) return AUTH_UI;
+    var page = q('#page-lock');
+    if (!page) return null;
+    var host = q('.lock-page', page) || page;
+    var orig = q('.lock-card', host);
+    function card() {
+      var el = document.createElement('section');
+      el.className = 'panel lock-card';
+      el.hidden = true;
+      return el;
+    }
+    var forgot = card();
+    forgot.id = 'forgotCard';
+    forgot.innerHTML = [
+      '<div class="lock-symbol"><svg><use href="#i-lock"/></svg></div>',
+      '<span class="eyebrow">PASSWORD RECOVERY</span>',
+      '<h1>找回访问密码</h1>',
+      '<p>填写登录邮箱，我们会发送一封重置邮件。邮件里的链接只能使用一次，设置新密码后即可用新密码登录。</p>',
+      '<label class="field"><span>邮箱</span><input id="forgotEmailInput" type="email" autocomplete="email" placeholder="you@example.com"></label>',
+      '<button class="btn btn-primary" id="forgotSendBtn"><span>发送重置邮件</span></button>',
+      '<div class="source-row" style="justify-content:center;margin-top:14px"><span>没收到就看一眼垃圾邮件箱；同邮箱 1 分钟内只能发一次</span></div>',
+      '<p id="forgotHint" class="muted" style="margin-top:12px"></p>',
+      '<button class="text-link" id="forgotBackBtn" style="margin-top:18px"><span>返回登录</span></button>'
+    ].join('');
+    var reset = card();
+    reset.id = 'resetCard';
+    reset.innerHTML = [
+      '<div class="lock-symbol"><svg><use href="#i-lock"/></svg></div>',
+      '<span class="eyebrow">SET NEW PASSWORD</span>',
+      '<h1>设置新密码</h1>',
+      '<p>重置链接已验证通过。设置新密码后即可直接进入知识库。</p>',
+      '<label class="field"><span>新密码</span><input id="resetPwdInput" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>',
+      '<label class="field"><span>确认新密码</span><input id="resetPwdConfirm" type="password" autocomplete="new-password" placeholder="再输入一次"></label>',
+      '<button class="btn btn-primary" id="resetSaveBtn"><span>保存并进入</span></button>',
+      '<p id="resetError" class="muted" style="margin-top:12px"></p>',
+      '<button class="text-link" id="resetBackBtn" style="margin-top:18px"><span>返回登录</span></button>'
+    ].join('');
+    host.appendChild(forgot);
+    host.appendChild(reset);
+    if (orig) {
+      var link = document.createElement('button');
+      link.className = 'text-link';
+      link.id = 'forgotLink';
+      link.style.marginTop = '4px';
+      link.innerHTML = '<span>忘记密码？用邮箱重置</span>';
+      /* 作为登录卡片的下一个兄弟节点（页面 grid 居中），不向原卡片内部插入任何节点 */
+      if (orig.parentNode) orig.parentNode.insertBefore(link, orig.nextSibling);
+      else host.appendChild(link);
+    }
+    AUTH_UI = { host: host, orig: orig, forgot: forgot, reset: reset };
+    return AUTH_UI;
+  }
+  function authView(which, msg) {
+    var U = buildAuthUI();
+    if (!U) return;
+    if (U.orig) U.orig.hidden = which !== 'login';
+    if (U.forgot) U.forgot.hidden = which !== 'forgot';
+    if (U.reset) U.reset.hidden = which !== 'reset';
+    var fh = q('#forgotHint'); if (fh) fh.textContent = (which === 'forgot') ? (msg || '') : '';
+    var re = q('#resetError'); if (re) re.textContent = (which === 'reset') ? (msg || '') : '';
+    nav('lock');
+    var focus = which === 'forgot' ? q('#forgotEmailInput') : which === 'reset' ? q('#resetPwdInput') : q('#lockEmailInput');
+    if (focus) setTimeout(function () { try { focus.focus(); } catch (e) {} }, 40);
+  }
+  function mapAuthError(e, phase) {
+    var st = (e && e.status) || 0;
+    var raw = String((e && e.message) || '');
+    if (st === 429 || /rate limit|over_email_send_rate_limit/i.test(raw)) return '发送过于频繁，请 1 分钟后再试';
+    if (phase === 'send') {
+      if (st === 422 || /invalid email|Unable to validate email/i.test(raw)) return '邮箱格式不正确，请检查后重试';
+      return '发送失败：' + (raw || '网络异常，请稍后重试');
+    }
+    if (st === 401 || st === 403 || /invalid|expired|token/i.test(raw)) return '重置链接已失效或已被使用，请重新申请重置邮件';
+    if (st === 422) return '新密码不符合要求（至少 6 位），请修改后重试';
+    return '重置失败：' + (raw || '请稍后重试');
+  }
+  async function doForgotSend() {
+    var emailEl = q('#forgotEmailInput'), btn = q('#forgotSendBtn'), hint = q('#forgotHint');
+    if (!emailEl || !btn) return;
+    var email = emailEl.value.trim();
+    if (!email) { toast('请填写登录邮箱'); emailEl.focus(); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('邮箱格式不正确'); emailEl.focus(); return; }
+    if (hint) hint.textContent = '';
+    var label = q('span', btn) || btn;
+    btn.disabled = true;
+    try {
+      await API.resetPassword(email, resetRedirect());
+      if (hint) hint.textContent = '重置邮件已发送到 ' + email + '，请查收（含垃圾邮件箱）。链接 1 小时内有效，且只能使用一次。';
+      toast('重置邮件已发送，请查收');
+      var left = 60;
+      label.textContent = '重发（' + left + ' 秒后）';
+      var timer = setInterval(function () {
+        left--;
+        if (left <= 0) { clearInterval(timer); btn.disabled = false; label.textContent = '发送重置邮件'; return; }
+        label.textContent = '重发（' + left + ' 秒后）';
+      }, 1000);
+    } catch (e) {
+      var m = mapAuthError(e, 'send');
+      if (hint) hint.textContent = m;
+      toast(m);
+      btn.disabled = false;
+    }
+  }
+  async function doResetSave() {
+    var p1 = q('#resetPwdInput'), p2 = q('#resetPwdConfirm'), btn = q('#resetSaveBtn'), err = q('#resetError');
+    if (!p1 || !p2) return;
+    var v1 = p1.value, v2 = p2.value;
+    if (!v1) { if (err) err.textContent = '请填写新密码'; p1.focus(); return; }
+    if (v1.length < 6) { if (err) err.textContent = '新密码至少 6 位'; p1.focus(); return; }
+    if (v1 !== v2) { if (err) err.textContent = '两次输入的密码不一致'; p2.focus(); return; }
+    if (err) err.textContent = '';
+    btn.disabled = true;
+    try {
+      await API.updatePassword(v1);
+      p1.value = ''; p2.value = '';
+      clearHash();
+      toast('密码已重置，正在进入…');
+      try { await boot(); } catch (e) { showLock('密码已重置，请用新密码登录。'); }
+    } catch (e) {
+      var m = mapAuthError(e, 'reset');
+      if (err) err.textContent = m;
+      toast(m);
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -971,6 +1105,11 @@
 
   var CLICK = {
     '#unlockBtn': function () { doLogin(); },
+    '#forgotLink': function () { authView('forgot'); },
+    '#forgotBackBtn': function () { authView('login'); },
+    '#forgotSendBtn': function () { doForgotSend(); },
+    '#resetBackBtn': function () { authView('login'); },
+    '#resetSaveBtn': function () { doResetSave(); },
     '#addInboxBtn': function () {
       var t = val('#inboxInput'); if (!t) { var i = q('#inboxInput'); if (i) i.focus(); toast('先写一点内容再保存'); return; }
       API.inboxAdd(t).then(function () { q('#inboxInput').value = ''; }).then(afterWrite('已放入收件箱')).catch(fail);
@@ -1284,7 +1423,20 @@
     note.style.color = 'var(--red, #b42318)';
     note.style.marginTop = '8px';
     if (f.card) f.card.appendChild(note);
-    if (API.session()) {
+    // 重置邮件回跳：#access_token=…&type=recovery 或 #error=…（先处理，不自动进入系统）
+    var rec = null;
+    try { rec = API.captureRecovery(); } catch (e) { rec = null; }
+    if (rec && rec.kind === 'recovery') {
+      clearHash();
+      authView('reset');
+    } else if (rec && rec.kind === 'error') {
+      clearHash();
+      if (rec.code && /otp_expired|access_denied/i.test(String(rec.code).replace('+', '_'))) {
+        showLock('重置链接已失效或已被使用，请重新申请重置邮件。');
+      } else {
+        showLock('重置链接无法识别，请重新申请重置邮件。');
+      }
+    } else if (API.session()) {
       boot().catch(function (e) { showLock(); var n = q('#lockError'); if (n) n.textContent = e.message; });
     } else {
       showLock();

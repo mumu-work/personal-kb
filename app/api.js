@@ -49,6 +49,10 @@
     session: function () { return SB.session; },
     signIn: function (email, password) { return SB.signIn(email, password); },
     signOut: function () { SB.signOut(); },
+    /* 忘记密码：发送重置邮件 / 读回跳令牌 / 设置新密码（均不动业务表） */
+    resetPassword: function (email, redirectTo) { return SB.resetPassword(email, redirectTo); },
+    captureRecovery: function () { return SB.captureRecovery(); },
+    updatePassword: function (password) { return SB.updatePassword(password); },
 
     /* ---------- 只读：全部走视图 / 只读函数 ---------- */
     stats: function () { return call('fn_stats', {}); },

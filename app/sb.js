@@ -104,6 +104,45 @@
     } catch (e) { saveSession(null); return false; }
   };
 
+  /* ---- 忘记密码（Supabase Auth 现成能力，不动数据库） ---- */
+  /* 发送重置邮件：POST /auth/v1/recover?redirect_to=… */
+  S.resetPassword = function (email, redirectTo) {
+    var qs = redirectTo ? ('?redirect_to=' + encodeURIComponent(redirectTo)) : '';
+    return request('/auth/v1/recover' + qs, { method: 'POST', body: { email: email } });
+  };
+
+  /* 读邮件回跳地址里的令牌（#access_token=…&type=recovery 或 #error=…），返回恢复态或错误态 */
+  S.captureRecovery = function () {
+    var raw = (location.hash || '').replace(/^#/, '');
+    if (!raw) return null;
+    if (!/access_token=|error=|error_code=/.test(raw)) return null;
+    var p = {};
+    raw.split('&').forEach(function (kv) {
+      var i = kv.indexOf('=');
+      if (i < 0) return;
+      p[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, ' '));
+    });
+    if (p.error || p.error_code) {
+      return { kind: 'error', code: p.error_code || p.error, desc: p.error_description || '' };
+    }
+    if (!p.access_token) return null;
+    /* 恢复会话只驻留内存：刷新页面即丢弃，避免不设新密码就进系统；改密成功后再落盘 */
+    S.session = {
+      access_token: p.access_token,
+      refresh_token: p.refresh_token,
+      expires_at: Date.now() + (parseInt(p.expires_in, 10) || 3600) * 1000,
+      email: null
+    };
+    return { kind: 'recovery', type: p.type || '' };
+  };
+
+  /* 设置新密码：PUT /auth/v1/user（带恢复会话的 access_token），成功后本次会话正式落盘 */
+  S.updatePassword = async function (password) {
+    var res = await request('/auth/v1/user', { method: 'PUT', body: { password: password } });
+    if (S.session && S.session.access_token) saveSession(S.session);
+    return res;
+  };
+
   S.table = function (name, query) {
     return request('/rest/v1/' + name + (query ? '?' + query : ''));
   };
