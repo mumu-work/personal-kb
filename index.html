@@ -2,61 +2,42 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>个人知识与复盘库</title>
-  <link rel="stylesheet" href="styles.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F6F4EF" />
+  <title>知返 · 个人知识与复盘库</title>
+  <link rel="stylesheet" href="styles.css?v=20261205b" />
 </head>
 <body>
-  <!-- 未配置数据源 -->
-  <div id="setup" class="gate hidden">
-    <h1>还差一步：连接数据源</h1>
-    <p>本页面是纯静态前端，业务数据全部存放在 Supabase（真实数据库）。按下面两步即可使用，不需要改任何代码以外的文件：</p>
-    <ol>
-      <li>在 Supabase 建项目，打开 <strong>SQL Editor</strong>，把仓库里 <code>supabase/schema.sql</code> 全文粘贴执行（建表 + RLS + 原子函数）。</li>
-      <li>把项目 URL 与 anon key 填进 <code>js/config.js</code>（或部署平台的同名文件），刷新本页。</li>
-    </ol>
-    <p class="muted">未登录时 anon 角色对任何表都没有读取权限 —— 口令不是只挡界面。</p>
+  <!-- 启动 -->
+  <div class="boot" id="boot">
+    <div class="boot-mark">知</div>
+    <p id="boot-text">正在连接数据库…</p>
   </div>
 
-  <!-- 访问校验 -->
-  <div id="login" class="gate hidden">
-    <h1>访问校验</h1>
-    <p class="muted" id="login-who"></p>
-    <div class="login-form">
-      <input id="login-email" type="email" placeholder="邮箱（Supabase Auth 账户）" autocomplete="username" />
-      <input id="login-pwd" type="password" placeholder="密码" autocomplete="current-password" />
-      <button class="btn" onclick="doLogin()">验证并进入</button>
+  <!-- 未配置数据源 -->
+  <div id="setup" class="gate" hidden>
+    <div class="gate-card">
+      <div class="gate-mark">知</div>
+      <h1>还差一步：连接数据源</h1>
+      <p class="sub">本页面是纯静态前端，业务数据全部存放在 Supabase。把项目 URL 与 anon key 填进
+        <span class="mono">js/config.js</span>，刷新本页即可。</p>
+      <button class="btn primary" onclick="location.reload()">重新加载</button>
     </div>
-    <p class="muted small">校验在服务端完成；未通过时数据库 API 同样取不到数据（RLS：anon 零授权）。</p>
   </div>
+
+  <!-- 访问校验（原设计的「访问口令」入口，现由 Supabase 邮箱 + 密码承担） -->
+  <div id="gate" class="gate" hidden></div>
 
   <!-- 主应用 -->
-  <div id="app" class="hidden">
-    <header class="topbar">
-      <div class="brand">个人知识与复盘库</div>
-      <nav>
-        <a href="#/">总览</a>
-        <a href="#/import">导入</a>
-        <a href="#/search">搜索</a>
-        <a href="#/pending">待确认</a>
-        <a href="#/versions">版本</a>
-        <a href="#/materials">资料</a>
-        <a href="#/export">导出</a>
-        <a href="#/trash">回收站</a>
-      </nav>
-      <div class="topbar-actions">
-        <button class="btn small ghost" data-act="backup">备份</button>
-        <button class="btn small ghost" onclick="doLogout()">退出</button>
-      </div>
-    </header>
-    <main id="view"></main>
-    <div id="toast" class="toast"></div>
-  </div>
+  <div class="app" id="app" hidden></div>
 
-  <script src="js/config.js"></script>
-  <script src="js/parser.js"></script>
-  <script src="js/sb.js"></script>
-  <script src="js/api.js"></script>
-  <script src="js/app.js"></script>
+  <div class="toast-wrap" id="toast-wrap" aria-live="polite"></div>
+  <dialog class="dlg" id="dlg"></dialog>
+
+  <script src="js/config.js?v=20261205b"></script>
+  <script src="js/parser.js?v=20261205b"></script>
+  <script src="js/sb.js?v=20261205b"></script>
+  <script src="js/api.js?v=20261205b"></script>
+  <script src="js/app.js?v=20261205b"></script>
 </body>
 </html>
