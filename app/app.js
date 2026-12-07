@@ -29,17 +29,37 @@
     var st = document.createElement('style');
     st.id = 'zfGateStyle';
     st.textContent = [
+      /* 未登录：整个系统界面从画面里消失，屏幕上只剩登录卡（不是透明度/灰化） */
+      'body.zf-locked #sidebar,body.zf-locked .topbar,body.zf-locked .mobile-backdrop{display:none!important}',
+      'body.zf-locked .app{grid-template-columns:minmax(0,1fr)!important}',
       'body.zf-locked .page:not(#page-lock){display:none!important}',
-      'body.zf-locked #sidebar{opacity:.6}',
-      'body.zf-locked #sidebar,body.zf-locked #sidebar *{pointer-events:none!important}',
+      'body.zf-locked .content{padding:0!important;max-width:none!important}',
+      'body.zf-locked #page-lock{display:flex!important;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:24px 16px}',
+      'body.zf-locked #page-lock .lock-page{min-height:0!important;width:100%}',
       'body.zf-locked .nav-count{visibility:hidden}',
-      'body.zf-locked .topbar .topbar-actions,body.zf-locked .topbar .global-search,body.zf-locked .topbar .mobile-menu{opacity:.4;pointer-events:none!important}',
       '.zf-menu{position:fixed;z-index:120;min-width:208px;padding:6px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:12px;box-shadow:0 18px 44px rgba(20,32,27,.18),0 2px 6px rgba(20,32,27,.06);display:flex;flex-direction:column;gap:2px}',
       '.zf-menu[hidden]{display:none!important}',
       '.zf-menu-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:0;background:transparent;border-radius:9px;color:var(--text-2,#42524c);font:inherit;font-size:12.5px;line-height:1.3;cursor:pointer;text-align:left}',
       '.zf-menu-item:hover{background:var(--surface-2,#f8f8f3);color:var(--text,#20302a)}',
       '.zf-menu-item svg{width:16px;height:16px;flex:0 0 auto;color:var(--muted,#7b8781)}',
       '.zf-menu-item small{margin-left:auto;color:var(--muted,#7b8781);font-size:10.5px}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(st);
+  }
+  /* ---------- 全站禁用态：倒计时/提交中的按钮必须与可点击态区分 ---------- */
+  var UI_CSS = false;
+  function ensureUiStyle() {
+    if (UI_CSS) return;
+    UI_CSS = true;
+    var st = document.createElement('style');
+    st.id = 'zfUiStyle';
+    st.textContent = [
+      'body .btn:disabled,body .btn-primary:disabled,body .text-link:disabled,body .icon-btn:disabled,body .zf-menu-item:disabled{opacity:.45!important;filter:grayscale(.8) saturate(.4)!important;cursor:not-allowed!important;box-shadow:none!important}',
+      'body .btn:disabled:hover,body .btn:disabled:active{transform:none!important}',
+      'body .btn:disabled:hover{background:var(--surface)!important;border-color:var(--line)!important}',
+      'body .btn-primary:disabled,body .btn-primary:disabled:hover,body .btn-primary:disabled:active{background:var(--green)!important;border-color:var(--green)!important}',
+      'body .text-link:disabled:hover{color:var(--green)!important}',
+      'body .icon-btn:disabled:hover,body .zf-menu-item:disabled:hover{background:transparent!important}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
   }
@@ -275,7 +295,7 @@
     reset.innerHTML = [
       '<div class="lock-symbol"><svg><use href="#i-lock"/></svg></div>',
       '<span class="eyebrow">VERIFY &amp; SET PASSWORD</span>',
-      '<h1>输入验证码</h1>',
+      '<h1>重置密码</h1>',
       '<p id="resetEmailLine">验证码已发送到你的登录邮箱。</p>',
       '<label class="field"><span>6 位验证码</span><input id="resetCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="邮件里的 6 位数字"></label>',
       '<label class="field"><span>新密码</span><input id="resetPwdInput" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>',
@@ -290,7 +310,7 @@
       link = document.createElement('button');
       link.className = 'text-link';
       link.id = 'forgotLink';
-      link.style.marginTop = '4px';
+      link.style.marginTop = '8px';
       link.innerHTML = '<span>忘记密码？用邮箱验证码重置</span>';
       /* 作为登录卡片的下一个兄弟节点（页面 grid 居中），不向原卡片内部插入任何节点 */
       if (orig.parentNode) orig.parentNode.insertBefore(link, orig.nextSibling);
@@ -1624,6 +1644,7 @@
   });
 
   (function start() {
+    ensureUiStyle();
     // 离开知识页即重遮：导航后重新按服务端数据渲染区块，已揭示内容不留在 DOM 里
     var U = window.ZF_UI;
     if (U && U.navigate) {
