@@ -712,6 +712,7 @@
     if (nick.length > 20) { profileMsg('昵称最多 20 个字符'); if (ni) ni.focus(); return; }
     setBusy(btn, true);
     profileMsg('');
+    var prevAvatar = ZF_PROFILE.avatar;
     var nextAvatar = ZF_PROFILE.avatar;
     var fellBack = '';
     if (ZF_DRAFT.changed) {
@@ -733,6 +734,14 @@
       ZF_PROFILE.avatar = String(md.avatar_url == null ? nextAvatar : md.avatar_url);
       ZF_PROFILE.loaded = true;
       paintProfile();
+      /* 清空头像：把存储对象一并删除；换新图时顺手清掉历史时间戳命名的旧对象 */
+      var dropUrl = '';
+      if (ZF_DRAFT.changed && prevAvatar && prevAvatar !== nextAvatar) {
+        if (!nextAvatar) dropUrl = prevAvatar;
+        else if (!fellBack && /\/object\/public\/avatars\//.test(prevAvatar)
+          && prevAvatar.split('?')[0] !== nextAvatar.split('?')[0]) dropUrl = prevAvatar;
+      }
+      if (dropUrl) API.deleteAvatar(dropUrl).catch(function () {});
       closeProfileModal();
       toast(fellBack === 'bucket-missing'
         ? '昵称与头像已保存（头像暂存账号资料，存储桶开通后自动转为文件）'

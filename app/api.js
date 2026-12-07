@@ -59,6 +59,7 @@
     updateProfile: function (data) { return SB.updateProfile(data); },
     probePassword: function (email, pwd) { return SB.probePassword(email, pwd); },
     uploadAvatar: function (blob, uid, ext) { return SB.uploadAvatar(blob, uid, ext); },
+    deleteAvatar: function (publicUrl) { return SB.deleteAvatar(publicUrl); },
 
     /* ---------- 只读：全部走视图 / 只读函数 ---------- */
     stats: function () { return call('fn_stats', {}); },

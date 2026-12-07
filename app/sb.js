@@ -201,11 +201,11 @@
     return true;
   };
 
-  /* 头像上传：POST /storage/v1/object/avatars/<uid>/<file>，x-upsert 覆盖自己的旧图。
-     桶不存在或没有写权限时抛错，由调用方决定降级方式 */
+  /* 头像上传：POST /storage/v1/object/avatars/<uid>/avatar.jpg，固定对象名 + x-upsert，
+     换头像即覆盖同一个对象，桶内不再累积孤儿文件。桶不存在或没有写权限时抛错，由调用方决定降级方式 */
   S.uploadAvatar = async function (blob, uid, ext) {
     if (!blob) throw new Error('没有可上传的头像');
-    var path = String(uid || 'me') + '/avatar-' + Date.now() + '.' + (ext || 'jpg');
+    var path = String(uid || 'me') + '/avatar.' + (ext || 'jpg');
     try {
       await request('/storage/v1/object/avatars/' + path, {
         method: 'POST', raw: blob,
@@ -225,7 +225,20 @@
       }
       throw e;
     }
-    return S.cfg.url.replace(/\/$/, '') + '/storage/v1/object/public/avatars/' + path;
+    /* 对象名固定，CDN 可能缓存同址旧图：地址加版本戳，每次上传拿到的都是新内容 */
+    return S.cfg.url.replace(/\/$/, '') + '/storage/v1/object/public/avatars/' + path + '?v=' + Date.now();
+  };
+
+  /* 清空头像时删除存储里的对象（只处理本桶公共地址，data URL 内嵌图不触发） */
+  S.deleteAvatar = async function (publicUrl) {
+    var u = String(publicUrl || '');
+    var marker = '/storage/v1/object/public/avatars/';
+    var i = u.indexOf(marker);
+    if (i < 0) return false;
+    var path = u.slice(i + marker.length).split('?')[0].split('#')[0];
+    if (!path) return false;
+    await request('/storage/v1/object/avatars/' + path, { method: 'DELETE' });
+    return true;
   };
 
   S.table = function (name, query) {
