@@ -63,12 +63,14 @@
       'body .zf-spin{display:inline-block;width:12px;height:12px;margin-left:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:zfSpin .7s linear infinite;opacity:.9}',
       '@keyframes zfSpin{to{transform:rotate(360deg)}}',
       /* 登录卡：系统副标 + 灰色小字（原测试式说明已从 DOM 移除） */
-      '#page-lock .lock-card .zf-lock-sub{margin:2px 0 0;color:var(--muted,#7b8781);font-size:12.5px;line-height:1.7}',
+      '#page-lock .lock-card .zf-lock-sub{margin:2px 0 18px;color:var(--muted,#7b8781);font-size:12.5px;line-height:1.7}',
       '#page-lock .lock-card .zf-lock-hint{display:block;margin:10px 0 0;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.6}',
       /* 顶栏个人区：头像 + 昵称 */
       'body .zf-top-profile{display:inline-flex;align-items:center;gap:8px;height:38px;max-width:180px;padding:3px 11px 3px 3px;border:1px solid var(--line,#e3e6df);border-radius:999px;background:var(--surface,#fffefa);color:var(--text-2,#42524c);font:inherit;font-size:12px;cursor:pointer}',
       'body .zf-top-profile:hover{border-color:var(--line-strong,#d4d9d1);background:var(--surface-2,#f8f8f3)}',
       'body .zf-top-profile .zf-name{max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      /* ≤400px：顶栏只有 62px 高、标题要让位。个人区收成头像圈，昵称文字隐去（390 及以上保持输出昵称） */
+      '@media (max-width:380px){body .zf-top-profile{gap:0;padding:3px;max-width:38px;justify-content:center}body .zf-top-profile .zf-name{display:none}.topbar-title strong#topbarTitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}',
       'body .zf-avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--green-soft,#e8f0eb);color:var(--green,#245b4b);font-size:11px;font-weight:700;flex:0 0 auto;overflow:hidden}',
       'body .zf-avatar img,#sidebar .profile .avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}',
       '#sidebar .profile .avatar{padding:0;overflow:hidden}',
@@ -349,7 +351,6 @@
     forgot.id = 'forgotCard';
     forgot.innerHTML = [
       '<div class="lock-symbol"><svg><use href="#i-lock"/></svg></div>',
-      '<span class="eyebrow">PASSWORD RECOVERY</span>',
       '<h1>找回访问密码</h1>',
       '<p>填写登录邮箱，我们会发送一封含 8 位验证码的邮件。下一步在页面里输入验证码即可设置新密码，不用点邮件中的链接。</p>',
       '<label class="field"><span>邮箱</span><input id="forgotEmailInput" type="email" autocomplete="email" placeholder="you@example.com"></label>',
@@ -362,7 +363,6 @@
     reset.id = 'resetCard';
     reset.innerHTML = [
       '<div class="lock-symbol"><svg><use href="#i-lock"/></svg></div>',
-      '<span class="eyebrow">VERIFY &amp; SET PASSWORD</span>',
       '<h1>重置密码</h1>',
       '<p id="resetEmailLine">验证码已发送到你的登录邮箱。</p>',
       '<label class="field"><span>8 位验证码</span><input id="resetCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="邮件里的 8 位数字验证码"></label>',
