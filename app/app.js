@@ -149,7 +149,7 @@
       '<p>填写登录邮箱，我们会发送一封含 6 位验证码的邮件。下一步在页面里输入验证码即可设置新密码，不用点邮件中的链接。</p>',
       '<label class="field"><span>邮箱</span><input id="forgotEmailInput" type="email" autocomplete="email" placeholder="you@example.com"></label>',
       '<button class="btn btn-primary" id="forgotSendBtn"><span>发送验证码</span></button>',
-      '<div class="source-row" style="justify-content:center;margin-top:14px"><span>验证码 10 分钟内有效；没收到就看一眼垃圾邮件箱</span></div>',
+      '<div class="source-row" style="justify-content:center;margin-top:14px"><span>验证码有时效，过期就重新发送；没收到看一眼垃圾邮件箱</span></div>',
       '<p id="forgotHint" style="margin:10px 0 0;color:var(--red,#b42318);font-size:12px;line-height:1.6;min-height:0"></p>',
       '<button class="text-link" id="forgotBackBtn" style="margin-top:18px"><span>返回登录</span></button>'
     ].join('');
@@ -234,7 +234,7 @@
       verifiedCode = '';
       startCooldown();
       var line = q('#resetEmailLine');
-      if (line) line.textContent = '验证码已发送到 ' + email + '，请查收（含垃圾邮件箱）。10 分钟内有效。';
+      if (line) line.textContent = '验证码已发送到 ' + email + '，请查收（含垃圾邮件箱）。过期请点下方「重新发送验证码」。';
       var codeEl = q('#resetCodeInput'); if (codeEl) codeEl.value = '';
       authView('reset');
       toast('验证码已发送，请查看邮箱');
