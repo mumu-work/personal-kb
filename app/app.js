@@ -1382,6 +1382,13 @@
     var sensitive = !!block.is_sensitive;
     var raw = (block.content == null ? (block.content_masked || '') : block.content);
     if (sensitive && block.content == null) {
+      /* BUG-039：遮罩只是显示层的占位，功能不能陪着一起阉割——容器照样要绑区块标识，
+         批量保存才定位得到这一块；data-zf-masked 标明「此刻容器里是占位、不是正文」，
+         编辑态与保存逻辑据此区分处理，避免把占位文案当成正文提交 */
+      content.dataset.blockId = block.id;
+      content.dataset.zfMasked = '1';
+      delete content.dataset.newType;
+      delete content.dataset.newTitle;
       content.innerHTML = '';
       var mask = document.createElement('div');
       mask.className = 'zf-mask';
@@ -1394,6 +1401,7 @@
     /* BUG-031 前置：区块标识必须绑到内容容器上，编辑保存才能定位到具体区块
        （此前 data-block-id 从未写入，保存按钮实际是空转） */
     content.dataset.blockId = block.id;
+    delete content.dataset.zfMasked;
     delete content.dataset.newType;
     delete content.dataset.newTitle;
     content.innerHTML = '';
@@ -1411,13 +1419,16 @@
   function armMask(blockId, contentEl, block) {
     if (maskTimers[blockId]) clearTimeout(maskTimers[blockId]);
     maskTimers[blockId] = setTimeout(function () {
-      contentEl.innerHTML = '';
+      /* 到期重新遮罩：直接落回区块内容容器，并把「此刻是占位」标回去（BUG-039） */
+      var box = (contentEl.closest && contentEl.closest('.block-content')) || contentEl;
+      box.dataset.zfMasked = '1';
+      box.innerHTML = '';
       var mask = document.createElement('div');
       mask.className = 'zf-mask';
       mask.innerHTML = '<span class="lock-label"><svg><use href="#i-lock"/></svg>敏感内容已重新遮罩</span>' +
         '<p>临时揭示已到期，刷新或再次点击可重新揭示。</p>' +
         '<button class="btn btn-sm" data-zf-reveal="' + blockId + '"><span>本次揭示</span></button>';
-      contentEl.appendChild(mask);
+      box.appendChild(mask);
     }, 60000);
   }
   function blockLabel(blockId) {
@@ -2592,27 +2603,53 @@
       var btn = q('#editNodeBtn');
       var editing = btn.classList.toggle('editing');
       qa('#page-knowledge .editable').forEach(function (a) { a.contentEditable = editing ? 'true' : 'false'; });
+      /* BUG-039：遮蔽区块进入编辑态时清掉占位卡、改挂一条不可编辑的提示条（在容器外，不会进提交值）；
+         正文在点击「本次揭示」之前始终不显示。此前这里整个区块被提前 return 掉，标识不绑、保存静默跳过 */
+      qa('#page-knowledge .knowledge-block .block-content.editable').forEach(function (el) {
+        var hint = el.parentNode ? q('.zf-mask-hint', el.parentNode) : null;
+        if (editing) {
+          if (el.dataset.zfMasked !== '1' || !q('.zf-mask', el)) return;
+          el.innerHTML = '';
+          if (!hint && el.parentNode) {
+            var box = document.createElement('div');
+            box.className = 'zf-mask zf-mask-hint';
+            box.contentEditable = 'false';
+            box.innerHTML = '<span class="lock-label"><svg><use href="#i-lock"/></svg>敏感内容已遮罩</span>' +
+              '<p>直接在这里输入会覆盖原文；想先看原文可点「本次揭示」，揭示会记录审计。</p>' +
+              '<button class="btn btn-sm" data-zf-reveal="' + (el.dataset.blockId || '') + '"><span>本次揭示</span></button>';
+            el.parentNode.insertBefore(box, el);
+          }
+        } else if (hint && hint.parentNode) { hint.parentNode.removeChild(hint); }
+      });
       var span = q('span', btn); if (span) span.textContent = editing ? '保存' : '编辑';
       if (!editing) {
-        var saves = [], skipped = [];
+        var saves = [], skipped = [], maskedSkips = [];
         qa('#page-knowledge .knowledge-block .block-content.editable').forEach(function (el) {
           var id = el.dataset.blockId;
           var newType = el.dataset.newType;
           if (!id && !newType) return;
           var text = el.innerText.trim();
           /* BUG-031：空内容不静默落库，跳过并逐个点名，避免一个空区块拖垮整批保存
-             （空态新建区块（还没有 id）只是「尚未填写」，不点名也不建块，避免每次保存都报一句） */
-          if (!text) { if (id) skipped.push(blockLabel(id)); return; }
+             （空态新建区块（还没有 id）只是「尚未填写」，不点名也不建块，避免每次保存都报一句）
+             BUG-039：仍处遮罩态的区块没改动过，单列出来说「保留原文」，既不上报空内容、也不静默跳过 */
+          if (!text) {
+            if (id) { if (el.dataset.zfMasked === '1') maskedSkips.push(blockLabel(id)); else skipped.push(blockLabel(id)); }
+            return;
+          }
           if (id) saves.push(API.saveBlock(id, text, null));
           /* BUG-033：空态区块首次录入 → 建区块（fn_block_create，空内容仍被后端拦住） */
           else saves.push(API.createBlock(current.nodeId, { type: newType, title: el.dataset.newTitle || null, content: text }));
         });
+        var maskedNote = maskedSkips.length ? (maskedSkips.join('、') + ' 处于遮罩态、未改动，已保留原文') : '';
         if (!saves.length) {
-          toast(skipped.length ? ('空内容不入库：' + skipped.join('、') + ' 未保存，请补内容或改用删除区块') : '暂无可保存的个人沉淀区块');
+          renderKnowledge();   /* 没落库就把页面回滚成数据状态：遮罩占位重新挂上，不留在空白编辑区 */
+          toast([skipped.length ? ('空内容不入库：' + skipped.join('、') + ' 未保存，请补内容或改用删除区块') : (!maskedSkips.length ? '暂无可保存的个人沉淀区块' : ''), maskedNote].filter(Boolean).join('；'));
           return;
         }
         Promise.all(saves).then(function () { return loadAll().then(renderAll); }).then(function () {
-          toast(skipped.length ? ('已保存 ' + saves.length + ' 个区块；' + skipped.length + ' 个空区块未保存（' + skipped.join('、') + '）') : '个人沉淀区已保存');
+          toast(['已保存 ' + saves.length + ' 个区块',
+            skipped.length ? (skipped.length + ' 个空区块未保存（' + skipped.join('、') + '）') : '',
+            maskedNote].filter(Boolean).join('；'));
         }).catch(fail);
       } else toast('编辑模式已开启');
     },
@@ -2646,8 +2683,15 @@
       API.revealBlock(id).then(function (r) {
         var b = r && r.block ? r.block : r;
         if (b && b.content != null) {
-          var host = el.parentNode;
+          /* BUG-039：揭示目标固定为区块内容容器（遮罩卡里的按钮、编辑态提示条里的按钮都能生效），
+             并清掉占位标记——此刻容器里是正文，保存就该按正文处理 */
+          var host = q('#page-knowledge .block-content[data-block-id="' + id + '"]') ||
+            (el.closest && el.closest('.block-content')) || el.parentNode;
           if (host) {
+            delete host.dataset.zfMasked;
+            host.dataset.blockId = id;
+            var hintBox = host.parentNode ? q('.zf-mask-hint', host.parentNode) : null;
+            if (hintBox && hintBox.parentNode) hintBox.parentNode.removeChild(hintBox);
             host.innerHTML = '';
             paras(b.content).forEach(function (p) { var e = document.createElement('p'); e.textContent = p; host.appendChild(e); });
             var tag = document.createElement('div'); tag.className = 'source-row';
