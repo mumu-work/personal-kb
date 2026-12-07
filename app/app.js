@@ -82,6 +82,8 @@
       'body .zf-profile-tip{margin:7px 0 0;color:var(--muted,#7b8781);font-size:11px;line-height:1.6}',
       'body .zf-profile-msg{margin:0;color:var(--red,#a7564f);font-size:12px;line-height:1.6;min-height:0}',
       /* 编号实时提示：.field>span 会把 span 当字段标签，这里按辅助说明覆写 */
+      'body .badge.conflict{background:rgba(220,38,38,.1);color:#b91c1c;border:1px solid rgba(220,38,38,.25)}',
+      'body .cycle-note{margin:0 0 10px;padding:8px 10px;border-radius:8px;background:rgba(220,38,38,.08);color:#b91c1c;font-size:12px;line-height:1.6}',
       '#nodeModal .field > span.form-hint{display:block;font-size:11px;font-weight:400;line-height:1.5;letter-spacing:0;text-transform:none;color:var(--muted,#7b8781);margin-top:4px}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
@@ -229,6 +231,43 @@
     if (!current.moduleId) { var firstMod = D.modulesActive[0] || D.modules[0]; if (firstMod) current.moduleId = firstMod.module_id; }
   }
   function nodeById(id) { return D.nodes.filter(function (n) { return n.id === id; })[0]; }
+
+  /* ---------- BUG-028 / BUG-029：客户端校验标记（不依赖一次性 toast） ---------- */
+  function nodeLabel(id) {
+    var x = D.nodes.filter(function (n) { return n.id === id; })[0];
+    return x ? ((x.number ? x.number + ' ' : '') + x.title) : String(id || '').slice(0, 8);
+  }
+  /* 同模块内与当前节点同编号的其他活跃节点（编号是导入匹配键，重复必须显性化） */
+  function numberConflicts(n) {
+    if (!n || !n.number) return [];
+    return D.active.filter(function (x) {
+      return x.id !== n.id && x.module_id === n.module_id && x.number === n.number;
+    });
+  }
+  /* 依赖方向：上游依赖(from→to) 记作 from 依赖 to；下游延伸(from,to) 记作 to 依赖 from
+     命中经过 startId 的环即返回闭合路径（含首尾同点），否则 null */
+  function cycleFor(startId) {
+    var adj = {};
+    D.relations.forEach(function (r) {
+      var a = null, b = null;
+      if (r.type === '上游依赖') { a = r.from_node; b = r.to_node; }
+      else if (r.type === '下游延伸') { a = r.to_node; b = r.from_node; }
+      if (!a || !b) return;
+      (adj[a] = adj[a] || []).push(b);
+    });
+    var found = null;
+    function dfs(id, path) {
+      if (found || path.length > 16) return;
+      (adj[id] || []).forEach(function (nx) {
+        if (found) return;
+        if (nx === startId) { found = path.concat([startId]); return; }
+        if (path.indexOf(nx) >= 0) return;
+        dfs(nx, path.concat([nx]));
+      });
+    }
+    if (adj[startId]) dfs(startId, [startId]);
+    return (found && found.length >= 3) ? found : null;
+  }
 
   /* ---------- 登录门 ---------- */
   /* 登录卡是 index.html 的原文（逐字节冻结），这里只做 DOM 层改写：
@@ -995,6 +1034,9 @@
       content.appendChild(mask);
       return;
     }
+    /* BUG-031 前置：区块标识必须绑到内容容器上，编辑保存才能定位到具体区块
+       （此前 data-block-id 从未写入，保存按钮实际是空转） */
+    content.dataset.blockId = block.id;
     content.innerHTML = '';
     paras(raw).forEach(function (p) {
       var el = document.createElement('p'); el.textContent = p; content.appendChild(el);
@@ -1018,6 +1060,12 @@
         '<button class="btn btn-sm" data-zf-reveal="' + blockId + '"><span>本次揭示</span></button>';
       contentEl.appendChild(mask);
     }, 60000);
+  }
+  function blockLabel(blockId) {
+    var all = [];
+    Object.keys(D.blocks || {}).forEach(function (k) { all = all.concat(D.blocks[k] || []); });
+    var b = all.filter(function (x) { return x.id === blockId; })[0];
+    return b ? (b.title || b.type || '未命名区块') : '未命名区块';
   }
   function blockByType(nodeId, type) {
     return (D.blocks[nodeId] || []).filter(function (b) { return b.type === type; })[0];
@@ -1054,6 +1102,18 @@
     }
     // 标签 chip 接 nodes.tags 真实字段，空则不出（不写死 # OEE 之类原型标签）
     var metaBox = q('#page-knowledge .node-meta');
+    /* BUG-028：同模块重复编号的历史数据也要可见 → 节点页常驻冲突徽标 */
+    if (metaBox) {
+      qa('.badge.conflict', metaBox).forEach(function (x) { x.remove(); });
+      var dupes = numberConflicts(n);
+      if (dupes.length) {
+        var cb = document.createElement('span');
+        cb.className = 'badge red conflict';
+        cb.title = '同模块内以下节点使用同一编号：' + dupes.map(function (x) { return x.title; }).join('、');
+        cb.textContent = '匹配键冲突 · 同编号 ' + dupes.length + ' 个';
+        metaBox.insertBefore(cb, q('.icon-btn', metaBox) || null);
+      }
+    }
     if (metaBox) {
       qa('.tag', metaBox).forEach(function (t) { t.remove(); });
       var tagBtn = q('.icon-btn', metaBox);
@@ -1099,6 +1159,18 @@
       });
       var badge = q('#block-pending .block-head .badge');
       if (badge) badge.textContent = items.length + ' 条';
+    }
+    /* BUG-029：保存后仍常驻的成环提示——按当前 relations 实时重算，刷新/换页仍在 */
+    var relHost = q('#block-relations');
+    if (relHost) {
+      var oldNote = q('.cycle-note', relHost); if (oldNote) oldNote.remove();
+      var cyc = cycleFor(n.id);
+      if (cyc) {
+        var cn = document.createElement('div');
+        cn.className = 'cycle-note';
+        cn.textContent = '检测到依赖成环：' + cyc.map(nodeLabel).join(' → ') + '（关联已保存，建议调整其中一条）';
+        relHost.insertBefore(cn, q('.relation-grid', relHost) || null);
+      }
     }
     var grid = q('#block-relations .relation-grid');
     var card = tmpl(grid);
@@ -1762,7 +1834,14 @@
       var number = val('#newNodeNumber') || extractNodeNumber(title) || null;
       var path = val('#newNodePath');
       var parentId = val('#newNodeParent') || null;
+      var conflictMsg = '';
       API.createNode({ moduleId: current.moduleId, title: title, number: number, path: path, parentId: parentId }).then(function (r) {
+        /* BUG-028：同模块内编号重复不阻断建节点，但必须把冲突对象明确回给用户 */
+        if (r && r.numberConflict && r.numberConflict.length) {
+          conflictMsg = '匹配键冲突：编号 ' + number + ' 已被' + r.numberConflict.map(function (c) {
+            return '「' + (c.title || '未命名节点') + '」';
+          }).join('、') + ' 占用（同模块 ' + r.numberConflict.length + ' 个）；导入按编号匹配时可能误判为同一节点';
+        }
         q('#newNodeTitle').value = '';
         var numEl = q('#newNodeNumber'); if (numEl) numEl.value = '';
         var pathEl = q('#newNodePath'); if (pathEl) pathEl.value = '';
@@ -1770,7 +1849,7 @@
         refreshNodeNumberHint();
         var m = ui().closeModals; if (m) m();
         return r && r.id;
-      }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () { toast('节点已创建'); }).catch(fail);
+      }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () { toast(conflictMsg || '节点已创建'); }).catch(fail);
     },
     '[data-open="relationModal"]': function () {
       var n = nodeById(current.nodeId);
@@ -1786,10 +1865,16 @@
       if (!target || !desc) { toast('目标对象与关联说明均为必填'); return; }
       var hit = D.active.filter(function (n) { return n.title === target || n.number === target || (n.number + ' ' + n.title) === target; })[0];
       if (!hit) { toast('目标节点不存在，请先创建或改用现有节点标题'); return; }
-      API.createRelation({ from: current.nodeId, to: hit.id, type: type, note: desc }).then(function () {
+      var cycleText = '';
+      API.createRelation({ from: current.nodeId, to: hit.id, type: type, note: desc }).then(function (r) {
+        /* BUG-029：成环不阻断保存，但当场给出环路径；节点页另留常驻提示 */
+        if (r && r.cycle && r.cycle.text) cycleText = r.cycle.text;
         q('#relationTarget').value = ''; q('#relationDesc').value = '';
         var m = ui().closeModals; if (m) m();
-      }).then(afterWrite('关联已建立，两端同步呈现')).catch(fail);
+        return loadAll().then(renderAll);
+      }).then(function () {
+        toast(cycleText ? ('关联已建立，但检测到成环：' + cycleText + '（已保存，节点页常驻提示）') : '关联已建立，两端同步呈现');
+      }).catch(fail);
     },
     '#savePendingBtn': function () { toast('新增待确认需绑定节点区块，当前请在对应对节点内登记（已列入缺口）'); },
     '#moduleImpactBtn': function () {
@@ -1876,14 +1961,22 @@
       qa('#page-knowledge .editable').forEach(function (a) { a.contentEditable = editing ? 'true' : 'false'; });
       var span = q('span', btn); if (span) span.textContent = editing ? '保存' : '编辑';
       if (!editing) {
-        var saves = [];
-        qa('#page-knowledge .knowledge-block .block-content').forEach(function (el) {
+        var saves = [], skipped = [];
+        qa('#page-knowledge .knowledge-block .block-content.editable').forEach(function (el) {
           var id = el.dataset.blockId;
           if (!id) return;
-          saves.push(API.saveBlock(id, el.innerText.trim(), null));
+          var text = el.innerText.trim();
+          /* BUG-031：空内容不静默落库，跳过并逐个点名，避免一个空区块拖垮整批保存 */
+          if (!text) { skipped.push(blockLabel(id)); return; }
+          saves.push(API.saveBlock(id, text, null));
         });
-        if (!saves.length) { toast('暂无可保存的个人沉淀区块'); return; }
-        Promise.all(saves).then(afterWrite('个人沉淀区已保存')).catch(fail);
+        if (!saves.length) {
+          toast(skipped.length ? ('空内容不入库：' + skipped.join('、') + ' 未保存，请补内容或改用删除区块') : '暂无可保存的个人沉淀区块');
+          return;
+        }
+        Promise.all(saves).then(function () { return loadAll().then(renderAll); }).then(function () {
+          toast(skipped.length ? ('已保存 ' + saves.length + ' 个区块；' + skipped.length + ' 个空区块未保存（' + skipped.join('、') + '）') : '个人沉淀区已保存');
+        }).catch(fail);
       } else toast('编辑模式已开启');
     },
     '#bookmarkBtn': function (e) {
