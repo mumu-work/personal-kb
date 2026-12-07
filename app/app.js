@@ -1625,6 +1625,88 @@
   }
 
 
+  /* ---------- 新建节点表单（BUG-022：编号提取 / 位置说明 / 父节点） ----------
+     index.html 逐字节冻结，缺项一律运行时补齐：补 #newNodeNumber、给「位置说明」输入框认领 id、
+     父节点下拉从静态示例换成当前模块真实节点（带层级缩进），标题里的编号自动提取 */
+  function nodeTreeOptions(moduleId) {
+    var list = moduleNodes(moduleId).slice();
+    if (!list.length) return [];
+    var ids = {}, kids = {};
+    list.forEach(function (n) { ids[n.id] = true; });
+    list.forEach(function (n) {
+      var pid = (n.parent_id && ids[n.parent_id]) ? n.parent_id : '__root';
+      (kids[pid] = kids[pid] || []).push(n);
+    });
+    Object.keys(kids).forEach(function (k) {
+      kids[k].sort(function (a, b) { return (a.sort_index || 0) - (b.sort_index || 0); });
+    });
+    var out = [];
+    (function walk(pid, depth) {
+      (kids[pid] || []).forEach(function (n) {
+        out.push({ id: n.id, depth: depth, label: (n.number ? n.number + ' ' : '') + n.title });
+        walk(n.id, depth + 1);
+      });
+    })('__root', 0);
+    return out;
+  }
+  function extractNodeNumber(title) {
+    var m = String(title || '').trim().match(/^((?:[A-Za-z]{2,}-)?\d+(?:\.\d+)*)\s+/);
+    return m ? m[1] : '';
+  }
+  function refreshNodeNumberHint() {
+    var hint = q('#newNodeNumberHint');
+    if (!hint) return;
+    if (val('#newNodeNumber')) { hint.textContent = ''; return; }
+    var n = extractNodeNumber(val('#newNodeTitle'));
+    hint.textContent = n ? '将从标题提取编号：' + n : '标题以「2.1.5 …」开头时自动提取编号';
+  }
+  function ensureNodeForm() {
+    var modal = q('#nodeModal');
+    if (!modal) return;
+    var titleEl = q('#newNodeTitle');
+    /* 「位置说明」输入框在冻结页面里没有 id，按所属 label 文案认领一次（其 placeholder 不含「位置说明」） */
+    if (!q('#newNodePath')) {
+      Array.prototype.slice.call(modal.querySelectorAll('label')).forEach(function (lab) {
+        if (!/位置说明/.test(lab.textContent || '')) return;
+        var inp = lab.querySelector('input');
+        if (inp && !inp.id) inp.id = 'newNodePath';
+      });
+    }
+    /* 编号输入框：留空即从标题提取 */
+    if (!q('#newNodeNumber') && titleEl && titleEl.parentNode && titleEl.parentNode.parentNode) {
+      var field = document.createElement('label');
+      field.className = 'field';
+      field.id = 'newNodeNumberField';
+      field.innerHTML = '<span>节点编号（留空则从标题自动提取）</span>' +
+        '<input id="newNodeNumber" placeholder="例如：2.1.5">' +
+        '<span class="form-hint" id="newNodeNumberHint"></span>';
+      titleEl.parentNode.parentNode.insertBefore(field, titleEl.parentNode.nextSibling);
+    }
+    /* 父节点下拉：静态示例换成当前模块真实节点 */
+    var sel = q('#newNodeParent');
+    if (sel) {
+      var opts = nodeTreeOptions(current.moduleId);
+      var sig = String(current.moduleId || '') + '|' + opts.map(function (o) { return o.id; }).join(',');
+      if (sel.dataset.zfSig !== sig) {
+        var keep = sel.value;
+        sel.innerHTML = '';
+        var root = document.createElement('option');
+        root.value = '';
+        root.textContent = '作为模块根节点';
+        sel.appendChild(root);
+        opts.forEach(function (o) {
+          var op = document.createElement('option');
+          op.value = o.id;
+          op.textContent = new Array(o.depth + 1).join('　') + o.label;
+          sel.appendChild(op);
+        });
+        sel.dataset.zfSig = sig;
+        sel.value = keep && opts.some(function (o) { return o.id === keep; }) ? keep : '';
+      }
+    }
+    refreshNodeNumberHint();
+  }
+
   var CLICK = {
     '#unlockBtn': function () { doLogin(); },
     '#forgotLink': function () { authView('forgot'); },
@@ -1657,9 +1739,19 @@
       }).then(afterWrite('模块已创建')).catch(fail);
     },
     '#saveNodeBtn': function () {
+      ensureNodeForm();
       var title = val('#newNodeTitle'); if (!title) { toast('请填写节点标题'); return; }
-      API.createNode({ moduleId: current.moduleId, title: title, number: val('#newNodeNumber') || null }).then(function (r) {
-        q('#newNodeTitle').value = ''; var m = ui().closeModals; if (m) m();
+      /* 编号：手填优先，否则从标题提取；位置说明与父节点一并落库（BUG-022） */
+      var number = val('#newNodeNumber') || extractNodeNumber(title) || null;
+      var path = val('#newNodePath');
+      var parentId = val('#newNodeParent') || null;
+      API.createNode({ moduleId: current.moduleId, title: title, number: number, path: path, parentId: parentId }).then(function (r) {
+        q('#newNodeTitle').value = '';
+        var numEl = q('#newNodeNumber'); if (numEl) numEl.value = '';
+        var pathEl = q('#newNodePath'); if (pathEl) pathEl.value = '';
+        var pEl = q('#newNodeParent'); if (pEl) pEl.value = '';
+        refreshNodeNumberHint();
+        var m = ui().closeModals; if (m) m();
         return r && r.id;
       }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () { toast('节点已创建'); }).catch(fail);
     },
@@ -1864,6 +1956,8 @@
       }
       e.stopPropagation();
     }
+    /* 新建节点弹窗打开前补齐编号 / 父节点 / 位置说明（BUG-022） */
+    if (!GATE.on && closestOf(t, '[data-open="nodeModal"]')) { ensureNodeForm(); setTimeout(ensureNodeForm, 0); }
     /* 个人空间「…」菜单（未登录时上面已拦截，菜单不会出现） */
     if (!GATE.on) {
       if (closestOf(t, '#zfProfileMore, #sidebar .profile .icon-btn.small')) { e.preventDefault(); e.stopPropagation(); toggleProfileMenu(); return; }
@@ -1902,6 +1996,7 @@
     if (GATE.on && !inLock(t)) { e.stopPropagation(); return; }
     if (t.id === 'mainSearchInput') { e.stopPropagation(); renderSearch(t.value.trim()); }
     else if (t.id === 'commandInput') { e.stopPropagation(); renderCommand(t.value); }
+    else if (t.id === 'newNodeTitle') { e.stopPropagation(); refreshNodeNumberHint(); }
     else if (t.id === 'treeSearch') {
       e.stopPropagation();
       var kw = t.value.trim().toLowerCase();
