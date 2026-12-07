@@ -1630,6 +1630,8 @@
       U.navigate = function (route) {
         if (GATE.on && route !== 'lock') route = 'lock';
         origNav(route);
+        /* 锁屏态不保留任何菜单高亮（inline navigate('lock') 会把「导出与安全」算作父级） */
+        if (GATE.on) qa('.nav-item').forEach(function (n) { n.classList.remove('active'); });
         if (!GATE.on && current.nodeId && D.blocks[current.nodeId]) { try { renderKnowledge(); } catch (e) { console.error(e); } }
       };
     }
