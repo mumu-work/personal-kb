@@ -1651,7 +1651,11 @@
   }
   function extractNodeNumber(title) {
     var m = String(title || '').trim().match(/^((?:[A-Za-z]{2,}-)?\d+(?:\.\d+)*)\s+/);
-    return m ? m[1] : '';
+    if (!m) return '';
+    var tok = m[1];
+    /* 不带小数点的纯数字只认 1~2 位：避免把「2026 年规划」这类年份当成节点编号 */
+    if (tok.indexOf('.') < 0 && tok.replace(/[^0-9]/g, '').length > 2) return '';
+    return tok;
   }
   function refreshNodeNumberHint() {
     var hint = q('#newNodeNumberHint');
