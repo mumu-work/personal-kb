@@ -48,7 +48,7 @@
     /* ---------- 会话 ---------- */
     session: function () { return SB.session; },
     signIn: function (email, password) { return SB.signIn(email, password); },
-    signOut: function () { SB.signOut(); },
+    signOut: function () { return SB.signOut(); },
     /* 忘记密码：发送重置邮件 / 读回跳令牌 / 设置新密码（均不动业务表） */
     resetPassword: function (email, redirectTo) { return SB.resetPassword(email, redirectTo); },
     verifyRecoveryCode: function (email, token) { return SB.verifyRecoveryCode(email, token); },

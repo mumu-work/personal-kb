@@ -85,7 +85,14 @@
     return S.session;
   };
 
-  S.signOut = function () { saveSession(null); };
+  /* 退出登录：本地会话立即清除；服务端会话尽力回收（失败不影响本地已清） */
+  S.signOut = function () {
+    var token = S.session && S.session.access_token;
+    saveSession(null);
+    if (!token || !configured()) return Promise.resolve();
+    return request('/auth/v1/logout', { method: 'POST', headers: { 'Authorization': 'Bearer ' + token } })
+      .catch(function () {});
+  };
 
   S.refresh = async function () {
     if (!S.session || !S.session.refresh_token) return false;

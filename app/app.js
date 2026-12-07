@@ -15,6 +15,121 @@
   function nav(route) { var u = ui(); if (u.navigate) u.navigate(route); }
   function toast(msg) { var u = ui(); if (u.toast) u.toast(msg); else console.log(msg); }
 
+  /* ---------- 未登录硬门禁：无会话时只留锁屏页，外壳可见但不可交互 ---------- */
+  var GATE = { on: false, css: false, menu: null };
+  function closestOf(t, sel) { return (t && t.closest) ? t.closest(sel) : null; }
+  function inLock(t) { return !!closestOf(t, '#page-lock'); }
+  function setInert(el, on) {
+    if (!el) return;
+    try { if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert'); } catch (e) {}
+  }
+  function ensureGateStyle() {
+    if (GATE.css) return;
+    GATE.css = true;
+    var st = document.createElement('style');
+    st.id = 'zfGateStyle';
+    st.textContent = [
+      'body.zf-locked .page:not(#page-lock){display:none!important}',
+      'body.zf-locked #sidebar{opacity:.6}',
+      'body.zf-locked #sidebar,body.zf-locked #sidebar *{pointer-events:none!important}',
+      'body.zf-locked .topbar .topbar-actions,body.zf-locked .topbar .global-search,body.zf-locked .topbar .mobile-menu{opacity:.4;pointer-events:none!important}',
+      '.zf-menu{position:fixed;z-index:120;min-width:208px;padding:6px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:12px;box-shadow:0 18px 44px rgba(20,32,27,.18),0 2px 6px rgba(20,32,27,.06);display:flex;flex-direction:column;gap:2px}',
+      '.zf-menu[hidden]{display:none!important}',
+      '.zf-menu-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:0;background:transparent;border-radius:9px;color:var(--text-2,#42524c);font:inherit;font-size:12.5px;line-height:1.3;cursor:pointer;text-align:left}',
+      '.zf-menu-item:hover{background:var(--surface-2,#f8f8f3);color:var(--text,#20302a)}',
+      '.zf-menu-item svg{width:16px;height:16px;flex:0 0 auto;color:var(--muted,#7b8781)}',
+      '.zf-menu-item small{margin-left:auto;color:var(--muted,#7b8781);font-size:10.5px}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function lockRouteOnly() {
+    nav('lock');
+    qa('.nav-item').forEach(function (n) { n.classList.remove('active'); });
+    var title = q('#topbarTitle'); if (title) title.textContent = '访问口令校验';
+    if (location.hash !== '#lock') { try { history.replaceState(null, '', '#lock'); } catch (e) {} }
+  }
+  function applyLock() {
+    GATE.on = true;
+    ensureGateStyle();
+    if (GATE.menu) GATE.menu.hidden = true;
+    document.body.classList.add('zf-locked');
+    document.body.classList.remove('sidebar-open');
+    try { var u = ui(); if (u.closeModals) u.closeModals(); } catch (e) {}
+    qa('.page').forEach(function (p) {
+      if (p.id === 'page-lock') { setInert(p, false); p.classList.add('active'); }
+      else { p.classList.remove('active'); setInert(p, true); }
+    });
+    setInert(q('#sidebar'), true);
+    setInert(q('.topbar'), true);
+    lockRouteOnly();
+  }
+  function applyUnlock() {
+    GATE.on = false;
+    if (GATE.menu) GATE.menu.hidden = true;
+    try { ensureProfileMenu(); } catch (e) {}
+    document.body.classList.remove('zf-locked');
+    qa('.page').forEach(function (p) { setInert(p, false); });
+    setInert(q('#sidebar'), false);
+    setInert(q('.topbar'), false);
+  }
+
+  /* ---------- 侧边栏「个人空间 · …」菜单：保留空间设置占位，新增退出登录 ---------- */
+  var ZF_ICON_SETTINGS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6" stroke-width="1.4"/></svg>';
+  var ZF_ICON_LOGOUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14"/><path d="M9.5 12H3.5"/><path d="m6 9-3 3 3 3"/></svg>';
+  function closeProfileMenu() {
+    if (!GATE.menu || GATE.menu.hidden) return;
+    GATE.menu.hidden = true;
+    var more = q('#zfProfileMore'); if (more) more.setAttribute('aria-expanded', 'false');
+  }
+  function ensureProfileMenu() {
+    if (GATE.menu) return GATE.menu;
+    var prof = q('#sidebar .profile'); if (!prof) return null;
+    var more = q('.icon-btn.small', prof); if (!more) return null;
+    more.id = 'zfProfileMore';
+    more.setAttribute('aria-haspopup', 'true');
+    more.setAttribute('aria-expanded', 'false');
+    var menu = document.createElement('div');
+    menu.id = 'zfProfileMenu';
+    menu.className = 'zf-menu';
+    menu.hidden = true;
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML =
+      '<button class="zf-menu-item" role="menuitem" data-zf-settings="1">' + ZF_ICON_SETTINGS + '<span>空间设置</span><small>后续版本接入</small></button>' +
+      '<button class="zf-menu-item" role="menuitem" id="zfLogoutBtn">' + ZF_ICON_LOGOUT + '<span>退出登录</span></button>';
+    document.body.appendChild(menu);
+    window.addEventListener('resize', closeProfileMenu);
+    window.addEventListener('scroll', closeProfileMenu, true);
+    GATE.menu = menu;
+    return menu;
+  }
+  function toggleProfileMenu() {
+    var menu = ensureProfileMenu(); if (!menu) return;
+    var more = q('#zfProfileMore');
+    if (!menu.hidden) { closeProfileMenu(); return; }
+    menu.hidden = false;
+    var r = more ? more.getBoundingClientRect() : { top: window.innerHeight - 64, right: window.innerWidth - 16, bottom: window.innerHeight - 34 };
+    var w = 208, left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+    var h = menu.offsetHeight;
+    var top = r.top - h - 8;
+    if (top < 8) top = r.bottom + 8;
+    /* 按钮贴近可区底部（360 抽屉）时夹回视口内，菜单不允许越界 */
+    top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(top) + 'px';
+    if (more) more.setAttribute('aria-expanded', 'true');
+  }
+  async function doLogout() {
+    closeProfileMenu();
+    var btn = q('#zfLogoutBtn'); if (btn) btn.disabled = true;
+    try { await Promise.resolve(API.signOut()); } catch (e) {}
+    try { localStorage.removeItem('zf.session.v1'); } catch (e) {}
+    schema = 'unknown';
+    current.moduleId = null; current.nodeId = null;
+    showLock();
+    toast('已退出登录，本地会话已清除');
+    if (btn) btn.disabled = false;
+  }
+
   var TPL_CACHE = typeof WeakMap === 'function' ? new WeakMap() : null;
   function tmpl(host) {
     var h = typeof host === 'string' ? q(host) : host;
@@ -68,6 +183,7 @@
     };
   }
   function showLock(msg) {
+    applyLock();
     authView('login');
     var f = lockFields();
     if (f.btn) { f.btn.disabled = false; }
@@ -1385,6 +1501,25 @@
 
   document.addEventListener('click', function (e) {
     var t = e.target;
+    /* 未登录：除锁屏页以外的点击一律吞掉（菜单项无跳转无响应）；记录类操作给明确提示 */
+    if (GATE.on) {
+      if (!inLock(t)) {
+        e.preventDefault(); e.stopPropagation();
+        if (closestOf(t, '#addInboxBtn,#heroSaveBtn,#saveQuickNote,#quickNoteInput,#heroQuickInput,#inboxInput')) {
+          toast('请先登录后再记录');
+        }
+        return;
+      }
+      e.stopPropagation();
+    }
+    /* 个人空间「…」菜单（未登录时上面已拦截，菜单不会出现） */
+    if (!GATE.on) {
+      if (closestOf(t, '#zfProfileMore, #sidebar .profile .icon-btn.small')) { e.preventDefault(); e.stopPropagation(); toggleProfileMenu(); return; }
+      if (closestOf(t, '#zfLogoutBtn')) { e.preventDefault(); e.stopPropagation(); doLogout(); return; }
+      if (closestOf(t, '[data-zf-settings]')) { e.preventDefault(); e.stopPropagation(); closeProfileMenu(); toast('空间设置可在后续版本接入'); return; }
+      if (closestOf(t, '#zfProfileMenu')) { e.preventDefault(); e.stopPropagation(); return; }
+      closeProfileMenu();
+    }
     for (var i = 0; i < DELEGATED.length; i++) {
       var sel = DELEGATED[i][0], fn = DELEGATED[i][1];
       var el = t.closest ? t.closest(sel) : null;
@@ -1399,6 +1534,7 @@
 
   document.addEventListener('change', function (e) {
     var t = e.target;
+    if (GATE.on && !inLock(t)) { e.stopPropagation(); return; }
     if (t.id === 'organizeStatus') {
       e.stopPropagation();
       API.updateNode(current.nodeId, { status: t.value }).then(afterWrite('整理状态已更新为「' + t.value + '」')).catch(fail);
@@ -1410,6 +1546,7 @@
 
   document.addEventListener('input', function (e) {
     var t = e.target;
+    if (GATE.on && !inLock(t)) { e.stopPropagation(); return; }
     if (t.id === 'mainSearchInput') { e.stopPropagation(); renderSearch(t.value.trim()); }
     else if (t.id === 'commandInput') { e.stopPropagation(); renderCommand(t.value); }
     else if (t.id === 'treeSearch') {
@@ -1420,6 +1557,25 @@
         b.parentNode.style.display = hit ? '' : 'none';
       });
     }
+  }, true);
+
+
+  document.addEventListener('keydown', function (e) {
+    if (GATE.on && !inLock(e.target)) {
+      e.stopPropagation();
+      if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+        e.preventDefault();
+        toast('请先登录后再搜索');
+      }
+      return;
+    }
+    if (e.key === 'Escape') closeProfileMenu();
+  }, true);
+
+  document.addEventListener('focusin', function (e) {
+    if (!GATE.on || inLock(e.target)) return;
+    var f = lockFields();
+    if (f.email && f.email.focus) { try { f.email.focus(); } catch (er) {} }
   }, true);
 
   /* ---------- 渲染与启动 ---------- */
@@ -1452,10 +1608,14 @@
       throw new Error('后端安全视图未就绪（当前 ' + schema + '），需应用 v3.3 迁移后重试');
     }
     await loadAll();
+    applyUnlock();
     renderAll();
     nav('dashboard');
     if (location.hash && location.hash.length > 1) nav(location.hash.slice(1));
   }
+
+  window.addEventListener('popstate', function () { if (GATE.on) lockRouteOnly(); });
+  window.addEventListener('hashchange', function () { if (GATE.on) lockRouteOnly(); });
 
   window.addEventListener('zf:unauth', function () {
     toast('会话已失效，请重新登录');
@@ -1467,7 +1627,15 @@
     var U = window.ZF_UI;
     if (U && U.navigate) {
       var origNav = U.navigate.bind(U);
-      U.navigate = function (route) { origNav(route); if (current.nodeId && D.blocks[current.nodeId]) { try { renderKnowledge(); } catch (e) { console.error(e); } } };
+      U.navigate = function (route) {
+        if (GATE.on && route !== 'lock') route = 'lock';
+        origNav(route);
+        if (!GATE.on && current.nodeId && D.blocks[current.nodeId]) { try { renderKnowledge(); } catch (e) { console.error(e); } }
+      };
+    }
+    if (U && U.openModal) {
+      var origOpen = U.openModal.bind(U);
+      U.openModal = function (id) { if (GATE.on) return; origOpen(id); };
     }
     // 命令面板打开时填充真实数据（原型静态结果已移除，只有真实搜索与真实节点）
     var cmd = q('#commandModal');
