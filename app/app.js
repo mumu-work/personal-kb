@@ -101,6 +101,7 @@
   var AUTH_UI = null;
   var pendingEmail = '';
   var cooldownUntil = 0;
+  var verifiedCode = '';
   function resetRedirect() { return location.origin + location.pathname; }
   function clearHash() {
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
@@ -149,7 +150,7 @@
       '<label class="field"><span>邮箱</span><input id="forgotEmailInput" type="email" autocomplete="email" placeholder="you@example.com"></label>',
       '<button class="btn btn-primary" id="forgotSendBtn"><span>发送验证码</span></button>',
       '<div class="source-row" style="justify-content:center;margin-top:14px"><span>验证码 10 分钟内有效；没收到就看一眼垃圾邮件箱</span></div>',
-      '<p id="forgotHint" class="muted" style="margin-top:12px"></p>',
+      '<p id="forgotHint" style="margin:10px 0 0;color:var(--red,#b42318);font-size:12px;line-height:1.6;min-height:0"></p>',
       '<button class="text-link" id="forgotBackBtn" style="margin-top:18px"><span>返回登录</span></button>'
     ].join('');
     var reset = card();
@@ -163,7 +164,7 @@
       '<label class="field"><span>新密码</span><input id="resetPwdInput" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>',
       '<label class="field"><span>确认新密码</span><input id="resetPwdConfirm" type="password" autocomplete="new-password" placeholder="再输入一次"></label>',
       '<button class="btn btn-primary" id="resetSaveBtn"><span>验证并设置新密码</span></button>',
-      '<p id="resetError" class="muted" style="margin-top:12px"></p>',
+      '<p id="resetError" style="margin:10px 0 0;color:var(--red,#b42318);font-size:12px;line-height:1.6;min-height:0"></p>',
       '<div class="source-row" style="justify-content:center;margin-top:16px;gap:14px"><button class="text-link" id="resetResendBtn"><span>重新发送验证码</span></button><button class="text-link" id="resetBackBtn"><span>返回登录</span></button></div>'
     ].join('');
     host.appendChild(forgot);
@@ -230,6 +231,7 @@
     try {
       await API.resetPassword(email, resetRedirect());
       pendingEmail = email;
+      verifiedCode = '';
       startCooldown();
       var line = q('#resetEmailLine');
       if (line) line.textContent = '验证码已发送到 ' + email + '，请查收（含垃圾邮件箱）。10 分钟内有效。';
@@ -257,8 +259,13 @@
     if (err) err.textContent = '';
     btn.disabled = true;
     try {
-      await API.verifyRecoveryCode(pendingEmail, code);
+      /* 验证码是一次性的：只有首次或验证码变更时才换会话；改密失败重试直接复用会话 */
+      if (verifiedCode !== code || !(API.session && API.session())) {
+        await API.verifyRecoveryCode(pendingEmail, code);
+        verifiedCode = code;
+      }
     } catch (e1) {
+      verifiedCode = '';
       var m1 = mapAuthError(e1, 'verify');
       if (err) err.textContent = m1;
       toast(m1);
@@ -269,6 +276,7 @@
       await API.updatePassword(v1);
       p1.value = ''; p2.value = ''; codeEl.value = '';
       pendingEmail = '';
+      verifiedCode = '';
       clearHash();
       toast('密码已重置，正在进入…');
       try { await boot(); } catch (e2) { showLock('密码已重置，请用新密码登录。'); }
