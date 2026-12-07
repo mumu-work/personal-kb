@@ -54,6 +54,11 @@
     verifyRecoveryCode: function (email, token) { return SB.verifyRecoveryCode(email, token); },
     captureRecovery: function () { return SB.captureRecovery(); },
     updatePassword: function (password) { return SB.updatePassword(password); },
+    /* 个人资料（昵称/头像）：只作用于当前登录用户 */
+    getUser: function () { return SB.getUser(); },
+    updateProfile: function (data) { return SB.updateProfile(data); },
+    probePassword: function (email, pwd) { return SB.probePassword(email, pwd); },
+    uploadAvatar: function (blob, uid, ext) { return SB.uploadAvatar(blob, uid, ext); },
 
     /* ---------- 只读：全部走视图 / 只读函数 ---------- */
     stats: function () { return call('fn_stats', {}); },

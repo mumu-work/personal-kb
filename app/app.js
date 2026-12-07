@@ -61,7 +61,24 @@
       'body .text-link:disabled:hover{color:var(--green)!important}',
       'body .icon-btn:disabled:hover,body .zf-menu-item:disabled:hover{background:transparent!important}',
       'body .zf-spin{display:inline-block;width:12px;height:12px;margin-left:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:zfSpin .7s linear infinite;opacity:.9}',
-      '@keyframes zfSpin{to{transform:rotate(360deg)}}'
+      '@keyframes zfSpin{to{transform:rotate(360deg)}}',
+      /* 登录卡：系统副标 + 灰色小字（原测试式说明已从 DOM 移除） */
+      '#page-lock .lock-card .zf-lock-sub{margin:2px 0 0;color:var(--muted,#7b8781);font-size:12.5px;line-height:1.7}',
+      '#page-lock .lock-card .zf-lock-hint{display:block;margin:10px 0 0;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.6}',
+      /* 顶栏个人区：头像 + 昵称 */
+      'body .zf-top-profile{display:inline-flex;align-items:center;gap:8px;height:38px;max-width:180px;padding:3px 11px 3px 3px;border:1px solid var(--line,#e3e6df);border-radius:999px;background:var(--surface,#fffefa);color:var(--text-2,#42524c);font:inherit;font-size:12px;cursor:pointer}',
+      'body .zf-top-profile:hover{border-color:var(--line-strong,#d4d9d1);background:var(--surface-2,#f8f8f3)}',
+      'body .zf-top-profile .zf-name{max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      'body .zf-avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--green-soft,#e8f0eb);color:var(--green,#245b4b);font-size:11px;font-weight:700;flex:0 0 auto;overflow:hidden}',
+      'body .zf-avatar img,#sidebar .profile .avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}',
+      '#sidebar .profile .avatar{padding:0;overflow:hidden}',
+      /* 资料弹窗 */
+      '#zfProfileModal .icon-btn.small{font-size:17px;line-height:1;color:var(--muted,#7b8781)}',
+      'body .zf-avatar-row{display:flex;align-items:center;gap:14px;margin-bottom:18px}',
+      'body .zf-avatar-preview{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:var(--green-soft,#e8f0eb);color:var(--green,#245b4b);font-size:18px;font-weight:700;flex:0 0 auto;overflow:hidden}',
+      'body .zf-avatar-preview img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}',
+      'body .zf-profile-tip{margin:7px 0 0;color:var(--muted,#7b8781);font-size:11px;line-height:1.6}',
+      'body .zf-profile-msg{margin:0;color:var(--red,#a7564f);font-size:12px;line-height:1.6;min-height:0}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
   }
@@ -126,7 +143,7 @@
     menu.hidden = true;
     menu.setAttribute('role', 'menu');
     menu.innerHTML =
-      '<button class="zf-menu-item" role="menuitem" data-zf-settings="1">' + ZF_ICON_SETTINGS + '<span>空间设置</span><small>后续版本接入</small></button>' +
+      '<button class="zf-menu-item" role="menuitem" id="zfProfileSettings">' + ZF_ICON_SETTINGS + '<span>昵称与头像</span></button>' +
       '<button class="zf-menu-item" role="menuitem" id="zfLogoutBtn">' + ZF_ICON_LOGOUT + '<span>退出登录</span></button>';
     document.body.appendChild(menu);
     window.addEventListener('resize', closeProfileMenu);
@@ -208,6 +225,30 @@
   function nodeById(id) { return D.nodes.filter(function (n) { return n.id === id; })[0]; }
 
   /* ---------- 登录门 ---------- */
+  /* 登录卡是 index.html 的原文（逐字节冻结），这里只做 DOM 层改写：
+     去掉测试式说明与无效按钮，换成系统标签；幂等，重复调用不叠加节点 */
+  function polishLockCard() {
+    var card = q('#page-lock .lock-card');
+    if (!card) return;
+    var eb = q('.eyebrow', card); if (eb && eb.parentNode) eb.parentNode.removeChild(eb);
+    var h1 = q('h1', card); if (h1) h1.textContent = '知返';
+    var desc = qa('p', card).filter(function (n) { return n.id !== 'lockError'; })[0];
+    if (desc) {
+      desc.textContent = '让你的每一份知识都有来处和归处';
+      if (desc.classList) desc.classList.add('zf-lock-sub');
+    }
+    /* 「会话失效后将自动回到此页」整行 +「账号与访问说明」无效按钮 */
+    qa('.source-row', card).forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    qa('button[data-route]', card).forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    var btn = q('#unlockBtn', card);
+    if (btn && !q('#zfLockHint', card)) {
+      var hint = document.createElement('div');
+      hint.id = 'zfLockHint';
+      hint.className = 'zf-lock-hint';
+      hint.textContent = '没有账号？本系统账号由管理员开通';
+      if (btn.parentNode) btn.parentNode.insertBefore(hint, btn.nextSibling); else card.appendChild(hint);
+    }
+  }
   function lockFields() {
     return {
       email: q('#lockEmailInput'), pwd: q('#lockPasswordInput'),
@@ -221,12 +262,22 @@
   }
   function showLock(msg, opts) {
     applyLock();
+    polishLockCard();
     authView('login');
     var f = lockFields();
     if (f.btn) { f.btn.disabled = false; }
     if (opts && opts.clearPrefill) clearLockPrefill();
     var note = q('#lockError');
     if (note) { note.textContent = msg || ''; }
+  }
+  /* 登录失败一律给可操作的人话，绝不把 HTTP 状态码或服务端原文抛给用户 */
+  function mapLoginError(e) {
+    var st = (e && e.status) || 0;
+    var raw = String((e && e.message) || '') + ' ' + String((e && e.body && (e.body.error_code || e.body.code || e.body.error)) || '');
+    if (!st || /Failed to fetch|NetworkError|Load failed|Network request failed|network/i.test(raw)) return '网络异常，请稍后重试';
+    if (st === 429 || /rate limit/i.test(raw)) return '尝试过于频繁，请稍后重试';
+    if (st >= 500) return '服务暂时不可用，请稍后重试';
+    return '邮箱或密码错误，请重试';
   }
   async function doLogin() {
     var f = lockFields();
@@ -243,7 +294,7 @@
       await boot();
       toast('已登录，敏感内容仍默认遮罩');
     } catch (e) {
-      var m = /Invalid login credentials/i.test(e.message) ? '邮箱或密码不正确' : ('登录失败：' + e.message);
+      var m = mapLoginError(e);
       if (note) note.textContent = m;
       toast(m);
     } finally {
@@ -388,9 +439,12 @@
       if (st === 422 || /format/i.test(raw)) return '验证码格式不对，应为 8 位数字';
       return '验证失败：' + (raw || '请稍后重试') + '（请检查是否输入了邮件中最新的验证码）';
     }
-    if (st === 401 || st === 403 || /invalid|expired|token/i.test(raw)) return '验证已失效，请重新发送验证码';
-    if (st === 422) return '新密码不符合要求（至少 6 位），请修改后重试';
-    return '重置失败：' + (raw || '请稍后重试');
+    /* 改密阶段：服务端 422 至少有两种含义，不能一律当「位数不足」 */
+    if (/different from the old password/i.test(raw + ' ' + code)) return '新密码不能与原密码相同，请换一个';
+    if (st === 422 && /at least|6 character|too short|weak|password/i.test(raw + ' ' + code)) return '新密码至少 6 位，请修改后重试';
+    if (st === 422) return '新密码不符合要求，请换一个更稳妥的密码';
+    if (st === 401 || st === 403 || /invalid|expired|token/i.test(raw)) return '重置会话已失效，请重新发送验证码';
+    return '重置失败，请稍后重试';
   }
   async function doForgotSend() {
     var emailEl = q('#forgotEmailInput'), btn = q('#forgotSendBtn'), hint = q('#forgotHint');
@@ -426,6 +480,11 @@
     var code = String(codeEl.value || '').trim().replace(/[^\d]/g, '');
     var v1 = p1.value, v2 = p2.value;
     if (!pendingEmail) { authView('forgot', '请先填写登录邮箱并发送验证码。'); return; }
+    /* 校验顺序：先确认两次输入一致，再谈位数，否则「两次不一致」会被误报成「位数不足」 */
+    if (!v1 && !v2) { if (err) err.textContent = '请填写新密码'; p1.focus(); return; }
+    if (!v1 || !v2) { if (err) err.textContent = '请把新密码和确认密码都填完整'; (v1 ? p2 : p1).focus(); return; }
+    if (v1 !== v2) { if (err) err.textContent = '两次输入的密码不一致，请检查后重试'; p2.focus(); return; }
+    if (v1.length < 6) { if (err) err.textContent = '新密码至少 6 位'; p1.focus(); return; }
     if (!/^\d{8}$/.test(code)) {
       if (err) err.textContent = code.length > 8
         ? '验证码为 8 位数字，请完整粘贴邮件中的验证码'
@@ -433,11 +492,18 @@
       codeEl.focus(); return;
     }
     if (codeEl.value !== code) { codeEl.value = code; }
-    if (!v1) { if (err) err.textContent = '请填写新密码'; p1.focus(); return; }
-    if (v1.length < 6) { if (err) err.textContent = '新密码至少 6 位'; p1.focus(); return; }
-    if (v1 !== v2) { if (err) err.textContent = '两次输入的密码不一致'; p2.focus(); return; }
     if (err) err.textContent = '';
     setBusy(btn, true);
+    /* 先判「新密码是否就是原密码」：试登一次，能进说明相同 → 拦下，不发信、不消耗验证码、不调 updateUser */
+    var same = false;
+    try { same = await API.probePassword(pendingEmail, v1); } catch (e0) { same = false; }
+    if (same) {
+      setBusy(btn, false);
+      if (err) err.textContent = '新密码不能与原密码相同，请换一个';
+      toast('新密码不能与原密码相同，请换一个');
+      p1.focus();
+      return;
+    }
     try {
       /* 验证码是一次性的：只有首次或验证码变更时才换会话；改密失败重试直接复用会话 */
       if (verifiedCode !== code || !(API.session && API.session())) {
@@ -454,16 +520,225 @@
     }
     try {
       await API.updatePassword(v1);
+      /* 重置成功：立刻结束会话，回登录卡，必须用新密码重新登录（不自动进系统） */
+      var mail = pendingEmail;
       p1.value = ''; p2.value = ''; codeEl.value = '';
       pendingEmail = '';
       verifiedCode = '';
       clearHash();
-      toast('密码已重置，正在进入…');
-      try { await boot(); } catch (e2) { showLock('密码已重置，请用新密码登录。'); }
+      try { await Promise.resolve(API.signOut()); } catch (eS) {}
+      try { localStorage.removeItem('zf.session.v1'); } catch (eL) {}
+      schema = 'unknown'; current.moduleId = null; current.nodeId = null;
+      var lf = lockFields();
+      if (lf.email && mail) lf.email.value = mail;
+      if (lf.pwd) lf.pwd.value = '';
+      showLock('密码已重置，请使用新密码登录。');
+      toast('密码已重置，请用新密码重新登录');
     } catch (e3) {
       var m3 = mapAuthError(e3, 'reset');
       if (err) err.textContent = m3;
       toast(m3);
+    } finally {
+      setBusy(btn, false);
+    }
+  }
+
+  /* ---------- 个人空间：昵称与头像（只作用于当前登录用户） ---------- */
+  var ZF_PROFILE = { loaded: false, uid: '', email: '', nickname: '', avatar: '' };
+  var ZF_DRAFT = null;
+
+  function profileName() {
+    if (ZF_PROFILE.nickname) return ZF_PROFILE.nickname;
+    var m = String(ZF_PROFILE.email || '').split('@')[0];
+    return m || '个人空间';
+  }
+  function profileInitial() {
+    var n = profileName().trim();
+    return n ? n.charAt(0).toUpperCase() : '我';
+  }
+  function fillAvatarBox(box, url) {
+    if (!box) return;
+    box.innerHTML = '';
+    if (url) {
+      var img = document.createElement('img');
+      img.src = url; img.alt = profileName() + '的头像';
+      img.onerror = function () { box.innerHTML = ''; box.textContent = profileInitial(); };
+      box.appendChild(img);
+    } else {
+      box.textContent = profileInitial();
+    }
+  }
+  function paintProfile() {
+    if (!ZF_PROFILE.loaded) return;
+    var prof = q('#sidebar .profile');
+    if (prof) {
+      fillAvatarBox(q('.avatar', prof), ZF_PROFILE.avatar);
+      var nm = q('.profile-copy strong', prof); if (nm) nm.textContent = profileName();
+      var sm = q('.profile-copy small', prof); if (sm) sm.textContent = ZF_PROFILE.email || '已登录';
+    }
+    var acts = q('.topbar-actions');
+    if (acts) {
+      var chip = q('#zfTopProfile', acts);
+      if (!chip) {
+        chip = document.createElement('button');
+        chip.id = 'zfTopProfile';
+        chip.type = 'button';
+        chip.className = 'zf-top-profile';
+        chip.setAttribute('aria-label', '昵称与头像');
+        chip.innerHTML = '<span class="zf-avatar"></span><span class="zf-name"></span>';
+        acts.insertBefore(chip, acts.firstChild);
+      }
+      fillAvatarBox(q('.zf-avatar', chip), ZF_PROFILE.avatar);
+      var zn = q('.zf-name', chip); if (zn) zn.textContent = profileName();
+      chip.title = profileName() + (ZF_PROFILE.email ? ' · ' + ZF_PROFILE.email : '');
+    }
+  }
+  /* 资料读取失败不阻断主流程：顶栏退回邮箱前缀 + 首字母占位 */
+  async function loadProfile() {
+    var sess = (API.session && API.session()) || null;
+    if (!sess || !sess.access_token) return;
+    try {
+      var u = await API.getUser();
+      if (!u) return;
+      var md = u.user_metadata || {};
+      ZF_PROFILE.uid = String(u.id || '');
+      ZF_PROFILE.email = String(u.email || sess.email || '');
+      ZF_PROFILE.nickname = String(md.nickname == null ? '' : md.nickname);
+      ZF_PROFILE.avatar = String(md.avatar_url == null ? '' : md.avatar_url);
+      ZF_PROFILE.loaded = true;
+      paintProfile();
+    } catch (e) {
+      ZF_PROFILE.email = String(sess.email || '');
+      ZF_PROFILE.loaded = true;
+      paintProfile();
+    }
+  }
+  function profileMsg(txt) { var el = q('#zfProfileMsg'); if (el) el.textContent = txt || ''; }
+  function paintDraftAvatar() {
+    var box = q('#zfAvatarPreview');
+    if (!box || !ZF_DRAFT) return;
+    fillAvatarBox(box, ZF_DRAFT.changed ? ZF_DRAFT.avatar : ZF_PROFILE.avatar);
+  }
+  function setProfileDraftAvatar(v) {
+    if (!ZF_DRAFT) return;
+    ZF_DRAFT.avatar = v; ZF_DRAFT.changed = true;
+    profileMsg('');
+    paintDraftAvatar();
+  }
+  /* 96×96 居中裁切 + JPEG 压缩：既是上传用的文件，也是存储桶不可用时的降级内容 */
+  function compressAvatar(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var size = 96, cv = document.createElement('canvas');
+          cv.width = size; cv.height = size;
+          var ctx = cv.getContext('2d');
+          var w = img.width || size, h = img.height || size;
+          var sd = Math.min(w, h);
+          ctx.drawImage(img, (w - sd) / 2, (h - sd) / 2, sd, sd, 0, 0, size, size);
+          resolve(cv.toDataURL('image/jpeg', 0.82));
+        } catch (e) { reject(e); }
+        finally { URL.revokeObjectURL(url); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('image load failed')); };
+      img.src = url;
+    });
+  }
+  function dataUrlToBlob(dataUrl) {
+    var parts = String(dataUrl).split(',');
+    var mime = (parts[0].match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
+    var bin = atob(parts[1] || '');
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+  function ensureProfileModal() {
+    var modal = q('#zfProfileModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.className = 'modal-backdrop';
+    modal.id = 'zfProfileModal';
+    modal.hidden = true;
+    modal.innerHTML = [
+      '<section class="modal" role="dialog" aria-modal="true" aria-labelledby="zfProfileTitle">',
+      '<div class="modal-head"><h2 id="zfProfileTitle">昵称与头像</h2><button class="icon-btn small" id="zfProfileClose" aria-label="关闭"><span aria-hidden="true">×</span></button></div>',
+      '<div class="modal-body">',
+      '<div class="zf-avatar-row"><span class="zf-avatar-preview" id="zfAvatarPreview"></span>',
+      '<div><button class="btn" id="zfAvatarPick"><span>选择图片</span></button>',
+      '<button class="text-link" id="zfAvatarClear" style="margin-left:10px"><span>清除头像</span></button>',
+      '<input id="zfAvatarFile" type="file" accept="image/*" hidden>',
+      '<p class="zf-profile-tip">本地选图后自动裁成 96×96 圆形头像，只对当前账号生效。</p></div></div>',
+      '<label class="field"><span>昵称</span><input id="zfNicknameInput" type="text" maxlength="20" autocomplete="nickname" placeholder="留空则显示邮箱前缀"></label>',
+      '<p class="zf-profile-msg" id="zfProfileMsg"></p>',
+      '</div>',
+      '<div class="modal-foot"><button class="btn" id="zfProfileCancel"><span>取消</span></button><button class="btn btn-primary" id="zfProfileSave"><span>保存</span></button></div>',
+      '</section>'
+    ].join('');
+    document.body.appendChild(modal);
+    modal.addEventListener('click', function (e) { if (e.target === modal) closeProfileModal(); });
+    var file = q('#zfAvatarFile', modal);
+    if (file) file.addEventListener('change', function () {
+      var f = file.files && file.files[0];
+      if (!f) return;
+      if (!/^image\//.test(f.type || '')) { profileMsg('请选择图片文件（JPG / PNG）'); file.value = ''; return; }
+      compressAvatar(f).then(function (data) {
+        file.value = '';
+        setProfileDraftAvatar(data);
+      }).catch(function () { file.value = ''; profileMsg('图片读不出来，换一张试试'); });
+    });
+    return modal;
+  }
+  function openProfileModal() {
+    if (GATE.on) return;
+    ensureProfileModal();
+    ZF_DRAFT = { nickname: ZF_PROFILE.nickname || '', avatar: ZF_PROFILE.avatar || '', changed: false };
+    var ni = q('#zfNicknameInput'); if (ni) ni.value = ZF_DRAFT.nickname;
+    profileMsg('');
+    paintDraftAvatar();
+    var u = ui(); if (u.openModal) u.openModal('zfProfileModal');
+    else { var m = q('#zfProfileModal'); if (m) m.hidden = false; }
+  }
+  function closeProfileModal() {
+    var m = q('#zfProfileModal');
+    if (m) m.hidden = true;
+    ZF_DRAFT = null;
+  }
+  async function saveProfile() {
+    if (!ZF_DRAFT) return;
+    var btn = q('#zfProfileSave'), ni = q('#zfNicknameInput');
+    var nick = String((ni && ni.value) || '').trim();
+    if (nick.length > 20) { profileMsg('昵称最多 20 个字符'); if (ni) ni.focus(); return; }
+    setBusy(btn, true);
+    profileMsg('');
+    var nextAvatar = ZF_PROFILE.avatar;
+    var fellBack = '';
+    if (ZF_DRAFT.changed) {
+      if (!ZF_DRAFT.avatar) nextAvatar = '';
+      else {
+        try {
+          nextAvatar = await API.uploadAvatar(dataUrlToBlob(ZF_DRAFT.avatar), ZF_PROFILE.uid, 'jpg');
+        } catch (eUp) {
+          /* 桶未建 / 无写权限 / 网络异常：把 96×96 小图随元数据保存，功能不断 */
+          nextAvatar = ZF_DRAFT.avatar;
+          fellBack = (eUp && eUp.code === 'NoAvatarBucket') ? 'bucket-missing' : 'storage-failed';
+        }
+      }
+    }
+    try {
+      var u = await API.updateProfile({ nickname: nick, avatar_url: nextAvatar });
+      var md = (u && u.user_metadata) || {};
+      ZF_PROFILE.nickname = String(md.nickname == null ? nick : md.nickname);
+      ZF_PROFILE.avatar = String(md.avatar_url == null ? nextAvatar : md.avatar_url);
+      ZF_PROFILE.loaded = true;
+      paintProfile();
+      closeProfileModal();
+      toast(fellBack === 'bucket-missing'
+        ? '昵称与头像已保存（头像暂存账号资料，存储桶开通后自动转为文件）'
+        : '昵称与头像已保存');
+    } catch (e) {
+      profileMsg('保存失败：' + ((e && e.status) ? '服务暂时不可用，请稍后重试' : '网络异常，请稍后重试'));
     } finally {
       setBusy(btn, false);
     }
@@ -1349,6 +1624,10 @@
     '#resetBackBtn': function () { authView('login'); },
     '#resetSaveBtn': function () { doResetSave(); },
     '#resetResendBtn': function () { doForgotSend(); },
+    '#zfProfileSave': function () { saveProfile(); },
+    '#zfProfileCancel,#zfProfileClose': function () { closeProfileModal(); },
+    '#zfAvatarPick': function () { var f = q('#zfAvatarFile'); if (f) f.click(); },
+    '#zfAvatarClear': function () { setProfileDraftAvatar(''); },
     '#addInboxBtn': function () {
       var t = val('#inboxInput'); if (!t) { var i = q('#inboxInput'); if (i) i.focus(); toast('先写一点内容再保存'); return; }
       API.inboxAdd(t).then(function () { q('#inboxInput').value = ''; }).then(afterWrite('已放入收件箱')).catch(fail);
@@ -1580,7 +1859,8 @@
     if (!GATE.on) {
       if (closestOf(t, '#zfProfileMore, #sidebar .profile .icon-btn.small')) { e.preventDefault(); e.stopPropagation(); toggleProfileMenu(); return; }
       if (closestOf(t, '#zfLogoutBtn')) { e.preventDefault(); e.stopPropagation(); doLogout(); return; }
-      if (closestOf(t, '[data-zf-settings]')) { e.preventDefault(); e.stopPropagation(); closeProfileMenu(); toast('空间设置可在后续版本接入'); return; }
+      if (closestOf(t, '#zfProfileSettings')) { e.preventDefault(); e.stopPropagation(); closeProfileMenu(); openProfileModal(); return; }
+      if (closestOf(t, '#zfTopProfile')) { e.preventDefault(); e.stopPropagation(); openProfileModal(); return; }
       if (closestOf(t, '#zfProfileMenu')) { e.preventDefault(); e.stopPropagation(); return; }
       closeProfileMenu();
     }
@@ -1673,6 +1953,7 @@
     }
     await loadAll();
     applyUnlock();
+    await loadProfile();
     renderAll();
     nav('dashboard');
     if (location.hash && location.hash.length > 1) nav(location.hash.slice(1));

@@ -45,10 +45,16 @@
   async function request(path, opts) {
     opts = opts || {};
     var url = S.cfg.url.replace(/\/$/, '') + path;
+    var h = headers(opts.headers);
+    /* 探针与上传不该带上当前会话口令，避免把旧令牌带到别处 */
+    if (opts.auth === false) { delete h['Authorization']; }
+    var body;
+    if (opts.raw !== undefined) body = opts.raw;                 /* Blob：二进制直传，不做 JSON 化 */
+    else body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
     var res = await fetch(url, {
       method: opts.method || 'GET',
-      headers: headers(opts.headers),
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body)
+      headers: h,
+      body: body
     });
     var text = await res.text();
     var data = null;
@@ -165,6 +171,61 @@
     var res = await request('/auth/v1/user', { method: 'PUT', body: { password: password } });
     if (S.session && S.session.access_token) saveSession(S.session);
     return res;
+  };
+
+  /* ---- 个人资料：昵称/头像存 Auth 用户元数据，头像优先走 Storage ---- */
+  S.getUser = function () { return request('/auth/v1/user'); };
+
+  /* GoTrue 会把 data 合并进 raw_user_meta_data，只覆盖本次传入的键 */
+  S.updateProfile = function (data) {
+    return request('/auth/v1/user', { method: 'PUT', body: { data: data || {} } });
+  };
+
+  /* 用「邮箱 + 待设新密码」试登一次：能登进去 = 新密码与原密码相同。
+     约束：① 绝不调用 saveSession；② 探针令牌立刻回收；③ 不碰 /auth/v1/recover，不消耗发信额度 */
+  S.probePassword = async function (email, password) {
+    var probe = null;
+    try {
+      probe = await request('/auth/v1/token?grant_type=password', {
+        method: 'POST', auth: false,
+        body: { email: String(email || '').trim().toLowerCase(), password: String(password || '') }
+      });
+    } catch (e) {
+      if (e && (e.status === 400 || e.status === 401 || e.status === 422)) return false;
+      throw e;
+    }
+    var tok = probe && probe.access_token;
+    if (tok) {
+      request('/auth/v1/logout', { method: 'POST', auth: false, headers: { 'Authorization': 'Bearer ' + tok } }).catch(function () {});
+    }
+    return true;
+  };
+
+  /* 头像上传：POST /storage/v1/object/avatars/<uid>/<file>，x-upsert 覆盖自己的旧图。
+     桶不存在或没有写权限时抛错，由调用方决定降级方式 */
+  S.uploadAvatar = async function (blob, uid, ext) {
+    if (!blob) throw new Error('没有可上传的头像');
+    var path = String(uid || 'me') + '/avatar-' + Date.now() + '.' + (ext || 'jpg');
+    try {
+      await request('/storage/v1/object/avatars/' + path, {
+        method: 'POST', raw: blob,
+        headers: {
+          'Content-Type': (blob.type || 'image/jpeg'),
+          'x-upsert': 'true',
+          'cache-control': 'max-age=31536000'
+        }
+      });
+    } catch (e) {
+      var b = (e && e.body) || {};
+      var blobTxt = String(b.code || b.error || '') + ' ' + String((e && e.message) || '');
+      if (/nosuchbucket|bucket not found/i.test(blobTxt)) {
+        var nb = new Error('头像存储桶未创建');
+        nb.code = 'NoAvatarBucket';
+        throw nb;
+      }
+      throw e;
+    }
+    return S.cfg.url.replace(/\/$/, '') + '/storage/v1/object/public/avatars/' + path;
   };
 
   S.table = function (name, query) {
