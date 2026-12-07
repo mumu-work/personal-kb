@@ -51,6 +51,7 @@
     signOut: function () { SB.signOut(); },
     /* 忘记密码：发送重置邮件 / 读回跳令牌 / 设置新密码（均不动业务表） */
     resetPassword: function (email, redirectTo) { return SB.resetPassword(email, redirectTo); },
+    verifyRecoveryCode: function (email, token) { return SB.verifyRecoveryCode(email, token); },
     captureRecovery: function () { return SB.captureRecovery(); },
     updatePassword: function (password) { return SB.updatePassword(password); },
 

@@ -111,6 +111,23 @@
     return request('/auth/v1/recover' + qs, { method: 'POST', body: { email: email } });
   };
 
+  /* 站内验证码：POST /auth/v1/verify {type:'recovery', email, token}
+     返回的恢复会话只驻留内存，改密成功后再落盘（刷新即丢弃） */
+  S.verifyRecoveryCode = async function (email, token) {
+    var res = await request('/auth/v1/verify', {
+      method: 'POST',
+      body: { type: 'recovery', email: email, token: token }
+    });
+    if (!res || !res.access_token) throw new Error('验证码校验未返回会话');
+    S.session = {
+      access_token: res.access_token,
+      refresh_token: res.refresh_token,
+      expires_at: Date.now() + (parseInt(res.expires_in, 10) || 3600) * 1000,
+      email: email
+    };
+    return res;
+  };
+
   /* 读邮件回跳地址里的令牌（#access_token=…&type=recovery 或 #error=…），返回恢复态或错误态 */
   S.captureRecovery = function () {
     var raw = (location.hash || '').replace(/^#/, '');
