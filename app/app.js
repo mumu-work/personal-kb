@@ -59,9 +59,20 @@
       'body .btn:disabled:hover{background:var(--surface)!important;border-color:var(--line)!important}',
       'body .btn-primary:disabled,body .btn-primary:disabled:hover,body .btn-primary:disabled:active{background:var(--green)!important;border-color:var(--green)!important}',
       'body .text-link:disabled:hover{color:var(--green)!important}',
-      'body .icon-btn:disabled:hover,body .zf-menu-item:disabled:hover{background:transparent!important}'
+      'body .icon-btn:disabled:hover,body .zf-menu-item:disabled:hover{background:transparent!important}',
+      'body .zf-spin{display:inline-block;width:12px;height:12px;margin-left:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:zfSpin .7s linear infinite;opacity:.9}',
+      '@keyframes zfSpin{to{transform:rotate(360deg)}}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
+  }
+  /* 提交中：按钮保持禁用 + 尾部小 spinner；结束即移除，不改配色与布局 */
+  function setBusy(el, on) {
+    if (!el) return;
+    el.disabled = !!on;
+    var sp = q('.zf-spin', el);
+    if (on) {
+      if (!sp) { sp = document.createElement('span'); sp.className = 'zf-spin'; sp.setAttribute('aria-hidden', 'true'); el.appendChild(sp); }
+    } else if (sp && sp.parentNode) { sp.parentNode.removeChild(sp); }
   }
   function lockRouteOnly() {
     nav('lock');
@@ -146,7 +157,7 @@
     try { localStorage.removeItem('zf.session.v1'); } catch (e) {}
     schema = 'unknown';
     current.moduleId = null; current.nodeId = null;
-    showLock();
+    showLock('', { clearPrefill: true });
     toast('已退出登录，本地会话已清除');
     if (btn) btn.disabled = false;
   }
@@ -203,11 +214,17 @@
       btn: q('#unlockBtn'), card: q('#page-lock .lock-card')
     };
   }
-  function showLock(msg) {
+  function clearLockPrefill() {
+    var f = lockFields();
+    if (f.email) f.email.value = '';
+    if (f.pwd) f.pwd.value = '';
+  }
+  function showLock(msg, opts) {
     applyLock();
     authView('login');
     var f = lockFields();
     if (f.btn) { f.btn.disabled = false; }
+    if (opts && opts.clearPrefill) clearLockPrefill();
     var note = q('#lockError');
     if (note) { note.textContent = msg || ''; }
   }
@@ -219,7 +236,7 @@
     if (!pwd) { f.pwd.focus(); toast('请填写登录密码'); return; }
     var note = q('#lockError');
     if (note) note.textContent = '';
-    f.btn.disabled = true;
+    setBusy(f.btn, true);
     try {
       await API.signIn(email, pwd);
       f.pwd.value = '';
@@ -230,7 +247,7 @@
       if (note) note.textContent = m;
       toast(m);
     } finally {
-      f.btn.disabled = false;
+      setBusy(f.btn, false);
     }
   }
 
@@ -283,7 +300,7 @@
       '<div class="lock-symbol"><svg><use href="#i-lock"/></svg></div>',
       '<span class="eyebrow">PASSWORD RECOVERY</span>',
       '<h1>找回访问密码</h1>',
-      '<p>填写登录邮箱，我们会发送一封含 6 位验证码的邮件。下一步在页面里输入验证码即可设置新密码，不用点邮件中的链接。</p>',
+      '<p>填写登录邮箱，我们会发送一封含数字验证码的邮件。下一步在页面里输入验证码即可设置新密码，不用点邮件中的链接。</p>',
       '<label class="field"><span>邮箱</span><input id="forgotEmailInput" type="email" autocomplete="email" placeholder="you@example.com"></label>',
       '<button class="btn btn-primary" id="forgotSendBtn"><span>发送验证码</span></button>',
       '<div class="source-row" style="justify-content:center;margin-top:14px"><span>验证码有时效，过期就重新发送；没收到看一眼垃圾邮件箱</span></div>',
@@ -297,7 +314,7 @@
       '<span class="eyebrow">VERIFY &amp; SET PASSWORD</span>',
       '<h1>重置密码</h1>',
       '<p id="resetEmailLine">验证码已发送到你的登录邮箱。</p>',
-      '<label class="field"><span>6 位验证码</span><input id="resetCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="邮件里的 6 位数字"></label>',
+      '<label class="field"><span>验证码</span><input id="resetCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="邮件里的数字验证码"></label>',
       '<label class="field"><span>新密码</span><input id="resetPwdInput" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>',
       '<label class="field"><span>确认新密码</span><input id="resetPwdConfirm" type="password" autocomplete="new-password" placeholder="再输入一次"></label>',
       '<button class="btn btn-primary" id="resetSaveBtn"><span>验证并设置新密码</span></button>',
@@ -348,10 +365,10 @@
     }
     if (phase === 'verify') {
       if (st === 401 || st === 403 || /otp_expired|token has expired|invalid|expired/i.test(raw + ' ' + code)) {
-        return '验证码不正确或已过期，请点「重新发送验证码」再取一次';
+        return '验证码不正确或已过期。请检查是否输入了邮件中最新的验证码；仍然不行就点「重新发送验证码」再取一次';
       }
-      if (st === 422 || /format/i.test(raw)) return '验证码格式不对，请填邮件里的 6 位数字';
-      return '验证失败：' + (raw || '请稍后重试');
+      if (st === 422 || /format/i.test(raw)) return '验证码格式不对，应为 6-10 位数字';
+      return '验证失败：' + (raw || '请稍后重试') + '（请检查是否输入了邮件中最新的验证码）';
     }
     if (st === 401 || st === 403 || /invalid|expired|token/i.test(raw)) return '验证已失效，请重新发送验证码';
     if (st === 422) return '新密码不符合要求（至少 6 位），请修改后重试';
@@ -360,15 +377,16 @@
   async function doForgotSend() {
     var emailEl = q('#forgotEmailInput'), btn = q('#forgotSendBtn'), hint = q('#forgotHint');
     if (!emailEl || !btn) return;
-    var email = String(emailEl.value || '').trim() || pendingEmail;
+    var email = String(emailEl.value || '').trim().toLowerCase() || pendingEmail;
     if (!email) { toast('请填写登录邮箱'); emailEl.focus(); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('邮箱格式不正确'); emailEl.focus(); return; }
     if (hint) hint.textContent = '';
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       await API.resetPassword(email, resetRedirect());
       pendingEmail = email;
       verifiedCode = '';
+      setBusy(btn, false);
       startCooldown();
       var line = q('#resetEmailLine');
       if (line) line.textContent = '验证码已发送到 ' + email + '，请查收（含垃圾邮件箱）。过期请点下方「重新发送验证码」。';
@@ -376,6 +394,7 @@
       authView('reset');
       toast('验证码已发送，请查看邮箱');
     } catch (e) {
+      setBusy(btn, false);
       var m = mapAuthError(e, 'send');
       if (hint) hint.textContent = m;
       toast(m);
@@ -386,15 +405,16 @@
     var codeEl = q('#resetCodeInput');
     var p1 = q('#resetPwdInput'), p2 = q('#resetPwdConfirm'), btn = q('#resetSaveBtn'), err = q('#resetError');
     if (!p1 || !p2 || !codeEl) return;
-    var code = String(codeEl.value || '').replace(/[^\d]/g, '');
+    var code = String(codeEl.value || '').trim().replace(/[^\d]/g, '');
     var v1 = p1.value, v2 = p2.value;
     if (!pendingEmail) { authView('forgot', '请先填写登录邮箱并发送验证码。'); return; }
-    if (code.length !== 6) { if (err) err.textContent = '请填邮件里的 6 位数字验证码'; codeEl.focus(); return; }
+    if (!/^\d{6,10}$/.test(code)) { if (err) err.textContent = '验证码应为 6-10 位数字，请填邮件里最新的验证码'; codeEl.focus(); return; }
+    if (codeEl.value !== code) { codeEl.value = code; }
     if (!v1) { if (err) err.textContent = '请填写新密码'; p1.focus(); return; }
     if (v1.length < 6) { if (err) err.textContent = '新密码至少 6 位'; p1.focus(); return; }
     if (v1 !== v2) { if (err) err.textContent = '两次输入的密码不一致'; p2.focus(); return; }
     if (err) err.textContent = '';
-    btn.disabled = true;
+    setBusy(btn, true);
     try {
       /* 验证码是一次性的：只有首次或验证码变更时才换会话；改密失败重试直接复用会话 */
       if (verifiedCode !== code || !(API.session && API.session())) {
@@ -406,7 +426,7 @@
       var m1 = mapAuthError(e1, 'verify');
       if (err) err.textContent = m1;
       toast(m1);
-      btn.disabled = false;
+      setBusy(btn, false);
       return;
     }
     try {
@@ -422,7 +442,7 @@
       if (err) err.textContent = m3;
       toast(m3);
     } finally {
-      btn.disabled = false;
+      setBusy(btn, false);
     }
   }
 
@@ -1407,7 +1427,7 @@
       toast('访问保护已由 Supabase 账号登录代替，口令页已移除');
     },
     '#revokeAccessBtn': function () {
-      API.signOut(); toast('已退出登录，会话立即失效'); showLock();
+      API.signOut(); toast('已退出登录，会话立即失效'); showLock('', { clearPrefill: true });
     },
     '#parseImportBtn': function () {
       if (!val('#importText')) { toast('请先粘贴整理稿'); return; }

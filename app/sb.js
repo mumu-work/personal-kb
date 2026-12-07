@@ -115,7 +115,7 @@
   /* 发送重置邮件：POST /auth/v1/recover?redirect_to=… */
   S.resetPassword = function (email, redirectTo) {
     var qs = redirectTo ? ('?redirect_to=' + encodeURIComponent(redirectTo)) : '';
-    return request('/auth/v1/recover' + qs, { method: 'POST', body: { email: email } });
+    return request('/auth/v1/recover' + qs, { method: 'POST', body: { email: String(email || '').trim().toLowerCase() } });
   };
 
   /* 站内验证码：POST /auth/v1/verify {type:'recovery', email, token}
@@ -123,7 +123,7 @@
   S.verifyRecoveryCode = async function (email, token) {
     var res = await request('/auth/v1/verify', {
       method: 'POST',
-      body: { type: 'recovery', email: email, token: token }
+      body: { type: 'recovery', email: String(email || '').trim().toLowerCase(), token: String(token || '').trim() }
     });
     if (!res || !res.access_token) throw new Error('验证码校验未返回会话');
     S.session = {
