@@ -821,6 +821,18 @@
         var small = q('.module-name small', el);
         if (small) small.textContent = mod.node_count + ' 个节点 · 已整理 ' + pct(mod.done_count, mod.node_count) + '%';
         set(el, '.module-desc', mod.intro || '尚未填写模块说明。');
+        /* BUG-023：卡片补渲染备注与最近更新；空值显式写「未填写」「无记录」，不留白也不编造 */
+        var cmeta = q('.zf-card-meta', el);
+        if (!cmeta) { cmeta = document.createElement('div'); cmeta.className = 'zf-card-meta'; el.appendChild(cmeta); }
+        cmeta.innerHTML = '';
+        [['备注', (mod.note || '').trim() || '未填写'], ['最近更新', mod.last_updated ? when(mod.last_updated) : '无记录']].forEach(function (kv) {
+          var s = document.createElement('span');
+          var b = document.createElement('b');
+          s.textContent = kv[0] + '：';
+          b.textContent = kv[1];
+          s.appendChild(b);
+          cmeta.appendChild(s);
+        });
         var bar = q('.module-foot .progress span', el); if (bar) bar.style.width = pct(mod.done_count, mod.node_count) + '%';
         set(el, '.module-foot small', '已整理 ' + pct(mod.done_count, mod.node_count) + '%');
         el.dataset.route = 'module'; el.dataset.moduleId = mod.module_id;
@@ -908,9 +920,12 @@
     return d;
   }
   function renderModule() {
-    var mod = D.modulesActive.filter(function (m) { return m.module_id === current.moduleId; })[0] || D.modulesActive[0] || D.modules[0];
-    if (!mod) return;
+    /* 批次三：只认活跃模块。全部归档时给诚实空态，不再把归档模块当活跃展示 */
+    var mod = D.modulesActive.filter(function (m) { return m.module_id === current.moduleId; })[0] || D.modulesActive[0] || null;
+    if (!mod) { renderModuleEmptyState(); return; }
     current.moduleId = mod.module_id;
+    /* 批次三：模块治理条（编辑 / 归档 / 上移 / 下移 / 删除 + 备注与最近更新） */
+    refreshModAdmin(mod);
     var page = q('#page-module');
     set(page, '.page-heading-copy h1', mod.name);
     set(page, '.page-heading-copy p', mod.intro || '尚未填写模块说明。');
@@ -972,6 +987,323 @@
     set(page, '#moduleOutlineNote', '原文来源未在库中记录；当前模块 ' + nodes.length + ' 个节点，拆分后与资料血缘双向可查。');
     var cutoff = Date.now() - 14 * 86400000;
     set(page, '#modalHealth2', String(nodes.filter(function (n) { return n.updated_at && new Date(n.updated_at).getTime() < cutoff; }).length));
+  }
+
+  /* ---------- 批次三：模块治理（编辑 / 归档 / 上移 / 下移 / 删除二次确认） ---------- */
+  /* 全部运行时注入：index.html 一字节不动，样式与结构由本段代码在 app/ 内补 */
+  function curModule() {
+    return D.modulesActive.filter(function (m) { return m.module_id === current.moduleId; })[0] || D.modulesActive[0] || null;
+  }
+  function ensureModStyle() {
+    if (q('#zfModStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'zfModStyle';
+    st.textContent = [
+      '.zf-mod-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 0}',
+      '.zf-mod-actions .btn{padding:6px 12px;font-size:13px}',
+      '#zfModMeta,.zf-mod-meta{display:flex;flex-wrap:wrap;gap:14px;color:var(--muted,#7b8781);font-size:12px;margin-left:auto}',
+      '#zfModMeta b,.zf-card-meta b{color:var(--text,#26312c);font-weight:600}',
+      '.zf-card-meta{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted,#7b8781);margin-top:6px}',
+      '.zf-mod-danger{border-color:#d98a8a;color:#b24b4b}',
+      '#zfArchList{margin-top:8px}',
+      '.zf-arch-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed var(--line,#e4e8e5)}',
+      '.zf-arch-row strong{font-size:13px}',
+      '.zf-arch-row small{color:var(--muted,#7b8781);font-size:12px}',
+      '.zf-arch-row .btn{margin-left:auto;padding:4px 10px;font-size:12px}',
+      '.zf-arch-empty{font-size:12px;color:var(--muted,#7b8781);margin:6px 0 0}',
+      '#zfDelImpact{font-size:13px;line-height:1.7;margin:0 0 12px}',
+      '#zfDelWant{font-size:12px;color:var(--muted,#7b8781)}',
+      '#zfModAdmin .btn[disabled],#zfModArchived .btn[disabled]{opacity:.42;cursor:not-allowed}'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
+  function ensureModAdmin() {
+    ensureModStyle();
+    var page = q('#page-module');
+    if (!page) return null;
+    if (!q('#zfModAdmin')) {
+      var box = document.createElement('div');
+      box.id = 'zfModAdmin';
+      box.className = 'zf-mod-actions';
+      box.innerHTML = [
+        '<button class="btn" id="zfModEdit" type="button"><span>编辑模块</span></button>',
+        '<button class="btn" id="zfModArchive" type="button"><span>归档模块</span></button>',
+        '<button class="btn" id="zfModUp" type="button"><span>上移</span></button>',
+        '<button class="btn" id="zfModDown" type="button"><span>下移</span></button>',
+        '<button class="btn zf-mod-danger" id="zfModDelete" type="button"><span>删除模块</span></button>',
+        '<span id="zfModMeta"></span>'
+      ].join('');
+      var heading = q('#page-module .page-heading');
+      if (heading && heading.parentNode) heading.parentNode.insertBefore(box, heading.nextSibling);
+      else page.insertBefore(box, page.firstChild);
+    }
+    if (!q('#zfModArchived')) {
+      var sec = document.createElement('section');
+      sec.id = 'zfModArchived';
+      sec.className = 'panel panel-pad';
+      sec.innerHTML = [
+        '<div class="section-head"><div class="section-title"><h2>已归档模块</h2><small id="zfArchCount">0 个</small></div>',
+        '<button class="text-link" id="zfArchToggle" type="button"><span>展开</span></button></div>',
+        '<div id="zfArchList" hidden></div>'
+      ].join('');
+      var grid = q('#page-module .module-home-grid');
+      if (grid && grid.parentNode) grid.parentNode.insertBefore(sec, grid.nextSibling);
+      else page.appendChild(sec);
+    }
+    return q('#zfModAdmin');
+  }
+  function refreshModAdmin(mod) {
+    if (!ensureModAdmin()) return;
+    var meta = q('#zfModMeta');
+    if (meta) {
+      meta.innerHTML = '';
+      if (mod) {
+        [['备注', (mod.note || '').trim() || '未填写'],
+         ['最近更新', mod.last_updated ? when(mod.last_updated) : '无记录'],
+         ['节点', String(mod.node_count == null ? 0 : mod.node_count)]].forEach(function (kv) {
+          var s = document.createElement('span');
+          var b = document.createElement('b');
+          s.textContent = kv[0] + '：';
+          b.textContent = kv[1];
+          s.appendChild(b);
+          meta.appendChild(s);
+        });
+      } else {
+        meta.textContent = '暂无可见模块';
+      }
+    }
+    var btnEdit = q('#zfModEdit'), btnArch = q('#zfModArchive'), btnDel = q('#zfModDelete');
+    if (btnEdit) btnEdit.disabled = !mod;
+    if (btnArch) btnArch.disabled = !mod;
+    if (btnDel) btnDel.disabled = !mod;
+    var up = q('#zfModUp'), dn = q('#zfModDown');
+    if (mod) {
+      var idx = D.modulesActive.map(function (m) { return m.module_id; }).indexOf(mod.module_id);
+      if (up) up.disabled = idx <= 0;
+      if (dn) dn.disabled = idx < 0 || idx >= D.modulesActive.length - 1;
+      if (btnArch) {
+        var asp = btnArch.querySelector('span');
+        (asp || btnArch).textContent = mod.archived_at ? '取消归档' : '归档模块';
+      }
+    } else {
+      if (up) up.disabled = true;
+      if (dn) dn.disabled = true;
+    }
+    var archived = D.modules.filter(function (m) { return !!m.archived_at; })
+      .sort(function (a, b) { return (a.sort_index || 0) - (b.sort_index || 0); });
+    var cnt = q('#zfArchCount'), tg = q('#zfArchToggle'), list = q('#zfArchList');
+    if (cnt) cnt.textContent = archived.length + ' 个';
+    if (tg) {
+      var tsp = tg.querySelector('span');
+      (tsp || tg).textContent = (list && !list.hidden && archived.length) ? '收起' : '展开';
+      tg.disabled = !archived.length;
+    }
+    if (!list) return;
+    list.innerHTML = '';
+    if (!archived.length) {
+      var none = document.createElement('p');
+      none.className = 'zf-arch-empty';
+      none.textContent = '暂无归档模块。归档后模块与节点仍保留，随时可以在这里取消归档。';
+      list.appendChild(none);
+      return;
+    }
+    archived.forEach(function (m) {
+      var row = document.createElement('div');
+      row.className = 'zf-arch-row';
+      var nm = document.createElement('strong');
+      nm.textContent = m.name;
+      var info = document.createElement('small');
+      info.textContent = '· ' + (m.node_count == null ? 0 : m.node_count) + ' 个节点 · 归档于 ' + (m.archived_at ? when(m.archived_at) : '未知时间');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn zf-arch-unarchive';
+      btn.dataset.moduleId = m.module_id;
+      btn.innerHTML = '<span>取消归档</span>';
+      row.appendChild(nm); row.appendChild(info); row.appendChild(btn);
+      list.appendChild(row);
+    });
+  }
+  function renderModuleEmptyState() {
+    current.moduleId = null;
+    var page = q('#page-module');
+    if (!page) return;
+    set(page, '.page-heading-copy h1', '暂无可见模块');
+    set(page, '.page-heading-copy p', '所有模块都已归档。可在下方「已归档模块」取消归档，或新建一个模块。');
+    set(page, '.module-directory .section-title small', '0 个节点 · 支持无限层级');
+    var dl = q('.directory-list', page);
+    if (dl) dl.innerHTML = '<div class="position-note"><span><strong>当前没有可见模块</strong> 归档的模块与节点仍然保留，可在下方列表恢复。</span></div>';
+    var bc = q('#page-module .bookmark-card');
+    if (bc) {
+      set(bc, '#moduleBookmarkPath', '—');
+      set(bc, '#moduleBookmarkTitle', '—');
+      set(bc, '#moduleBookmarkNote', '尚未填写当前位置备忘。');
+    }
+    set(page, '#moduleDistTotal', '0 节点');
+    refreshModAdmin(null);
+  }
+  function ensureModModals() {
+    if (!q('#zfModEditModal')) {
+      var m1 = document.createElement('div');
+      m1.className = 'modal-backdrop';
+      m1.id = 'zfModEditModal';
+      m1.hidden = true;
+      m1.innerHTML = [
+        '<section class="modal" role="dialog" aria-modal="true" aria-labelledby="zfModEditTitle">',
+        '<div class="modal-head"><h2 id="zfModEditTitle">编辑模块</h2><button class="icon-btn small" id="zfModEditClose" type="button" aria-label="关闭"><span aria-hidden="true">×</span></button></div>',
+        '<div class="modal-body">',
+        '<label class="field"><span>模块名称</span><input id="zfModName" type="text" maxlength="40" autocomplete="off"></label>',
+        '<label class="field"><span>模块说明</span><textarea id="zfModIntro" rows="3" maxlength="200" placeholder="留空显示「尚未填写模块说明」"></textarea></label>',
+        '<label class="field"><span>备注</span><textarea id="zfModNote" rows="3" maxlength="200" placeholder="给自己留的上下文，可留空"></textarea></label>',
+        '</div>',
+        '<div class="modal-foot"><button class="btn" id="zfModEditCancel" type="button"><span>取消</span></button><button class="btn btn-primary" id="zfModEditSave" type="button"><span>保存</span></button></div>',
+        '</section>'
+      ].join('');
+      document.body.appendChild(m1);
+      m1.addEventListener('click', function (e) { if (e.target === m1) closeModEdit(); });
+    }
+    if (!q('#zfModDeleteModal')) {
+      var m2 = document.createElement('div');
+      m2.className = 'modal-backdrop';
+      m2.id = 'zfModDeleteModal';
+      m2.hidden = true;
+      m2.innerHTML = [
+        '<section class="modal" role="dialog" aria-modal="true" aria-labelledby="zfModDelTitle">',
+        '<div class="modal-head"><h2 id="zfModDelTitle">删除模块</h2><button class="icon-btn small" id="zfDelClose" type="button" aria-label="关闭"><span aria-hidden="true">×</span></button></div>',
+        '<div class="modal-body">',
+        '<p id="zfDelImpact"></p>',
+        '<label class="field"><span>输入模块名称以确认</span><input id="zfDelName" type="text" autocomplete="off"></label>',
+        '<p id="zfDelWant"></p>',
+        '</div>',
+        '<div class="modal-foot"><button class="btn" id="zfDelCancel" type="button"><span>取消</span></button><button class="btn zf-mod-danger" id="zfDelConfirmBtn" type="button"><span>确认删除</span></button></div>',
+        '</section>'
+      ].join('');
+      document.body.appendChild(m2);
+      m2.addEventListener('click', function (e) { if (e.target === m2) closeModDelete(); });
+      var nameEl = q('#zfDelName', m2);
+      if (nameEl) nameEl.addEventListener('input', function () {
+        var mod = curModule();
+        var b = q('#zfDelConfirmBtn');
+        if (b) b.disabled = !mod || nameEl.value !== mod.name;
+      });
+    }
+  }
+  function openModEdit() {
+    var mod = curModule();
+    if (!mod) { toast('当前没有可编辑的模块'); return; }
+    ensureModModals();
+    var n = q('#zfModName'), it = q('#zfModIntro'), nt = q('#zfModNote');
+    if (n) n.value = mod.name || '';
+    if (it) it.value = mod.intro || '';
+    if (nt) nt.value = mod.note || '';
+    var u = ui(); if (u.openModal) u.openModal('zfModEditModal');
+    else { var m = q('#zfModEditModal'); if (m) m.hidden = false; }
+  }
+  function closeModEdit() { var m = q('#zfModEditModal'); if (m) m.hidden = true; }
+  function saveModEdit() {
+    var mod = curModule();
+    if (!mod) return;
+    var name = val('#zfModName');
+    if (!name) { toast('模块名称不能为空'); var f = q('#zfModName'); if (f) f.focus(); return; }
+    var btn = q('#zfModEditSave'); if (btn) btn.disabled = true;
+    API.updateModule(mod.module_id, { name: name, intro: val('#zfModIntro'), note: val('#zfModNote') }).then(function () {
+      closeModEdit();
+      toast('模块信息已保存');
+      return loadAll().then(renderAll);
+    }).catch(function (e) {
+      fail(e);
+    }).then(function () { var b = q('#zfModEditSave'); if (b) b.disabled = false; });
+  }
+  function toggleModuleArchive(id, flag) {
+    var mod = D.modules.filter(function (m) { return m.module_id === id; })[0];
+    if (!mod) return;
+    var btn = q('#zfModArchive'); if (btn) btn.disabled = true;
+    API.archiveModule(id, flag).then(function () {
+      return loadAll().then(function () {
+        if (!D.modulesActive.some(function (m) { return m.module_id === current.moduleId; })) {
+          current.moduleId = D.modulesActive.length ? D.modulesActive[0].module_id : null;
+        }
+        renderAll();
+      });
+    }).then(function () {
+      toast(flag ? ('「' + mod.name + '」已归档，可在「已归档模块」恢复') : ('「' + mod.name + '」已取消归档'));
+      var b = q('#zfModArchive'); if (b) b.disabled = false;
+    }).catch(function (e) {
+      fail(e);
+      var b = q('#zfModArchive'); if (b) b.disabled = false;
+    });
+  }
+  function moveModule(dir) {
+    var mod = curModule();
+    if (!mod) { toast('当前没有可排序的模块'); return; }
+    var ordered = D.modulesActive.slice().sort(function (a, b) { return (a.sort_index || 0) - (b.sort_index || 0); });
+    var i = ordered.map(function (m) { return m.module_id; }).indexOf(mod.module_id);
+    var j = i + dir;
+    if (i < 0 || j < 0 || j >= ordered.length) { toast(dir < 0 ? '已经是第一个模块' : '已经是最后一个模块'); return; }
+    var tmp = ordered[i]; ordered[i] = ordered[j]; ordered[j] = tmp;
+    /* 活跃模块按新顺序排前，归档模块随后补位：避免只改部分 id 造成 sort_index 撞号 */
+    var ids = ordered.map(function (m) { return m.module_id; }).concat(
+      D.modules.filter(function (m) { return !!m.archived_at; }).map(function (m) { return m.module_id; })
+    );
+    var up = q('#zfModUp'), dn = q('#zfModDown');
+    if (up) up.disabled = true;
+    if (dn) dn.disabled = true;
+    API.reorderModules(ids).then(function () {
+      current.moduleId = mod.module_id;
+      return loadAll().then(renderAll);
+    }).then(function () {
+      toast('模块顺序已更新：' + mod.name + ' 移到第 ' + (j + 1) + ' 位');
+    }).catch(function (e) {
+      fail(e);
+      refreshModAdmin(mod);
+    });
+  }
+  function openModDelete() {
+    var mod = curModule();
+    if (!mod) { toast('当前没有可删除的模块'); return; }
+    ensureModModals();
+    var name = q('#zfDelName'), want = q('#zfDelWant'), imp = q('#zfDelImpact'), btn = q('#zfDelConfirmBtn');
+    if (name) name.value = '';
+    if (btn) btn.disabled = true;
+    if (want) want.textContent = '需逐字输入模块名：' + mod.name;
+    if (imp) imp.textContent = '正在读取影响范围…';
+    var u = ui(); if (u.openModal) u.openModal('zfModDeleteModal');
+    else { var m = q('#zfModDeleteModal'); if (m) m.hidden = false; }
+    API.moduleImpact(mod.module_id).then(function (r) {
+      var d = r || {}, nodes = d.nodes || 0;
+      if (!imp) return;
+      if (!nodes) {
+        imp.textContent = '「' + mod.name + '」内暂无活跃节点：删除只会把模块置为归档，不产生快照与版本，回收站记录原样保留。';
+      } else {
+        imp.textContent = '将软删除 ' + nodes + ' 个活跃节点（可在回收站恢复），生成删除前快照并归档模块；跨模块关联 ' + (d.crossRels || 0) + ' 条，已有快照 ' + (d.snapshots || 0) + ' 个。';
+      }
+    }).catch(function () { if (imp) imp.textContent = '影响范围读取失败；删除仍按服务端规则执行并留痕。'; });
+  }
+  function closeModDelete() { var m = q('#zfModDeleteModal'); if (m) m.hidden = true; }
+  function doModDelete() {
+    var mod = curModule();
+    if (!mod) return;
+    var typed = val('#zfDelName');
+    if (typed !== (mod.name || '')) {
+      toast('模块名不一致，未执行删除');
+      var f = q('#zfDelName'); if (f) { f.focus(); f.select(); }
+      return;
+    }
+    var btn = q('#zfDelConfirmBtn'); if (btn) btn.disabled = true;
+    API.deleteModule(mod.module_id).then(function (r) {
+      closeModDelete();
+      return loadAll().then(function () {
+        if (!D.modulesActive.some(function (m) { return m.module_id === current.moduleId; })) {
+          current.moduleId = D.modulesActive.length ? D.modulesActive[0].module_id : null;
+        }
+        renderAll();
+        var res = r || {};
+        if (res.archivedOnly) toast('「' + mod.name + '」已归档（模块内无活跃节点，未产生快照）');
+        else toast('已删除 ' + (((res.impact || {}).nodes) || 0) + ' 个节点（回收站可恢复），模块已归档' + (res.snapshotId ? '，删除前快照已留存' : ''));
+      });
+    }).catch(function (e) {
+      fail(e);
+      var b = q('#zfDelConfirmBtn'); if (b) b.disabled = false;
+    });
   }
 
   /* ---------- 知识节点页 ---------- */
@@ -1902,6 +2234,27 @@
         q('#newModuleName').value = ''; var d = q('#newModuleDesc'); if (d) d.value = '';
         var m = ui().closeModals; if (m) m();
       }).then(afterWrite('模块已创建')).catch(fail);
+    },
+    /* ---------- 批次三：模块治理（全部运行时注入，index.html 未改） ---------- */
+    '#zfModEdit': function () { openModEdit(); },
+    '#zfModEditSave': function () { saveModEdit(); },
+    '#zfModEditCancel,#zfModEditClose': function () { closeModEdit(); },
+    '#zfModArchive': function () { var mod = curModule(); if (mod) toggleModuleArchive(mod.module_id, !mod.archived_at); },
+    '#zfModUp': function () { moveModule(-1); },
+    '#zfModDown': function () { moveModule(1); },
+    '#zfModDelete': function () { openModDelete(); },
+    '#zfDelConfirmBtn': function () { doModDelete(); },
+    '#zfDelCancel,#zfDelClose': function () { closeModDelete(); },
+    '#zfArchToggle': function () {
+      var list = q('#zfArchList');
+      if (!list) return;
+      list.hidden = !list.hidden;
+      refreshModAdmin(curModule());
+    },
+    '.zf-arch-unarchive': function (x) {
+      var el = (x && x.el) || q('.zf-arch-unarchive');
+      var id = (el && el.dataset) ? el.dataset.moduleId : '';
+      if (id) toggleModuleArchive(id, false);
     },
     '#saveNodeBtn': function () {
       ensureNodeForm();
