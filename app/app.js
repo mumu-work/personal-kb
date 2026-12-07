@@ -32,6 +32,7 @@
       'body.zf-locked .page:not(#page-lock){display:none!important}',
       'body.zf-locked #sidebar{opacity:.6}',
       'body.zf-locked #sidebar,body.zf-locked #sidebar *{pointer-events:none!important}',
+      'body.zf-locked .nav-count{visibility:hidden}',
       'body.zf-locked .topbar .topbar-actions,body.zf-locked .topbar .global-search,body.zf-locked .topbar .mobile-menu{opacity:.4;pointer-events:none!important}',
       '.zf-menu{position:fixed;z-index:120;min-width:208px;padding:6px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:12px;box-shadow:0 18px 44px rgba(20,32,27,.18),0 2px 6px rgba(20,32,27,.06);display:flex;flex-direction:column;gap:2px}',
       '.zf-menu[hidden]{display:none!important}',
