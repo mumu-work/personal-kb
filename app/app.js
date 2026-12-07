@@ -80,7 +80,9 @@
       'body .zf-avatar-preview{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:var(--green-soft,#e8f0eb);color:var(--green,#245b4b);font-size:18px;font-weight:700;flex:0 0 auto;overflow:hidden}',
       'body .zf-avatar-preview img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}',
       'body .zf-profile-tip{margin:7px 0 0;color:var(--muted,#7b8781);font-size:11px;line-height:1.6}',
-      'body .zf-profile-msg{margin:0;color:var(--red,#a7564f);font-size:12px;line-height:1.6;min-height:0}'
+      'body .zf-profile-msg{margin:0;color:var(--red,#a7564f);font-size:12px;line-height:1.6;min-height:0}',
+      /* 编号实时提示：.field>span 会把 span 当字段标签，这里按辅助说明覆写 */
+      '#nodeModal .field > span.form-hint{display:block;font-size:11px;font-weight:400;line-height:1.5;letter-spacing:0;text-transform:none;color:var(--muted,#7b8781);margin-top:4px}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
   }
@@ -222,7 +224,9 @@
     D.events = r[6] || []; D.stats = r[7] || {}; D.versions = r[8] || [];
     D.batches = r[9] || []; D.links = r[10] || [];
     D.active = D.nodes.filter(function (n) { return !n.deleted_at; });
-    if (!current.moduleId && D.modules.length) current.moduleId = D.modules[0].module_id;
+    /* BUG-034：archived_at 非空的模块不再进入任何用户可见列表；名称解析仍走 D.modules 全量 */
+    D.modulesActive = D.modules.filter(function (m) { return !m.archived_at; });
+    if (!current.moduleId) { var firstMod = D.modulesActive[0] || D.modules[0]; if (firstMod) current.moduleId = firstMod.module_id; }
   }
   function nodeById(id) { return D.nodes.filter(function (n) { return n.id === id; })[0]; }
 
@@ -772,7 +776,7 @@
     var card = tmpl(grid);
     if (grid && card) {
       grid.innerHTML = '';
-      D.modules.forEach(function (mod) {
+      D.modulesActive.forEach(function (mod) {
         var el = card.cloneNode(true);
         set(el, '.module-name h3', mod.name);
         var small = q('.module-name small', el);
@@ -785,17 +789,19 @@
         grid.appendChild(el);
       });
     }
+    /* BUG-035：最近动态不展示 delete 审计；「事件」页仍保留原始审计记录 */
+    var feed = (D.events || []).filter(function (ev) { return ev.action !== 'delete'; });
     var act = q('#page-dashboard .activity-list');
     if (act) {
       var aTpl = act.firstElementChild;
       act.innerHTML = '';
-      if (!D.events.length) {
+      if (!feed.length) {
         var an = document.createElement('div');
         an.className = 'position-note';
         an.innerHTML = '<span><strong>暂无足迹</strong> 写入、确认与揭示都会记入事件表，这里按时间倒序显示。</span>';
         act.appendChild(an);
       }
-      D.events.slice(0, 5).forEach(function (ev) {
+      feed.slice(0, 5).forEach(function (ev) {
         var el = aTpl ? aTpl.cloneNode(true) : document.createElement('div');
         if (!aTpl) el.className = 'activity-item';
         var copy = q('.activity-copy', el) || el;
@@ -805,7 +811,8 @@
       });
     }
     var head = q('#page-dashboard .module-panel .section-title small');
-    if (head) head.textContent = D.modules.length + ' 个模块';
+    if (head) head.textContent = D.modulesActive.length + ' 个模块' +
+      ((D.modules.length - D.modulesActive.length) > 0 ? (' · 已归档 ' + (D.modules.length - D.modulesActive.length) + ' 个未显示') : '');
 
     var pl = q('#page-dashboard .pending-list');
     var pi = tmpl(pl);
@@ -825,21 +832,7 @@
       var badge = q('#page-dashboard .panel-pad .section-title .badge');
       if (badge) badge.textContent = (D.stats && D.stats.pendingItems || D.pending.length) + ' 条';
     }
-    var al = q('#page-dashboard .activity-list');
-    var ai = tmpl(al);
-    if (al && ai) {
-      al.innerHTML = '';
-      D.events.slice(0, 4).forEach(function (ev) {
-        var el = ai.cloneNode(true);
-        var copy = q('.activity-copy', el);
-        if (copy) {
-          copy.innerHTML = '<strong></strong><small></small>';
-          set(copy, 'strong', evLabel(ev));
-          set(copy, 'small', when(ev.created_at) + ' · ' + (ev.object_type || '') + ' / ' + (ev.action || ''));
-        }
-        al.appendChild(el);
-      });
-    }
+    /* 原第二个 activity-list 渲染块与上方重复指向同一元素（会把 5 条覆盖成 4 条），已删除 */
     var bm = q('#page-dashboard .hero-side');
     var top = D.active.slice().sort(function (a, b) { return String(b.updated_at).localeCompare(String(a.updated_at)); })[0];
     if (bm) {
@@ -876,7 +869,7 @@
     return d;
   }
   function renderModule() {
-    var mod = D.modules.filter(function (m) { return m.module_id === current.moduleId; })[0] || D.modules[0];
+    var mod = D.modulesActive.filter(function (m) { return m.module_id === current.moduleId; })[0] || D.modulesActive[0] || D.modules[0];
     if (!mod) return;
     current.moduleId = mod.module_id;
     var page = q('#page-module');
@@ -1306,6 +1299,7 @@
     if (!host || !tpl) return;
     host.innerHTML = '';
     API.trashNodes().then(function (rows) {
+      rows = Array.isArray(rows) ? rows : [];
       if (!rows.length) {
         var note = document.createElement('div');
         note.className = 'position-note';
@@ -1317,10 +1311,28 @@
         var copy = q('.recycle-copy, div', el);
         set(el, 'strong', n.title);
         set(el, 'small', (n.module_name || '') + ' · 删除于 ' + when(n.deleted_at));
+        /* BUG-026：保留期按 deleted_at 实算，模板里的「剩余 28 天」不再写死 */
+        var daysEl = q('.recycle-days', el);
+        if (daysEl) {
+          var t0 = n.deleted_at ? new Date(n.deleted_at).getTime() : NaN;
+          var left = isFinite(t0) ? 30 - Math.floor((Date.now() - t0) / 86400000) : 0;
+          daysEl.textContent = left > 0 ? ('剩余 ' + left + ' 天') : '已过期，待清除';
+        }
         var btn = q('[data-restore]', el);
         if (btn) { btn.dataset.restore = n.id; btn.disabled = false; btn.textContent = '恢复'; }
         host.appendChild(el);
       });
+    }).catch(function (e) {
+      /* 读取失败时给出原因，避免与「回收站为空」混淆 */
+      host.innerHTML = '';
+      var box = document.createElement('div');
+      box.className = 'position-note';
+      var ic = document.createElement('span'); ic.innerHTML = '<svg><use href="#i-trash"/></svg>';
+      var tx = document.createElement('span');
+      var st = document.createElement('strong'); st.textContent = '回收站读取失败 ';
+      tx.appendChild(st);
+      tx.appendChild(document.createTextNode((e && e.message) ? e.message : '请刷新页面或重新登录后重试'));
+      box.appendChild(ic); box.appendChild(tx); host.appendChild(box);
     });
   }
 
@@ -1512,7 +1524,7 @@
     if (sel) {
       var cur = sel.value;
       sel.innerHTML = '<option value="">全部模块</option>';
-      D.modules.forEach(function (m) { var o = document.createElement('option'); o.value = m.module_id; o.textContent = m.name; sel.appendChild(o); });
+      D.modulesActive.forEach(function (m) { var o = document.createElement('option'); o.value = m.module_id; o.textContent = m.name; sel.appendChild(o); });
       if (cur && sel.querySelector('option[value="' + cur + '"]')) sel.value = cur;
     }
   }
@@ -1662,7 +1674,8 @@
     if (!hint) return;
     if (val('#newNodeNumber')) { hint.textContent = ''; return; }
     var n = extractNodeNumber(val('#newNodeTitle'));
-    hint.textContent = n ? '将从标题提取编号：' + n : '标题以「2.1.5 …」开头时自动提取编号';
+    /* 只在真的提取到编号时提示，默认态保持安静 */
+    hint.textContent = n ? ('将从标题提取编号：' + n) : '';
   }
   function ensureNodeForm() {
     var modal = q('#nodeModal');
@@ -2000,7 +2013,7 @@
     if (GATE.on && !inLock(t)) { e.stopPropagation(); return; }
     if (t.id === 'mainSearchInput') { e.stopPropagation(); renderSearch(t.value.trim()); }
     else if (t.id === 'commandInput') { e.stopPropagation(); renderCommand(t.value); }
-    else if (t.id === 'newNodeTitle') { e.stopPropagation(); refreshNodeNumberHint(); }
+    else if (t.id === 'newNodeTitle' || t.id === 'newNodeNumber') { e.stopPropagation(); refreshNodeNumberHint(); }
     else if (t.id === 'treeSearch') {
       e.stopPropagation();
       var kw = t.value.trim().toLowerCase();
@@ -2050,7 +2063,7 @@
     var sf = q('#searchModuleFilter');
     if (sf) {
       sf.innerHTML = '<option value="">全部模块</option>';
-      D.modules.forEach(function (m) { var o = document.createElement('option'); o.textContent = m.name; sf.appendChild(o); });
+      D.modulesActive.forEach(function (m) { var o = document.createElement('option'); o.textContent = m.name; sf.appendChild(o); });
     }
   }
 
