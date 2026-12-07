@@ -1820,6 +1820,9 @@
      数据库换版后 fn_search 返回 groups（modules/nodes/blocks/others）+ 旧 items；
      前端按四组固定顺序渲染、每组带计数、空组置灰，旧版返回时回退平铺，功能不中断 */
   var searchTimer = null;
+  /* BUG-042：搜索页模块筛选——选中值（模块 id，空 = 全部）+ 上次检索原始返回（本地重绘，不再发第二次请求） */
+  var searchModuleSel = '';
+  var searchRaw = null;
   var SEARCH_GROUPS = [
     ['modules', '模块'],
     ['nodes', '知识节点'],
@@ -1912,32 +1915,82 @@
         return;
       }
       API.search(qtext).then(function (r) {
-        var groups = r && r.groups;
-        var legacy = (r && (r.items || r)) || [];
-        host.innerHTML = '';
-        var total = 0;
-        function push(list) {
-          (list || []).forEach(function (it) { host.appendChild(searchRow(tpl, it)); });
-          total += (list || []).length;
-        }
-        if (groups) {
-          SEARCH_GROUPS.forEach(function (g) {
-            var list = groups[g[0]] || [];
-            host.appendChild(searchGroupHeader(g[1], list.length));
-            push(list);
-          });
-        } else {
-          push(legacy);
-        }
-        if (cnt) cnt.textContent = String(total);
-        if (!total) {
-          var note = document.createElement('div');
-          note.className = 'position-note';
-          note.innerHTML = '<span><svg><use href="#i-search"/></svg></span><span><strong>没有匹配结果</strong> 换一个关键词，或到「全库搜索」页面按模块筛选。</span>';
-          host.appendChild(note);
-        }
+        searchRaw = r;
+        paintSearch();
       }).catch(function (e) { toast('搜索失败：' + e.message); });
     }, 260);
+  }
+  /* BUG-042：模块筛选真实生效。结果里能判定模块归属的（模块命中 / 节点 / 区块 / 关联说明）按选中模块过滤，
+     判定不了归属的（项目 / 问答 / 原始资料）在筛选态下隐藏并明确说明条数；旧函数返回结构没有模块字段时不空转，
+     直接把下拉置灰并给出原因，避免「看着能用其实无效」的误导性控件。 */
+  function searchItemModule(it) {
+    if (!it) return '';
+    if (it.moduleId) return it.moduleId;
+    if (it.type === '模块' && it.id) return it.id;
+    var n = it.nodeId ? nodeById(it.nodeId) : (it.type === '知识节点' && it.id ? nodeById(it.id) : null);
+    return (n && n.module_id) || '';
+  }
+  function searchFilterState() {
+    var sf = q('#searchModuleFilter');
+    var groups = searchRaw && searchRaw.groups;
+    var all = [];
+    if (groups) SEARCH_GROUPS.forEach(function (g) { (groups[g[0]] || []).forEach(function (it) { all.push(it); }); });
+    else all = (searchRaw && (searchRaw.items || searchRaw)) || [];
+    var known = all.filter(function (it) { return !!searchItemModule(it); }).length;
+    var capable = all.length ? known > 0 : true;
+    if (sf) {
+      sf.disabled = !capable;
+      sf.title = capable ? '' : '当前检索接口未返回模块归属，按模块筛选暂不可用';
+    }
+    return capable;
+  }
+  function paintSearch() {
+    var host = q('#searchResults');
+    if (!host) return;
+    var tpl = tmpl(host);
+    if (!tpl) return;
+    ensureSearchStyle();
+    var cnt = q('#searchResultCount');
+    var groups = searchRaw && searchRaw.groups;
+    var legacy = (searchRaw && (searchRaw.items || searchRaw)) || [];
+    var capable = searchFilterState();
+    var fid = capable ? searchModuleSel : '';
+    host.innerHTML = '';
+    var total = 0, unattributed = 0;
+    function push(list) {
+      (list || []).forEach(function (it) { host.appendChild(searchRow(tpl, it)); });
+      total += (list || []).length;
+    }
+    function filtered(list) {
+      if (!fid) return list || [];
+      return (list || []).filter(function (it) { return searchItemModule(it) === fid; });
+    }
+    if (groups) {
+      SEARCH_GROUPS.forEach(function (g) {
+        var raw = groups[g[0]] || [];
+        var list = filtered(raw);
+        if (fid && g[0] === 'others') unattributed += raw.length - list.length;
+        host.appendChild(searchGroupHeader(g[1], list.length));
+        push(list);
+      });
+    } else {
+      push(filtered(legacy));
+    }
+    if (cnt) cnt.textContent = String(total);
+    if (!total) {
+      var note = document.createElement('div');
+      note.className = 'position-note';
+      note.innerHTML = fid
+        ? '<span><svg><use href="#i-search"/></svg></span><span><strong>该模块下没有匹配结果</strong> 把上方模块筛选切回「全部模块」即可看到其它模块的命中。</span>'
+        : '<span><svg><use href="#i-search"/></svg></span><span><strong>没有匹配结果</strong> 换一个关键词，或在上方按模块筛选。</span>';
+      host.appendChild(note);
+    }
+    if (fid && unattributed) {
+      var tip = document.createElement('div');
+      tip.className = 'position-note';
+      tip.innerHTML = '<span><svg><use href="#i-search"/></svg></span><span>已按模块筛选：另有 ' + unattributed + ' 条项目 / 问答 / 资料命中不属于任何模块，已隐藏。</span>';
+      host.appendChild(tip);
+    }
   }
   /* ---------- 导入中心 ---------- */
   var lastPlan = null, lastReport = null;
@@ -2315,8 +2368,10 @@
     },
     '#saveModuleBtn': function () {
       var name = val('#newModuleName'); if (!name) { toast('请填写模块名称'); return; }
-      API.createModule(name, val('#newModuleDesc')).then(function () {
+      /* BUG-043：建模块成功后直接用 RPC 返回的真实 id 切到该模块，消掉「建完模块立刻建节点」时 current.moduleId 还指向旧模块的竞态 */
+      API.createModule(name, val('#newModuleDesc')).then(function (r) {
         q('#newModuleName').value = ''; var d = q('#newModuleDesc'); if (d) d.value = '';
+        if (r && r.id) current.moduleId = r.id;
         var m = ui().closeModals; if (m) m();
       }).then(afterWrite('模块已创建')).catch(fail);
     },
@@ -2359,7 +2414,9 @@
       var parentId = val('#newNodeParent') || null;
       var skel = skeletonKeyOf(val('#newNodeSkeleton'));
       var conflictMsg = '', skelMsg = '';
-      API.createNode({ moduleId: current.moduleId, title: title, number: number, path: path, parentId: parentId }).then(function (r) {
+      var askedModuleName = (curModule() || {}).name || '';
+      function doCreate(modId) {
+      return API.createNode({ moduleId: modId, title: title, number: number, path: path, parentId: parentId }).then(function (r) {
         /* BUG-028：同模块内编号重复不阻断建节点，但必须把冲突对象明确回给用户 */
         if (r && r.numberConflict && r.numberConflict.length) {
           conflictMsg = '匹配键冲突：编号 ' + number + ' 已被' + r.numberConflict.map(function (c) {
@@ -2386,11 +2443,29 @@
             : '；骨架未写入（' + why + '），节点已创建';
           return nid;
         });
+      });
+      }
+      /* BUG-043：模块不存在（P0001）→ 重解析真实模块集；同名模块在则用真实 id 自动重试一次，不在则给人话。
+         不拿同一 id 盲重试、也不加人为延迟（延迟只会盖上真实错误）。 */
+      doCreate(current.moduleId).catch(function (e) {
+        if (!isModuleMissing(e)) throw e;
+        if (!askedModuleName) { e.code = 'MODULE_GONE'; e.message = '当前模块已被删除或不可用，请到模块页重新选择模块后再建节点'; throw e; }
+        return loadAll().then(function () {
+          var hit = (D.modules || []).filter(function (m) { return !m.archived_at && m.name === askedModuleName; })[0];
+          if (!hit) {
+            var err = new Error('「' + askedModuleName + '」已被删除或不可用，请到模块页重新选择模块后再建节点');
+            err.code = 'MODULE_GONE';
+            throw err;
+          }
+          current.moduleId = hit.module_id;
+          return doCreate(hit.module_id);
+        });
       }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () {
         toast((conflictMsg || '节点已创建') + skelMsg);
         nodeSaving = false; setBusy(btn, false);
       }).catch(function (e) {
         nodeSaving = false; setBusy(btn, false);
+        if (e && e.code === 'MODULE_GONE') { toast(e.message); return; }
         fail(e);
       });
     },
@@ -2538,6 +2613,16 @@
 
   /* BUG-041：新建节点在途锁——同帧双击 / 连点只允许一次创建 */
   var nodeSaving = false;
+  /* BUG-043：模块不存在只能来自 fn_node_create 的自抛分支（没带对应行）——P0001 + 该文案 */
+  function isModuleMissing(e) {
+    if (!e) return false;
+    if (String(e.code || '') === 'MODULE_GONE') return false;
+    /* sb.js 只把 PostgREST 的 message 塞进 Error，code 留在 e.body 里：以文案为准，辅以 400 状态判定 */
+    var msg = String(e.message || '');
+    if (/模块不存在/.test(msg)) return true;
+    var bc = String(((e.body || {}).code) || '');
+    return bc === 'P0001' && /模块不存在/.test(String((e.body || {}).message || ''));
+  }
 
   var DELEGATED = [
     ['#compareAnswersBtn', function () { toast('面试表暂无场次与问答，无法对比；接入后在此展开'); }],
@@ -2645,6 +2730,10 @@
     if (t.id === 'organizeStatus') {
       e.stopPropagation();
       API.updateNode(current.nodeId, { status: t.value }).then(afterWrite('整理状态已更新为「' + t.value + '」')).catch(fail);
+    } else if (t.id === 'searchModuleFilter') {
+      e.stopPropagation();
+      searchModuleSel = t.value || '';
+      paintSearch();
     } else if (t.classList && t.classList.contains('mastery')) {
       e.stopPropagation();
       API.updateNode(current.nodeId, { mastery: t.value }).then(afterWrite('掌握状态已标记为「' + t.value + '」')).catch(fail);
@@ -2706,7 +2795,15 @@
     var sf = q('#searchModuleFilter');
     if (sf) {
       sf.innerHTML = '<option value="">全部模块</option>';
-      D.modulesActive.forEach(function (m) { var o = document.createElement('option'); o.textContent = m.name; sf.appendChild(o); });
+      D.modulesActive.forEach(function (m) {
+        var o = document.createElement('option');
+        o.value = m.module_id;   /* BUG-042：此前只写 textContent、不带 value，且全文件无读取处，等于可用但无效的控件 */
+        o.textContent = m.name;
+        sf.appendChild(o);
+      });
+      var keepSel = (D.modulesActive || []).some(function (m) { return m.module_id === searchModuleSel; });
+      if (!keepSel) searchModuleSel = '';
+      sf.value = searchModuleSel;
     }
   }
 
