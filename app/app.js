@@ -1816,43 +1816,126 @@
     });
   }
 
-  /* ---------- 搜索 ---------- */
+  /* ---------- 搜索（批次四 P2-B）：四组固定渲染 ----------
+     数据库换版后 fn_search 返回 groups（modules/nodes/blocks/others）+ 旧 items；
+     前端按四组固定顺序渲染、每组带计数、空组置灰，旧版返回时回退平铺，功能不中断 */
   var searchTimer = null;
+  var SEARCH_GROUPS = [
+    ['modules', '模块'],
+    ['nodes', '知识节点'],
+    ['blocks', '区块'],
+    ['others', '项目 / 问答 / 关联说明 / 资料']
+  ];
+  function ensureSearchStyle() {
+    if (q('#zfSearchStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'zfSearchStyle';
+    st.textContent = [
+      '#searchResults .zf-search-group{display:flex;align-items:center;gap:8px;margin:16px 2px 8px;font-size:12px}',
+      '#searchResults .zf-search-group:first-child{margin-top:0}',
+      '#searchResults .zf-sg-name{font-weight:600;color:var(--text,#20302a);letter-spacing:.02em}',
+      '#searchResults .zf-sg-count{min-width:22px;padding:1px 7px;border-radius:9px;background:var(--surface-2,#f3f4ef);border:1px solid var(--line,#e3e5dd);color:var(--muted,#7b8781);text-align:center;font-variant-numeric:tabular-nums}',
+      '#searchResults .zf-search-group.is-empty .zf-sg-name,#searchResults .zf-search-group.is-empty .zf-sg-count{opacity:.45}',
+      '#searchResults .zf-search-group.is-empty .zf-sg-none{margin-left:auto;font-size:11px;color:var(--muted,#7b8781);opacity:.55}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(st);
+  }
+  /* 模块命中：进入模块页（归档模块不可进，给出明确说明而不是落到别的模块） */
+  function gotoModule(id) {
+    var m = (D.modulesActive || []).filter(function (x) { return x.module_id === id; })[0];
+    if (!m) {
+      var raw = (D.modules || []).filter(function (x) { return x.module_id === id; })[0];
+      toast((raw && raw.name ? '「' + raw.name + '」' : '该模块') + '已归档，先在模块页取消归档后再打开');
+      return;
+    }
+    current.moduleId = m.module_id;
+    renderModule(); renderKnowledge(); nav('module');
+  }
+  function gotoHit(it) {
+    if (!it) return;
+    if (it.type === '模块' || it.moduleId) { gotoModule(it.moduleId || it.id); return; }
+    if (it.nodeId) { openNode(it.nodeId); return; }
+    nav(it.route || 'search');
+  }
+  function searchGroupHeader(label, count) {
+    var h = document.createElement('div');
+    h.className = 'zf-search-group' + (count ? '' : ' is-empty');
+    var n = document.createElement('span'); n.className = 'zf-sg-name'; n.textContent = label;
+    var c = document.createElement('span'); c.className = 'zf-sg-count'; c.textContent = String(count);
+    h.appendChild(n); h.appendChild(c);
+    if (!count) { var t = document.createElement('span'); t.className = 'zf-sg-none'; t.textContent = '无命中'; h.appendChild(t); }
+    return h;
+  }
+  function searchRow(tpl, it) {
+    var el = tpl.cloneNode(true);
+    set(el, '.result-title strong', it.title || it.name || '未命名');
+    var badge = q('.result-title .badge', el);
+    if (badge) {
+      badge.textContent = it.type || '知识节点';
+      badge.className = 'badge ' + (it.type === '模块' ? 'amber'
+        : it.type === '区块' || it.type === '关联说明' ? 'blue'
+        : it.type === '原始资料' ? (it.sensitive ? 'red' : 'green') : 'green');
+    }
+    var mark = qa('.result-title .badge', el)[1];
+    if (mark) mark.hidden = true;
+    var p = q('.result-copy p', el);
+    if (p) { if (it.snippet) p.textContent = it.snippet; else p.remove(); }
+    var path = q('.result-path span', el);
+    if (path) {
+      var dest = it.type === '模块' ? '模块页'
+        : it.nodeId ? '节点页'
+        : it.route === 'projects' ? '项目案例'
+        : it.route === 'interviews' ? '面试复盘'
+        : it.route === 'inbox' ? '收件箱与资料' : '搜索结果';
+      path.textContent = (it.field ? ('命中：' + it.field + ' · ') : '') + '前往：' + dest;
+    }
+    el.style.cursor = 'pointer';
+    el.addEventListener('click', function () { gotoHit(it); });
+    return el;
+  }
   function renderSearch(qtext) {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(function () {
-      API.search(qtext).then(function (r) {
-        var rows = (r && (r.items || r)) || [];
-        var host = q('#searchResults');
-        var tpl = tmpl(host);
-        if (!host || !tpl) return;
+      var host = q('#searchResults');
+      if (!host) return;
+      var tpl = tmpl(host);
+      if (!tpl) return;
+      ensureSearchStyle();
+      var cnt = q('#searchResultCount');
+      if (!qtext) {
         host.innerHTML = '';
-        rows.forEach(function (it) {
-          var el = tpl.cloneNode(true);
-          set(el, '.result-title strong', it.title || it.name || '未命名');
-          var badge = q('.result-title .badge', el);
-          if (badge) {
-            badge.textContent = it.type || '知识节点';
-            badge.className = 'badge ' + (it.type === '区块' ? 'blue' : 'green');
-          }
-          var mark = qa('.result-title .badge', el)[1];
-          if (mark) mark.hidden = true;
-          var p = q('.result-copy p', el);
-          if (p) { if (it.snippet) p.textContent = it.snippet; else p.remove(); }
-          var path = q('.result-path span', el); if (path) path.textContent = it.route ? ('定位：' + it.route) : '';
-          if (it.nodeId) {
-            el.style.cursor = 'pointer';
-            el.addEventListener('click', function () { openNode(it.nodeId); });
-          }
-          host.appendChild(el);
-        });
-        if (!rows.length) {
+        var idle = document.createElement('div');
+        idle.className = 'position-note';
+        idle.innerHTML = '<span><svg><use href="#i-search"/></svg></span><span><strong>输入关键词开始搜索</strong> 标题、正文、项目、问答、关联说明、标签都会命中。</span>';
+        host.appendChild(idle);
+        if (cnt) cnt.textContent = '0';
+        return;
+      }
+      API.search(qtext).then(function (r) {
+        var groups = r && r.groups;
+        var legacy = (r && (r.items || r)) || [];
+        host.innerHTML = '';
+        var total = 0;
+        function push(list) {
+          (list || []).forEach(function (it) { host.appendChild(searchRow(tpl, it)); });
+          total += (list || []).length;
+        }
+        if (groups) {
+          SEARCH_GROUPS.forEach(function (g) {
+            var list = groups[g[0]] || [];
+            host.appendChild(searchGroupHeader(g[1], list.length));
+            push(list);
+          });
+        } else {
+          push(legacy);
+        }
+        if (cnt) cnt.textContent = String(total);
+        if (!total) {
           var note = document.createElement('div');
           note.className = 'position-note';
           note.innerHTML = '<span><svg><use href="#i-search"/></svg></span><span><strong>没有匹配结果</strong> 换一个关键词，或到「全库搜索」页面按模块筛选。</span>';
           host.appendChild(note);
         }
-        var cnt = q('#searchResultCount'); if (cnt) cnt.textContent = String(rows.length);
       }).catch(function (e) { toast('搜索失败：' + e.message); });
     }, 260);
   }
@@ -2090,7 +2173,9 @@
       btn.addEventListener('click', function (e) {
         e.stopPropagation(); e.preventDefault();
         var u = ui(); if (u.closeModals) u.closeModals();
-        if (it.nodeId) openNode(it.nodeId); else nav(it.route || 'search');
+        /* 批次四：模块命中先进模块页，节点/区块进节点页，其余按 route 落到列表页 */
+        if (it.moduleId) gotoModule(it.moduleId);
+        else if (it.nodeId) openNode(it.nodeId); else nav(it.route || 'search');
       });
       host.appendChild(btn);
     });
@@ -2111,7 +2196,7 @@
     }
     API.search(term).then(function (r) {
       paintCommand(((r && r.items) || []).map(function (x) {
-        return { title: x.title, sub: (x.type || '') + (x.snippet ? ' · ' + x.snippet : ''), nodeId: x.nodeId, route: x.route };
+        return { title: x.title, sub: (x.type || '') + (x.snippet ? ' · ' + x.snippet : ''), nodeId: x.nodeId, moduleId: x.moduleId, route: x.route };
       }), '搜索「' + term + '」');
     }).catch(function () { paintCommand([], '搜索「' + term + '」'); });
   }
@@ -2256,9 +2341,18 @@
       var id = (el && el.dataset) ? el.dataset.moduleId : '';
       if (id) toggleModuleArchive(id, false);
     },
-    '#saveNodeBtn': function () {
+    '#saveNodeBtn': function (o) {
       ensureNodeForm();
+      var btn = (o && o.el) || q('#saveNodeBtn');
+      /* BUG-041：在途期间直接丢弃后续点击（双击 0.13s 会建出两个同名节点） */
+      if (nodeSaving) return;
       var title = val('#newNodeTitle'); if (!title) { toast('请填写节点标题'); return; }
+      var modId = current.moduleId;
+      if (!(D.modulesActive || []).some(function (m) { return m.module_id === modId; })) {
+        toast('当前模块已归档或不可用，请先在模块页选择其他模块');
+        return;
+      }
+      nodeSaving = true; setBusy(btn, true);
       /* 编号：手填优先，否则从标题提取；位置说明与父节点一并落库（BUG-022） */
       var number = val('#newNodeNumber') || extractNodeNumber(title) || null;
       var path = val('#newNodePath');
@@ -2292,7 +2386,13 @@
             : '；骨架未写入（' + why + '），节点已创建';
           return nid;
         });
-      }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () { toast((conflictMsg || '节点已创建') + skelMsg); }).catch(fail);
+      }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () {
+        toast((conflictMsg || '节点已创建') + skelMsg);
+        nodeSaving = false; setBusy(btn, false);
+      }).catch(function (e) {
+        nodeSaving = false; setBusy(btn, false);
+        fail(e);
+      });
     },
     '[data-open="relationModal"]': function () {
       var n = nodeById(current.nodeId);
@@ -2435,6 +2535,9 @@
       }).catch(fail);
     }
   };
+
+  /* BUG-041：新建节点在途锁——同帧双击 / 连点只允许一次创建 */
+  var nodeSaving = false;
 
   var DELEGATED = [
     ['#compareAnswersBtn', function () { toast('面试表暂无场次与问答，无法对比；接入后在此展开'); }],
