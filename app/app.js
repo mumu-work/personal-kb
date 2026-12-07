@@ -300,7 +300,7 @@
       '<div class="lock-symbol"><svg><use href="#i-lock"/></svg></div>',
       '<span class="eyebrow">PASSWORD RECOVERY</span>',
       '<h1>找回访问密码</h1>',
-      '<p>填写登录邮箱，我们会发送一封含数字验证码的邮件。下一步在页面里输入验证码即可设置新密码，不用点邮件中的链接。</p>',
+      '<p>填写登录邮箱，我们会发送一封含 8 位验证码的邮件。下一步在页面里输入验证码即可设置新密码，不用点邮件中的链接。</p>',
       '<label class="field"><span>邮箱</span><input id="forgotEmailInput" type="email" autocomplete="email" placeholder="you@example.com"></label>',
       '<button class="btn btn-primary" id="forgotSendBtn"><span>发送验证码</span></button>',
       '<div class="source-row" style="justify-content:center;margin-top:14px"><span>验证码有时效，过期就重新发送；没收到看一眼垃圾邮件箱</span></div>',
@@ -314,7 +314,7 @@
       '<span class="eyebrow">VERIFY &amp; SET PASSWORD</span>',
       '<h1>重置密码</h1>',
       '<p id="resetEmailLine">验证码已发送到你的登录邮箱。</p>',
-      '<label class="field"><span>验证码</span><input id="resetCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="邮件里的数字验证码"></label>',
+      '<label class="field"><span>8 位验证码</span><input id="resetCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="邮件里的 8 位数字验证码"></label>',
       '<label class="field"><span>新密码</span><input id="resetPwdInput" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>',
       '<label class="field"><span>确认新密码</span><input id="resetPwdConfirm" type="password" autocomplete="new-password" placeholder="再输入一次"></label>',
       '<button class="btn btn-primary" id="resetSaveBtn"><span>验证并设置新密码</span></button>',
@@ -323,6 +323,24 @@
     ].join('');
     host.appendChild(forgot);
     host.appendChild(reset);
+    /* 粘贴：先去掉空白与连字符再判断。超 8 位不静默截断，直接提示粘贴内容不对（逐字输入由 maxlength=8 拦住） */
+    var codeInput = q('#resetCodeInput', reset);
+    if (codeInput && codeInput.addEventListener && !codeInput.__zfPaste) {
+      codeInput.__zfPaste = true;
+      codeInput.addEventListener('paste', function (ev) {
+        var cd = ev.clipboardData || window.clipboardData;
+        var raw = cd ? String(cd.getData('text') || '') : '';
+        if (!raw) return;
+        ev.preventDefault();
+        var clean = String(raw).trim().replace(/[^\d]/g, '');
+        codeInput.value = clean;
+        var errEl = q('#resetError', reset);
+        if (!errEl) return;
+        if (clean.length > 8) errEl.textContent = '验证码为 8 位数字，请完整粘贴邮件中的验证码';
+        else if (clean.length === 0) errEl.textContent = '粘贴内容里没有数字，请粘贴邮件中的 8 位验证码';
+        else errEl.textContent = '';
+      });
+    }
     if (orig) {
       link = document.createElement('button');
       link.className = 'text-link';
@@ -367,7 +385,7 @@
       if (st === 401 || st === 403 || /otp_expired|token has expired|invalid|expired/i.test(raw + ' ' + code)) {
         return '验证码不正确或已过期。请检查是否输入了邮件中最新的验证码；仍然不行就点「重新发送验证码」再取一次';
       }
-      if (st === 422 || /format/i.test(raw)) return '验证码格式不对，应为 6-10 位数字';
+      if (st === 422 || /format/i.test(raw)) return '验证码格式不对，应为 8 位数字';
       return '验证失败：' + (raw || '请稍后重试') + '（请检查是否输入了邮件中最新的验证码）';
     }
     if (st === 401 || st === 403 || /invalid|expired|token/i.test(raw)) return '验证已失效，请重新发送验证码';
@@ -408,7 +426,12 @@
     var code = String(codeEl.value || '').trim().replace(/[^\d]/g, '');
     var v1 = p1.value, v2 = p2.value;
     if (!pendingEmail) { authView('forgot', '请先填写登录邮箱并发送验证码。'); return; }
-    if (!/^\d{6,10}$/.test(code)) { if (err) err.textContent = '验证码应为 6-10 位数字，请填邮件里最新的验证码'; codeEl.focus(); return; }
+    if (!/^\d{8}$/.test(code)) {
+      if (err) err.textContent = code.length > 8
+        ? '验证码为 8 位数字，请完整粘贴邮件中的验证码'
+        : '验证码应为 8 位数字，请检查是否输入完整';
+      codeEl.focus(); return;
+    }
     if (codeEl.value !== code) { codeEl.value = code; }
     if (!v1) { if (err) err.textContent = '请填写新密码'; p1.focus(); return; }
     if (v1.length < 6) { if (err) err.textContent = '新密码至少 6 位'; p1.focus(); return; }
