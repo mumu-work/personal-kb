@@ -237,7 +237,8 @@
     if (i < 0) return false;
     var path = u.slice(i + marker.length).split('?')[0].split('#')[0];
     if (!path) return false;
-    await request('/storage/v1/object/avatars/' + path, { method: 'DELETE' });
+    /* 存储端 DELETE 必须带 JSON 体（空对象即可），否则返回 400 且对象不删 */
+    await request('/storage/v1/object/avatars/' + path, { method: 'DELETE', body: {} });
     return true;
   };
 
