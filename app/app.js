@@ -2057,8 +2057,9 @@
           var newType = el.dataset.newType;
           if (!id && !newType) return;
           var text = el.innerText.trim();
-          /* BUG-031：空内容不静默落库，跳过并逐个点名，避免一个空区块拖垮整批保存 */
-          if (!text) { skipped.push(id ? blockLabel(id) : (el.dataset.newTitle || newType)); return; }
+          /* BUG-031：空内容不静默落库，跳过并逐个点名，避免一个空区块拖垮整批保存
+             （空态新建区块（还没有 id）只是「尚未填写」，不点名也不建块，避免每次保存都报一句） */
+          if (!text) { if (id) skipped.push(blockLabel(id)); return; }
           if (id) saves.push(API.saveBlock(id, text, null));
           /* BUG-033：空态区块首次录入 → 建区块（fn_block_create，空内容仍被后端拦住） */
           else saves.push(API.createBlock(current.nodeId, { type: newType, title: el.dataset.newTitle || null, content: text }));
