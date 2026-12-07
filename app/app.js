@@ -1291,6 +1291,7 @@
     var btn = q('#zfDelConfirmBtn'); if (btn) btn.disabled = true;
     API.deleteModule(mod.module_id).then(function (r) {
       closeModDelete();
+      if (justCreatedModuleId === mod.module_id) justCreatedModuleId = '';
       return loadAll().then(function () {
         if (!D.modulesActive.some(function (m) { return m.module_id === current.moduleId; })) {
           current.moduleId = D.modulesActive.length ? D.modulesActive[0].module_id : null;
@@ -1823,6 +1824,8 @@
   /* BUG-042：搜索页模块筛选——选中值（模块 id，空 = 全部）+ 上次检索原始返回（本地重绘，不再发第二次请求） */
   var searchModuleSel = '';
   var searchRaw = null;
+  /* BUG-044：本轮刚建成功、还没被 loadAll 收进 modulesActive 的模块 id（守卫只对它放行一次） */
+  var justCreatedModuleId = '';
   var SEARCH_GROUPS = [
     ['modules', '模块'],
     ['nodes', '知识节点'],
@@ -1974,6 +1977,9 @@
         push(list);
       });
     } else {
+      /* BUG-045：旧版 items（无 groups）同样要把判不出归属的命中计出来，不能静默丢；
+         属于其它模块的被筛掉属正常收窄，不计入「不属于任何模块」 */
+      if (fid) (legacy || []).forEach(function (it) { if (!searchItemModule(it)) unattributed += 1; });
       push(filtered(legacy));
     }
     if (cnt) cnt.textContent = String(total);
@@ -1988,7 +1994,9 @@
     if (fid && unattributed) {
       var tip = document.createElement('div');
       tip.className = 'position-note';
-      tip.innerHTML = '<span><svg><use href="#i-search"/></svg></span><span>已按模块筛选：另有 ' + unattributed + ' 条项目 / 问答 / 资料命中不属于任何模块，已隐藏。</span>';
+      tip.innerHTML = groups
+        ? '<span><svg><use href="#i-search"/></svg></span><span>已按模块筛选：另有 ' + unattributed + ' 条项目 / 问答 / 资料命中不属于任何模块，已隐藏。</span>'
+        : '<span><svg><use href="#i-search"/></svg></span><span>已按模块筛选：另有 ' + unattributed + ' 条命中无法判定所属模块，已隐藏。</span>';
       host.appendChild(tip);
     }
   }
@@ -2371,7 +2379,7 @@
       /* BUG-043：建模块成功后直接用 RPC 返回的真实 id 切到该模块，消掉「建完模块立刻建节点」时 current.moduleId 还指向旧模块的竞态 */
       API.createModule(name, val('#newModuleDesc')).then(function (r) {
         q('#newModuleName').value = ''; var d = q('#newModuleDesc'); if (d) d.value = '';
-        if (r && r.id) current.moduleId = r.id;
+        if (r && r.id) { current.moduleId = r.id; justCreatedModuleId = r.id; }
         var m = ui().closeModals; if (m) m();
       }).then(afterWrite('模块已创建')).catch(fail);
     },
@@ -2403,10 +2411,17 @@
       if (nodeSaving) return;
       var title = val('#newNodeTitle'); if (!title) { toast('请填写节点标题'); return; }
       var modId = current.moduleId;
-      if (!(D.modulesActive || []).some(function (m) { return m.module_id === modId; })) {
-        toast('当前模块已归档或不可用，请先在模块页选择其他模块');
+      var inActive = (D.modulesActive || []).some(function (m) { return m.module_id === modId; });
+      /* BUG-044：刚建成功的模块要等 loadAll 回来才进 modulesActive，那段窗口是同步、不是归档——只对这一枚放行；
+         其余情况按真实状态给话：确已归档说归档，查不到说同步中，不再把刚建的模块说成「已归档或不可用」。 */
+      if (!inActive && !(modId && modId === justCreatedModuleId)) {
+        var knownMod = modId ? (D.modules || []).filter(function (m) { return m.module_id === modId; })[0] : null;
+        toast(!modId ? '请先在模块页选择一个模块，再新建节点'
+          : knownMod && knownMod.archived_at ? '当前模块已归档，请先在模块页选择其他模块'
+          : '模块信息同步中，请稍候重试');
         return;
       }
+      if (inActive && modId === justCreatedModuleId) justCreatedModuleId = '';
       nodeSaving = true; setBusy(btn, true);
       /* 编号：手填优先，否则从标题提取；位置说明与父节点一并落库（BUG-022） */
       var number = val('#newNodeNumber') || extractNodeNumber(title) || null;
