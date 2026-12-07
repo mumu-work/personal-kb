@@ -98,6 +98,10 @@
         p_content: payload.content || '', p_sensitive: !!payload.sensitive
       });
     },
+    /* BUG-030：按骨架只写区块标题、不写占位正文（M3-F14 / G6） */
+    applySkeleton: function (nodeId, key) {
+      return call('fn_skeleton_apply', { p_node: nodeId, p_skeleton: key });
+    },
     blockMove: function (id, dir) { return call('fn_block_move', { p_block: id, p_dir: dir }); },
     blockDelete: function (id) { return call('fn_block_delete', { p_block: id }); },
 

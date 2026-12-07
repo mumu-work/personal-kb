@@ -1014,12 +1014,36 @@
     build(list, '__root');
   }
   function fillBlock(sectionSel, block, opts) {
-    var sec = q(sectionSel);
+    var sec = typeof sectionSel === 'string' ? q(sectionSel) : sectionSel;
     if (!sec) return;
-    if (!block) { sec.hidden = true; return; }
-    sec.hidden = false;
     var titleEl = q('.knowledge-block .block-head h2', sec) || q('h2', q('.block-head', sec));
     if (opts && opts.title && titleEl) titleEl.textContent = opts.title;
+    if (!block) {
+      /* BUG-033：没有区块时也允许空态区块留在页面上（「我的回答/结论」首次录入走这里，
+         保存时按 data-new-type 调 fn_block_create 建区块；其余区块沿用隐藏） */
+      if (!(opts && opts.emptyOnMissing)) {
+        sec.hidden = true;
+        /* 换节点后隐藏区块必须解绑上一节点的区块标识：否则保存会把旧节点内容写回旧区块（跨节点串写） */
+        var staleHost = q('.block-content', sec) || q('.compare-wrap', sec);
+        if (staleHost) {
+          staleHost.innerHTML = '';
+          delete staleHost.dataset.blockId;
+          delete staleHost.dataset.newType;
+          delete staleHost.dataset.newTitle;
+        }
+        return;
+      }
+      sec.hidden = false;
+      var emptyHost = q('.block-content', sec) || q('.compare-wrap', sec);
+      if (emptyHost) {
+        emptyHost.innerHTML = '';
+        delete emptyHost.dataset.blockId;
+        emptyHost.dataset.newType = (opts && opts.type) || '';
+        emptyHost.dataset.newTitle = (opts && opts.title) || '';
+      }
+      return;
+    }
+    sec.hidden = false;
     var content = q('#understandingContent', sec) || q('.block-content', sec) || q('.compare-wrap', sec);
     if (!content) return;
     var sensitive = !!block.is_sensitive;
@@ -1037,6 +1061,8 @@
     /* BUG-031 前置：区块标识必须绑到内容容器上，编辑保存才能定位到具体区块
        （此前 data-block-id 从未写入，保存按钮实际是空转） */
     content.dataset.blockId = block.id;
+    delete content.dataset.newType;
+    delete content.dataset.newTitle;
     content.innerHTML = '';
     paras(raw).forEach(function (p) {
       var el = document.createElement('p'); el.textContent = p; content.appendChild(el);
@@ -1069,6 +1095,28 @@
   }
   function blockByType(nodeId, type) {
     return (D.blocks[nodeId] || []).filter(function (b) { return b.type === type; })[0];
+  }
+  /* BUG-030：新建节点弹窗的骨架是真实副作用（M3-F14），下拉文案 → 后端骨架键 */
+  function skeletonKeyOf(text) {
+    if (/^概念卡/.test(text)) return 'concept';
+    if (/^方法卡/.test(text)) return 'method';
+    if (/^项目卡/.test(text)) return 'project';
+    if (/^对比卡/.test(text)) return 'compare';
+    return 'blank';
+  }
+  /* BUG-033：M3-F08「我的回答/结论」在冻结页面里没有区块，运行时补一个（不改 index.html） */
+  function ensureAnswerSection() {
+    if (q('#block-answer')) return;
+    var anchor = q('#block-case');
+    if (!anchor || !anchor.parentNode) return;
+    var sec = document.createElement('section');
+    sec.className = 'knowledge-block';
+    sec.id = 'block-answer';
+    sec.innerHTML = '<div class="block-head"><div class="block-head-icon"><svg><use href="#i-chat"/></svg></div>' +
+      '<h2>我的回答/结论</h2><small>个人沉淀区</small>' +
+      '<div class="block-actions"><button class="icon-btn small" data-copy="block-answer" aria-label="复制区块引用"><svg><use href="#i-copy"/></svg></button></div></div>' +
+      '<div class="block-content editable" id="answerContent"></div>';
+    anchor.parentNode.insertBefore(sec, anchor.nextSibling);
   }
   function renderKnowledge() {
     var n = nodeById(current.nodeId);
@@ -1135,14 +1183,42 @@
     if (nb) { nb.disabled = !next; nb.dataset.jumpNode = next ? next.id : ''; set(nb, 'span', next ? ('下一节：' + (next.number ? next.number + ' ' : '') + next.title + ' →') : '下一节'); }
 
     var bOrig = blockByType(n.id, '原大纲');
-    fillBlock('#block-original', bOrig, { title: '原大纲内容' });
-    fillBlock('#block-understanding', blockByType(n.id, '我的理解'), { title: '我的理解' });
-    fillBlock('#block-compare', blockByType(n.id, '易混淆') || blockByType(n.id, '易混淆 / 对比'), { title: '易混淆 / 对比' });
-    fillBlock('#block-case', blockByType(n.id, '例子与案例'), { title: '例子与案例' });
+    fillBlock('#block-original', bOrig, { title: (bOrig && bOrig.title) || '原大纲内容' });
+    var bUnd = blockByType(n.id, '我的理解');
+    fillBlock('#block-understanding', bUnd, { title: (bUnd && bUnd.title) || '我的理解' });
+    var bCmp = blockByType(n.id, '易混淆') || blockByType(n.id, '易混淆 / 对比');
+    fillBlock('#block-compare', bCmp, { title: (bCmp && bCmp.title) || '易混淆 / 对比' });
+    var bCase = blockByType(n.id, '例子与案例');
+    fillBlock('#block-case', bCase, { title: (bCase && bCase.title) || '例子与案例' });
+    /* BUG-033：M3-F08「我的回答/结论」独立区块；没有区块时保留空态，首次录入即建块 */
+    ensureAnswerSection();
+    fillBlock('#block-answer', blockByType(n.id, '回答结论'),
+      { title: '我的回答/结论', type: '回答结论', emptyOnMissing: true });
     var customBlocks = (D.blocks[n.id] || []).filter(function (b) {
-      return ['原大纲', '我的理解', '易混淆', '易混淆 / 对比', '例子与案例', '待确认'].indexOf(b.type) < 0;
+      return ['原大纲', '我的理解', '易混淆', '易混淆 / 对比', '例子与案例', '回答结论', '待确认'].indexOf(b.type) < 0;
     });
-    fillBlock('#block-custom', customBlocks[0], { title: customBlocks[0] ? customBlocks[0].title : '' });
+    /* BUG-030：骨架会一次带多个自定义区块标题，必须全部渲染，不能只显示第一个 */
+    var customHost = q('#block-custom');
+    if (customHost) {
+      qa('#page-knowledge .knowledge-block.custom-extra').forEach(function (x) { x.remove(); });
+      customHost.hidden = false;
+      if (!customBlocks.length) customHost.hidden = true;
+      else {
+        var anchorSec = customHost;
+        customBlocks.forEach(function (b, i) {
+          var sec = i === 0 ? customHost : customHost.cloneNode(true);
+          if (i > 0) {
+            sec.id = '';
+            sec.classList.add('custom-extra');
+            anchorSec.parentNode.insertBefore(sec, anchorSec.nextSibling);
+            anchorSec = sec;
+          }
+          sec.hidden = false;
+          qa('.source-row', sec).forEach(function (x) { x.remove(); });
+          fillBlock(sec, b, { title: b.title || b.type });
+        });
+      }
+    }
     var pend = q('#block-pending .question-item');
     if (pend) {
       var items = (D.pending || []).filter(function (p) { return p.nodeId === n.id; });
@@ -1834,7 +1910,8 @@
       var number = val('#newNodeNumber') || extractNodeNumber(title) || null;
       var path = val('#newNodePath');
       var parentId = val('#newNodeParent') || null;
-      var conflictMsg = '';
+      var skel = skeletonKeyOf(val('#newNodeSkeleton'));
+      var conflictMsg = '', skelMsg = '';
       API.createNode({ moduleId: current.moduleId, title: title, number: number, path: path, parentId: parentId }).then(function (r) {
         /* BUG-028：同模块内编号重复不阻断建节点，但必须把冲突对象明确回给用户 */
         if (r && r.numberConflict && r.numberConflict.length) {
@@ -1848,8 +1925,21 @@
         var pEl = q('#newNodeParent'); if (pEl) pEl.value = '';
         refreshNodeNumberHint();
         var m = ui().closeModals; if (m) m();
-        return r && r.id;
-      }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () { toast(conflictMsg || '节点已创建'); }).catch(fail);
+        var nid = r && r.id;
+        if (!nid || skel === 'blank') return nid;
+        /* BUG-030：骨架不再是前端占位——落区块标题、不写占位正文 */
+        return API.applySkeleton(nid, skel).then(function (s) {
+          var c = s && s.createdCount;
+          skelMsg = '，已应用骨架：' + (c == null ? '完成' : (c + ' 个区块标题'));
+          return nid;
+        }).catch(function (e) {
+          var why = (e && e.message) || '接口未就绪';
+          skelMsg = (/fn_skeleton_apply/.test(why) || (e && e.code === 'PGRST202'))
+            ? '；骨架写入暂不可用（数据库脚本未执行），骨架区块未生成'
+            : '；骨架未写入（' + why + '），节点已创建';
+          return nid;
+        });
+      }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () { toast((conflictMsg || '节点已创建') + skelMsg); }).catch(fail);
     },
     '[data-open="relationModal"]': function () {
       var n = nodeById(current.nodeId);
@@ -1964,11 +2054,14 @@
         var saves = [], skipped = [];
         qa('#page-knowledge .knowledge-block .block-content.editable').forEach(function (el) {
           var id = el.dataset.blockId;
-          if (!id) return;
+          var newType = el.dataset.newType;
+          if (!id && !newType) return;
           var text = el.innerText.trim();
           /* BUG-031：空内容不静默落库，跳过并逐个点名，避免一个空区块拖垮整批保存 */
-          if (!text) { skipped.push(blockLabel(id)); return; }
-          saves.push(API.saveBlock(id, text, null));
+          if (!text) { skipped.push(id ? blockLabel(id) : (el.dataset.newTitle || newType)); return; }
+          if (id) saves.push(API.saveBlock(id, text, null));
+          /* BUG-033：空态区块首次录入 → 建区块（fn_block_create，空内容仍被后端拦住） */
+          else saves.push(API.createBlock(current.nodeId, { type: newType, title: el.dataset.newTitle || null, content: text }));
         });
         if (!saves.length) {
           toast(skipped.length ? ('空内容不入库：' + skipped.join('、') + ' 未保存，请补内容或改用删除区块') : '暂无可保存的个人沉淀区块');
