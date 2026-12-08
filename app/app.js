@@ -4160,7 +4160,27 @@
     });
   }
 
+  function zoMatNavHook() {
+    /* BUG-070：侧栏 [data-route] 点击走的是外壳自身的 navigate 闭包，不经过 U.navigate 包装，
+       只挂在包装函数上会漏掉这条路径。清理因此下沉到真正的导航入口：
+       pushState（外壳每次切页都会调用）、hashchange（用户直接改地址栏 hash）、popstate（前进/后退）。 */
+    try {
+      if (!history.__zfMatHooked) {
+        var origPush = history.pushState;
+        history.pushState = function () {
+          var r = origPush.apply(history, arguments);
+          try { zoMatCloseAll(); } catch (e) { console.error(e); }
+          return r;
+        };
+        history.__zfMatHooked = true;
+      }
+    } catch (e) { console.error(e); }
+    window.addEventListener('hashchange', function () { try { zoMatCloseAll(); } catch (e) { console.error(e); } });
+    window.addEventListener('popstate', function () { try { zoMatCloseAll(); } catch (e) { console.error(e); } });
+  }
+
   function zoB16Init() {
+    try { zoMatNavHook(); } catch (e) { console.error(e); }
     DELEGATED.unshift(['[data-zf-material-open]', function (el) { zoMatToggle(el); }]);
   }
 
