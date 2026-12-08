@@ -101,7 +101,49 @@
       '.zf-copy-panel h3{margin:0;font-size:14px;color:var(--text,#20302a)}',
       '.zf-copy-panel p{margin:0;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.6}',
       '.zf-copy-panel textarea{width:100%;min-height:220px;max-height:calc(100vh - 260px);resize:vertical;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text,#20302a);background:var(--surface-2,#f8f8f3);border:1px solid var(--line,#e3e6df);border-radius:10px;padding:10px}',
-      '.zf-copy-panel .zf-copy-actions{display:flex;justify-content:flex-end;gap:9px}'
+      '.zf-copy-panel .zf-copy-actions{display:flex;justify-content:flex-end;gap:9px}',
+      /* 批次十二：外部 HTML 挂载（六西格玛内置入口 + 通用上传挂载） */
+      'body #zfExtStrip{margin:0 0 18px;padding:13px 15px;border:1px solid var(--line,#e3e6df);border-radius:14px;background:var(--surface,#fffefa);display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
+      'body #zfExtStrip .zf-ext-head{flex:1 1 220px;min-width:0}',
+      'body #zfExtStrip .zf-ext-head strong{display:block;font-size:13px;color:var(--text,#20302a)}',
+      'body #zfExtStrip .zf-ext-head small{display:block;margin-top:3px;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.55}',
+      'body #zfExtStrip .zf-ext-chips{display:flex;flex-wrap:wrap;gap:8px;flex:0 1 auto}',
+      'body .zf-ext-chip{display:inline-flex;align-items:center;gap:7px;max-width:100%;min-height:32px;padding:5px 11px;border:1px solid var(--line,#e3e6df);border-radius:999px;background:var(--surface-2,#f8f8f3);color:var(--text,#20302a);font-size:12.5px;cursor:pointer}',
+      'body .zf-ext-chip:hover{border-color:var(--green,#1f6b4f);color:var(--green,#1f6b4f)}',
+      'body .zf-ext-chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      'body .zf-ext-chip svg{width:14px;height:14px;flex:0 0 auto}',
+      'body #zfExtShelf{margin-top:14px;padding:12px 14px;border:1px solid var(--line,#e3e6df);border-radius:12px;background:var(--surface,#fffefa)}',
+      'body #zfExtShelf .zf-ext-shelf-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}',
+      'body #zfExtShelf .zf-ext-shelf-head strong{font-size:12.5px;color:var(--text,#20302a)}',
+      'body #zfExtShelf .zf-ext-shelf-head small{color:var(--muted,#7b8781);font-size:11px}',
+      'body #zfExtShelf .zf-ext-shelf-list{display:flex;flex-wrap:wrap;gap:8px}',
+      'body #zfExtBackdrop{position:fixed;inset:0;z-index:140;background:rgba(20,32,27,.34)}',
+      'body #zfExtBackdrop[hidden]{display:none!important}',
+      'body #zfExtPanel{position:fixed;z-index:141;left:50%;top:50%;transform:translate(-50%,-50%);width:min(580px,calc(100vw - 24px));max-height:calc(100vh - 40px);overflow-y:auto;padding:18px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:16px;box-shadow:0 24px 64px rgba(20,32,27,.26);display:flex;flex-direction:column;gap:12px}',
+      'body #zfExtPanel[hidden]{display:none!important}',
+      'body #zfExtPanel h3{margin:0;font-size:15px;color:var(--text,#20302a)}',
+      'body #zfExtPanel .zf-ext-note{margin:0;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.65}',
+      'body #zfExtPick{position:relative;display:flex;align-items:center;justify-content:center;min-height:62px;border:1px dashed var(--line,#e3e6df);border-radius:12px;color:var(--muted,#7b8781);font-size:12.5px;cursor:pointer}',
+      'body #zfExtPick:hover{border-color:var(--green,#1f6b4f);color:var(--green,#1f6b4f)}',
+      'body #zfExtFile{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}',
+      'body #zfExtNameWrap{display:none;flex-direction:column;gap:6px}',
+      'body #zfExtNameWrap[data-on="1"]{display:flex}',
+      'body #zfExtNameWrap label{font-size:11.5px;color:var(--muted,#7b8781)}',
+      'body #zfExtName{width:100%;padding:9px 11px;border:1px solid var(--line,#e3e6df);border-radius:9px;background:var(--surface-2,#f8f8f3);color:var(--text,#20302a);font-size:13px}',
+      'body #zfExtMsg{font-size:11.5px;line-height:1.6;color:var(--muted,#7b8781);word-break:break-word}',
+      'body #zfExtMsg[data-tone="err"]{color:#b4362f}',
+      'body #zfExtMsg[data-tone="ok"]{color:var(--green,#1f6b4f)}',
+      'body #zfExtRows{display:flex;flex-direction:column;gap:8px}',
+      'body .zf-ext-row{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--line,#e3e6df);border-radius:10px;background:var(--surface-2,#f8f8f3)}',
+      'body .zf-ext-row .zf-ext-rowcopy{flex:1 1 auto;min-width:0}',
+      'body .zf-ext-row strong{display:block;font-size:12.5px;color:var(--text,#20302a);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      'body .zf-ext-row small{display:block;margin-top:2px;color:var(--muted,#7b8781);font-size:11px}',
+      'body #zfExtPanel .zf-ext-open{padding:5px 10px;border:1px solid var(--line,#e3e6df);border-radius:8px;background:var(--surface,#fffefa);color:var(--text,#20302a);font-size:11.5px;cursor:pointer}',
+      'body #zfExtPanel .zf-ext-open:hover{border-color:var(--green,#1f6b4f);color:var(--green,#1f6b4f)}',
+      'body #zfExtPanel .zf-ext-del{padding:5px 10px;border:1px solid var(--line,#e3e6df);border-radius:8px;background:var(--surface,#fffefa);color:var(--muted,#7b8781);font-size:11.5px;cursor:pointer}',
+      'body #zfExtPanel .zf-ext-del[data-armed="1"]{border-color:#b4362f;color:#b4362f}',
+      'body #zfExtPanel .zf-ext-actions{display:flex;justify-content:flex-end;gap:9px}',
+      'body.zf-locked #zfExtPanel,body.zf-locked #zfExtBackdrop{display:none!important}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
   }
@@ -124,6 +166,7 @@
     GATE.on = true;
     ensureGateStyle();
     if (GATE.menu) GATE.menu.hidden = true;
+    try { closeExtPanel(); } catch (e) {}
     document.body.classList.add('zf-locked');
     document.body.classList.remove('sidebar-open');
     try { var u = ui(); if (u.closeModals) u.closeModals(); } catch (e) {}
@@ -3182,6 +3225,11 @@
         if (closestOf(t, '#zfCopyClose')) { e.preventDefault(); e.stopPropagation(); closeCopyPanel(); return; }
         e.preventDefault(); e.stopPropagation(); return;
       }
+      /* 批次十二：外部 HTML 挂载（面板 / 总览横条 / 资料区挂载架） */
+      if (closestOf(t, '#zfExtFile')) return; /* 原生文件选择器：不拦默认行为，否则打不开选文件框 */
+      if (closestOf(t, '#zfExtPanel, #zfExtBackdrop')) { e.preventDefault(); e.stopPropagation(); extPanelClick(t); return; }
+      if (closestOf(t, '#zfExtStrip, #zfExtAddBtn')) { e.preventDefault(); e.stopPropagation(); extEntryClick(t); return; }
+      if (closestOf(t, '#zfExtShelf')) { e.preventDefault(); e.stopPropagation(); extEntryClick(t); return; }
       closeProfileMenu(); closeTopMenu();
     }
     for (var i = 0; i < DELEGATED.length; i++) {
@@ -3199,6 +3247,8 @@
   document.addEventListener('change', function (e) {
     var t = e.target;
     if (GATE.on && !inLock(t)) { e.stopPropagation(); return; }
+    /* 批次十二：挂载面板的文件选择 */
+    if (t && t.id === 'zfExtFile') { e.stopPropagation(); extPick(t.files && t.files[0]); return; }
     if (t.id === 'organizeStatus') {
       e.stopPropagation();
       API.updateNode(current.nodeId, { status: t.value }).then(afterWrite('整理状态已更新为「' + t.value + '」')).catch(fail);
@@ -3238,7 +3288,7 @@
       }
       return;
     }
-    if (e.key === 'Escape') { closeProfileMenu(); closeTopMenu(); closeCopyPanel(); }
+    if (e.key === 'Escape') { closeProfileMenu(); closeTopMenu(); closeCopyPanel(); closeExtPanel(); }
   }, true);
 
   document.addEventListener('focusin', function (e) {
@@ -3301,8 +3351,353 @@
     showLock();
   });
 
+  /* ================= 批次十二：外部 HTML 挂载与跳转 =================
+     存储选型（一句话）：Supabase Storage 拒收 text/html、浏览器侧又不允许直连表，
+     所以成品 HTML 只能落在当前浏览器的 IndexedDB（zf.mounts.v1）里——刷新不丢，
+     换设备/换浏览器不同步，面板里对用户明写了这一条。 */
+  var ZF_EXT_BUILTIN = [
+    { id: 'builtin:six-sigma-ch1', name: '六西格玛 · 第一章', size: 0, at: 0, url: 'six-sigma-ch1.html', builtin: true }
+  ];
+  var ZF_EXT_MAX = 5 * 1024 * 1024;
+  var EXT = { db: null, userRows: [], ready: false, init: false, lastUrl: null, draft: null };
+  var EXT_KEY = 'zf.mounts.v1';
+
+  function extDb() {
+    if (EXT.db) return Promise.resolve(EXT.db);
+    return new Promise(function (res, rej) {
+      if (!window.indexedDB) { rej(new Error('当前浏览器不支持本地文件库')); return; }
+      var rq = indexedDB.open(EXT_KEY, 1);
+      rq.onupgradeneeded = function () {
+        var db = rq.result;
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+      };
+      rq.onsuccess = function () { EXT.db = rq.result; res(EXT.db); };
+      rq.onerror = function () { rej(rq.error || new Error('本地文件库打开失败')); };
+    });
+  }
+  function extTx(mode, stores, body) {
+    return extDb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction(stores, mode);
+        tx.oncomplete = function () { res(true); };
+        tx.onerror = function () { rej(tx.error || new Error('本地文件库写入失败')); };
+        tx.onabort = function () { rej(tx.error || new Error('本地文件库事务中止')); };
+        try { body(tx); } catch (err) { try { tx.abort(); } catch (e2) {} rej(err); }
+      });
+    });
+  }
+  function extAll() {
+    return extDb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var out = [];
+        var tx = db.transaction(['meta'], 'readonly');
+        var rq = tx.objectStore('meta').getAll();
+        rq.onsuccess = function () { out = rq.result || []; };
+        rq.onerror = function () { rej(rq.error || new Error('读取挂载列表失败')); };
+        tx.oncomplete = function () { res(out); };
+      });
+    });
+  }
+  function extBlobGet(id) {
+    return extDb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction(['blobs'], 'readonly');
+        var rq = tx.objectStore('blobs').get(id);
+        rq.onsuccess = function () { res(rq.result || null); };
+        rq.onerror = function () { rej(rq.error || new Error('读取文件失败')); };
+      });
+    });
+  }
+  function extSave(rec, blob) {
+    return extTx('readwrite', ['meta', 'blobs'], function (tx) {
+      tx.objectStore('blobs').put(blob, rec.id);
+      tx.objectStore('meta').put(rec);
+    });
+  }
+  function extDrop(id) {
+    return extTx('readwrite', ['meta', 'blobs'], function (tx) {
+      tx.objectStore('blobs').delete(id);
+      tx.objectStore('meta').delete(id);
+    });
+  }
+
+  function extRows() {
+    var user = (EXT.userRows || []).slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    return ZF_EXT_BUILTIN.concat(user);
+  }
+  function extFind(id) {
+    var list = extRows();
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) return list[i]; }
+    return null;
+  }
+  function extBytes(n) {
+    if (!n && n !== 0) return '—';
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(1) + ' MB';
+  }
+  function extNewId() {
+    return 'mount-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+  function extMsg(text, tone) {
+    var m = q('#zfExtMsg');
+    if (!m) return;
+    m.textContent = text || '';
+    if (tone) m.dataset.tone = tone; else delete m.dataset.tone;
+  }
+  function extDraftReset() {
+    var f = q('#zfExtFile'), nw = q('#zfExtNameWrap'), db = q('#zfExtDo');
+    EXT.draft = null;
+    if (f) { try { f.value = ''; } catch (e) {} }
+    if (nw) nw.dataset.on = '0';
+    if (db) db.hidden = true;
+  }
+  function extChip(row) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'zf-ext-chip';
+    b.setAttribute('data-ext-open', row.id);
+    var icon = document.createElement('span');
+    icon.innerHTML = '<svg aria-hidden="true"><use href="' + (row.builtin ? '#i-book' : '#i-file') + '"></use></svg>';
+    b.appendChild(icon.firstChild);
+    var sp = document.createElement('span');
+    sp.textContent = row.name;
+    b.appendChild(sp);
+    return b;
+  }
+  function extRowEl(row) {
+    var el = document.createElement('div');
+    el.className = 'zf-ext-row';
+    var copy = document.createElement('div');
+    copy.className = 'zf-ext-rowcopy';
+    var strong = document.createElement('strong');
+    strong.textContent = row.name;
+    var small = document.createElement('small');
+    small.textContent = row.builtin
+      ? '内置 · 仓库文件 · six-sigma-ch1.html'
+      : ('本地挂载 · ' + extBytes(row.size) + ' · ' + (row.at ? when(new Date(row.at).toISOString()) : '—'));
+    copy.appendChild(strong); copy.appendChild(small);
+    var open = document.createElement('button');
+    open.type = 'button'; open.className = 'zf-ext-open';
+    open.setAttribute('data-ext-open', row.id);
+    open.textContent = '打开';
+    el.appendChild(copy); el.appendChild(open);
+    if (!row.builtin) {
+      var del = document.createElement('button');
+      del.type = 'button'; del.className = 'zf-ext-del';
+      del.setAttribute('data-ext-del', row.id);
+      del.setAttribute('data-armed', '0');
+      del.textContent = '删除';
+      el.appendChild(del);
+    }
+    return el;
+  }
+  function extPaint() {
+    var list = extRows();
+    var chips = q('#zfExtChips'), shelf = q('#zfExtShelfList'), rows = q('#zfExtRows'), cnt = q('#zfExtCount');
+    if (chips) { chips.innerHTML = ''; for (var i = 0; i < list.length; i++) chips.appendChild(extChip(list[i])); }
+    if (shelf) { shelf.innerHTML = ''; for (var j = 0; j < list.length; j++) shelf.appendChild(extChip(list[j])); }
+    if (rows) { rows.innerHTML = ''; for (var k = 0; k < list.length; k++) rows.appendChild(extRowEl(list[k])); }
+    if (cnt) cnt.textContent = list.length + ' 个（内置 ' + ZF_EXT_BUILTIN.length + ' 个）';
+  }
+  function extInitDom() {
+    if (EXT.init) return;
+    EXT.init = true;
+    var stats = q('#page-dashboard .stats-grid');
+    if (stats && stats.parentNode && !q('#zfExtStrip')) {
+      var strip = document.createElement('div');
+      strip.id = 'zfExtStrip';
+      strip.innerHTML = '<div class="zf-ext-head"><strong>已挂载的成品页面</strong>'
+        + '<small>点一下就在新标签页打开；自己做的 HTML 也能传上来挂在这里。</small></div>'
+        + '<div class="zf-ext-chips" id="zfExtChips"></div>'
+        + '<button type="button" class="btn btn-sm" id="zfExtOpenPanel"><svg aria-hidden="true"><use href="#i-plus"></use></svg><span>挂载 HTML</span></button>';
+      stats.parentNode.insertBefore(strip, stats);
+    }
+    /* 冻结的 index.html 里 #resourceView 被套在 #inboxView 内部：后者一旦 hidden，
+       资料库整块跟着不渲染（点「原始资料库」实际什么也看不到）。运行时挪成兄弟节点，
+       index.html 一个字节不动。 */
+    var rv = q('#resourceView'), iv = q('#inboxView');
+    if (rv && iv && iv.contains(rv) && iv.parentNode) iv.parentNode.insertBefore(rv, iv.nextSibling);
+    var rl = q('#resourceView .resource-list');
+    if (rl && rl.parentNode && !q('#zfExtShelf')) {
+      var shelf = document.createElement('div');
+      shelf.id = 'zfExtShelf';
+      shelf.innerHTML = '<div class="zf-ext-shelf-head"><strong>已挂载成品页面</strong>'
+        + '<small>内置与自上传的 HTML，点名称即新标签页打开</small></div>'
+        + '<div class="zf-ext-shelf-list" id="zfExtShelfList"></div>';
+      rl.parentNode.insertBefore(shelf, rl.nextSibling);
+    }
+    if (!q('#zfExtPanel')) {
+      var bd = document.createElement('div');
+      bd.id = 'zfExtBackdrop'; bd.hidden = true;
+      var pn = document.createElement('div');
+      pn.id = 'zfExtPanel'; pn.hidden = true;
+      pn.setAttribute('role', 'dialog'); pn.setAttribute('aria-modal', 'true');
+      pn.setAttribute('aria-labelledby', 'zfExtPanelTitle');
+      pn.innerHTML = '<h3 id="zfExtPanelTitle">挂载 HTML 页面</h3>'
+        + '<p class="zf-ext-note">支持 .html / .htm，单文件不超过 5 MB。文件只存放在当前浏览器本地，换设备或换浏览器不会同步。</p>'
+        + '<div id="zfExtPick"><span>＋ 选择 HTML 文件</span><input id="zfExtFile" type="file" accept=".html,.htm,text/html" aria-label="选择 HTML 文件"></div>'
+        + '<div id="zfExtNameWrap" data-on="0"><label for="zfExtName">名称（列表里显示的名字）</label>'
+        + '<input id="zfExtName" type="text" maxlength="60" placeholder="例如：六西格玛 · 第一章"></div>'
+        + '<div id="zfExtMsg"></div>'
+        + '<div class="zf-ext-actions"><button type="button" class="btn btn-sm" id="zfExtCancel">关闭</button>'
+        + '<button type="button" class="btn btn-primary btn-sm" id="zfExtDo" hidden><span>确认挂载</span></button></div>'
+        + '<div><div class="zf-ext-shelf-head"><strong>已挂载</strong><small id="zfExtCount"></small></div>'
+        + '<div id="zfExtRows"></div></div>';
+      document.body.appendChild(bd);
+      document.body.appendChild(pn);
+    }
+    /* 「添加资料」原先只有一句假提示；批次十二起改为打开挂载面板 */
+    var addBtn = q('#resourceView .toolbar .btn-primary');
+    if (addBtn && addBtn.dataset && addBtn.dataset.toast) {
+      delete addBtn.dataset.toast;
+      addBtn.id = 'zfExtAddBtn';
+      addBtn.title = '挂载 HTML 页面';
+    }
+  }
+  function extLoad() {
+    return extAll().then(function (rows) {
+      EXT.userRows = Array.isArray(rows) ? rows : [];
+      EXT.ready = true;
+      extPaint();
+    }).catch(function (err) {
+      EXT.userRows = []; EXT.ready = true;
+      extPaint();
+      extMsg('本地文件库不可用：' + (err && err.message ? err.message : err), 'err');
+    });
+  }
+  function extInit() {
+    extInitDom();
+    extPaint();
+    if (!EXT.ready) extLoad();
+  }
+  function openExtPanel() {
+    extInitDom();
+    var bd = q('#zfExtBackdrop'), pn = q('#zfExtPanel');
+    if (!pn) return;
+    if (bd) bd.hidden = false;
+    pn.hidden = false;
+    extPaint();
+    if (!EXT.ready) extLoad();
+    extMsg('支持 .html / .htm，单文件 ≤ 5 MB。文件只存本机浏览器。', null);
+  }
+  function closeExtPanel() {
+    var bd = q('#zfExtBackdrop'), pn = q('#zfExtPanel');
+    if (bd) bd.hidden = true;
+    if (pn) pn.hidden = true;
+    extDraftReset();
+    extMsg('', null);
+  }
+  function extOpenRow(id) {
+    var row = extFind(id);
+    if (!row) { toast('这条挂载记录已不存在'); return; }
+    if (row.builtin) { window.open(row.url, '_blank', 'noopener'); return; }
+    /* 先同步开窗，再异步取 Blob：不然会被当成非用户手势而被弹窗拦截 */
+    var win = window.open('', '_blank');
+    if (!win) { toast('浏览器拦下了新标签页，请允许本站弹出窗口后重试'); return; }
+    try {
+      win.document.title = row.name;
+      var tip = win.document.createElement('p');
+      tip.style.cssText = 'font:13px/1.6 sans-serif;color:#7b8781;padding:24px';
+      tip.textContent = '正在打开「' + row.name + '」…';
+      (win.document.body || win.document.documentElement).appendChild(tip);
+    } catch (e) {}
+    extBlobGet(row.id).then(function (blob) {
+      if (!blob) { try { win.close(); } catch (e) {} toast('文件内容已丢失，请重新挂载'); return; }
+      var url = URL.createObjectURL(blob);
+      if (EXT.lastUrl) { try { URL.revokeObjectURL(EXT.lastUrl); } catch (e) {} }
+      EXT.lastUrl = url;
+      win.location.href = url;
+    }).catch(function (err) {
+      try { win.close(); } catch (e) {}
+      toast('打开失败：' + (err && err.message ? err.message : err));
+    });
+  }
+  function extPick(file) {
+    extMsg('', null);
+    if (!file) return;
+    var nm = file.name || '';
+    var extOk = /\.html?$/i.test(nm) || /^text\/html$/i.test(file.type || '');
+    if (!extOk) { extMsg('只支持 .html / .htm 文件，当前选的是「' + nm + '」', 'err'); extDraftReset(); return; }
+    if (!file.size) { extMsg('这个文件是空的，没有可挂载的内容', 'err'); extDraftReset(); return; }
+    if (file.size > ZF_EXT_MAX) { extMsg('文件 ' + extBytes(file.size) + '，超过 5 MB 上限', 'err'); extDraftReset(); return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      var head = String(rd.result || '');
+      if (!/<\s*(!doctype|html|head|body|meta|title|div|p|script|style|section)/i.test(head)) {
+        extMsg('文件内容不像 HTML（前 4 KB 里没有任何标签），已拒绝挂载', 'err');
+        extDraftReset();
+        return;
+      }
+      EXT.draft = { file: file, name: nm.replace(/\.html?$/i, '') || '未命名页面' };
+      var nw = q('#zfExtNameWrap'), ni = q('#zfExtName'), db = q('#zfExtDo');
+      if (ni) ni.value = EXT.draft.name;
+      if (nw) nw.dataset.on = '1';
+      if (db) db.hidden = false;
+      extMsg('已选择 ' + nm + '（' + extBytes(file.size) + '），改好名称后点「确认挂载」', 'ok');
+    };
+    rd.onerror = function () { extMsg('读取文件失败，请重试', 'err'); extDraftReset(); };
+    try { rd.readAsText(file.slice ? file.slice(0, 4096) : file); } catch (e) { extMsg('读取文件失败，请重试', 'err'); extDraftReset(); }
+  }
+  function extDoUpload() {
+    if (!EXT.draft || !EXT.draft.file) { extMsg('请先选择一个 HTML 文件', 'err'); return; }
+    var ni = q('#zfExtName');
+    var name = (ni && ni.value ? ni.value : '').replace(/\s+/g, ' ').trim();
+    if (!name) { extMsg('请先给这个页面起个名字（列表里会显示这个名字）', 'err'); return; }
+    if (name.length > 60) name = name.slice(0, 60);
+    var f = EXT.draft.file;
+    var rec = { id: extNewId(), name: name, size: f.size, at: Date.now(), mime: f.type || 'text/html' };
+    var db = q('#zfExtDo');
+    if (db) { db.disabled = true; setBusy(db, true); }
+    extSave(rec, f).then(function () {
+      EXT.userRows = (EXT.userRows || []).concat([rec]);
+      extPaint();
+      extDraftReset();
+      if (db) { db.disabled = false; setBusy(db, false); }
+      extMsg('已挂载「' + name + '」，刷新本页仍会保留', 'ok');
+    }).catch(function (err) {
+      if (db) { db.disabled = false; setBusy(db, false); }
+      extMsg('挂载失败：' + (err && err.message ? err.message : err), 'err');
+    });
+  }
+  function extDelete(id, btn) {
+    var row = extFind(id);
+    if (!row || row.builtin) return;
+    if (btn && btn.getAttribute('data-armed') !== '1') {
+      btn.setAttribute('data-armed', '1');
+      btn.textContent = '确认删除';
+      extMsg('再点一次「确认删除」即从本机移除「' + row.name + '」，文件本体一并删除、不可恢复', 'err');
+      return;
+    }
+    extDrop(id).then(function () {
+      EXT.userRows = (EXT.userRows || []).filter(function (r) { return r.id !== id; });
+      extPaint();
+      extMsg('已删除「' + row.name + '」', 'ok');
+    }).catch(function (err) {
+      extMsg('删除失败：' + (err && err.message ? err.message : err), 'err');
+    });
+  }
+  function extPanelClick(t) {
+    if (closestOf(t, '#zfExtBackdrop')) { closeExtPanel(); return; }
+    if (!closestOf(t, '#zfExtPanel')) return;
+    if (closestOf(t, '#zfExtCancel')) { closeExtPanel(); return; }
+    if (closestOf(t, '#zfExtDo')) { extDoUpload(); return; }
+    var dl = closestOf(t, '[data-ext-del]');
+    if (dl) { extDelete(dl.getAttribute('data-ext-del'), dl); return; }
+    var op = closestOf(t, '[data-ext-open]');
+    if (op) { extOpenRow(op.getAttribute('data-ext-open')); return; }
+  }
+  function extEntryClick(t) {
+    if (closestOf(t, '#zfExtOpenPanel, #zfExtAddBtn')) { openExtPanel(); return; }
+    var op = closestOf(t, '[data-ext-open]');
+    if (op) { extOpenRow(op.getAttribute('data-ext-open')); }
+  }
+
   (function start() {
     ensureUiStyle();
+    /* 批次十二：挂载入口/面板就位（全部运行时注入，index.html 不动） */
+    try { extInit(); } catch (e) { console.error(e); }
     // 离开知识页即重遮：导航后重新按服务端数据渲染区块，已揭示内容不留在 DOM 里
     var U = window.ZF_UI;
     if (U && U.navigate) {
