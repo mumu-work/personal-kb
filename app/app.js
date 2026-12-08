@@ -1925,7 +1925,12 @@
         }
         var act = q('.btn, .text-link', el);
         if (act && m.is_sensitive) { act.dataset.revealMaterial = m.id; act.textContent = '本次查看'; }
-        else if (act) { act.textContent = '查看资料'; }
+        else if (act) {
+          /* BUG-069：非敏感资料的「查看资料」原先只改文案、没绑任何 handler */
+          act.dataset.zfMaterialOpen = m.id;
+          act.setAttribute('aria-expanded', 'false');
+          act.textContent = '查看资料';
+        }
         rl.appendChild(el);
       });
     }
@@ -4081,12 +4086,92 @@
     DELEGATED.unshift(['[data-jump-node]', function (el) { zoJump(el); }]);
     try { b13Fix(); } catch (e) { console.error(e); }
   }
+  /* ---- 批次十六：BUG-069 非敏感资料「查看资料」接通正文 ----
+     原先只有敏感资料挂了 data-reveal-material（走 fn_material_reveal + 留痕），
+     非敏感资料仅 act.textContent = '查看资料'，从未绑定任何 handler —— 死控件。
+     这里改成就地展开：正文直接取 v_materials 已返回的 body（敏感行是 null + content_masked），
+     纯读、零 RPC、零留痕；再点一次收起并还原按钮与徽标。 */
+  function zoMatById(id) {
+    var list = D.materials || [];
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
+    return null;
+  }
+
+  function zoMatBodyBox(el, m) {
+    var card = el.closest ? el.closest('.resource-card') : null;
+    var copy = card ? q('.resource-copy', card) : null;
+    if (!copy) return null;
+    var box = q('.zf-material-body', copy);
+    if (box) return box;
+    box = document.createElement('div');
+    box.className = 'zf-material-body';
+    box.style.cssText = 'margin-top:8px;padding:8px 10px;background:var(--surface-2);border-radius:7px;font-size:11px;line-height:1.6';
+    box.dataset.zfMaterialBodyId = m ? m.id : '';
+    copy.appendChild(box);
+    return box;
+  }
+
+  function zoMatToggle(el) {
+    var id = el.dataset.zfMaterialOpen;
+    var m = zoMatById(id);
+    if (!m) { toast('这条资料已不在本地数据里，请刷新后重试'); return; }
+    var box = zoMatBodyBox(el, m);
+    if (!box) return;
+    if (box.dataset.zfOpen === '1') {
+      /* 收起：整块移除，按钮与徽标回到原始态 */
+      box.remove();
+      el.textContent = '查看资料';
+      el.dataset.zfMaterialOpenState = 'closed';
+      el.setAttribute('aria-expanded', 'false');
+      el.focus();
+      return;
+    }
+    box.innerHTML = '';
+    var body = (m.body == null ? '' : String(m.body)) + '';
+    if (body.trim()) {
+      body.split(/\n+/).filter(function (t) { return t.trim(); }).forEach(function (t) {
+        var p = document.createElement('p');
+        p.style.margin = '0 0 4px';
+        p.textContent = t;
+        box.appendChild(p);
+      });
+    } else {
+      /* 敏感资料 body 被视图遮蔽、或这条资料本身没有正文：如实说，不伪造内容 */
+      var note = document.createElement('p');
+      note.style.margin = '0';
+      note.style.color = 'var(--muted,#7b8781)';
+      note.textContent = m.is_sensitive ? '这条资料含敏感内容，需点「本次查看」走揭示流程。' : '这条资料目前没有正文内容。';
+      box.appendChild(note);
+    }
+    box.dataset.zfOpen = '1';
+    el.textContent = '收起正文';
+    el.dataset.zfMaterialOpenState = 'open';
+    el.setAttribute('aria-expanded', 'true');
+  }
+
+  function zoMatCloseAll() {
+    /* 离开资料库就把展开过的正文块收掉：与「已揭示内容不留在 DOM 里」同一原则，
+       也让切页回来保持原始折叠态；纯本地 DOM 操作，不触任何请求。 */
+    qa('.zf-material-body').forEach(function (b) { if (b.parentNode) b.parentNode.removeChild(b); });
+    qa('[data-zf-material-open]').forEach(function (el) {
+      el.textContent = '查看资料';
+      el.dataset.zfMaterialOpenState = 'closed';
+      el.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function zoB16Init() {
+    DELEGATED.unshift(['[data-zf-material-open]', function (el) { zoMatToggle(el); }]);
+  }
+
   (function start() {
     ensureUiStyle();
     /* 批次十三：积压缺陷清理（全部运行时注入） */
     try { zoB13Init(); } catch (e) { console.error(e); }
     /* 批次十二：挂载入口/面板就位（全部运行时注入，index.html 不动） */
     try { extInit(); } catch (e) { console.error(e); }
+    /* 批次十六：BUG-069 非敏感资料「查看资料」接通正文 */
+    try { zoB16Init(); } catch (e) { console.error(e); }
     // 离开知识页即重遮：导航后重新按服务端数据渲染区块，已揭示内容不留在 DOM 里
     var U = window.ZF_UI;
     if (U && U.navigate) {
@@ -4097,6 +4182,7 @@
         /* 锁屏态不保留任何菜单高亮（inline navigate('lock') 会把「导出与安全」算作父级） */
         if (GATE.on) qa('.nav-item').forEach(function (n) { n.classList.remove('active'); });
         try { zoNavPlan(); } catch (e) { console.error(e); }
+        try { zoMatCloseAll(); } catch (e) { console.error(e); }
         if (!GATE.on && current.nodeId && D.blocks[current.nodeId]) { try { renderKnowledge(); } catch (e) { console.error(e); } }
       };
     }
