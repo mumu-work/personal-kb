@@ -81,6 +81,12 @@
       'body .badge.conflict{background:rgba(220,38,38,.1);color:#b91c1c;border:1px solid rgba(220,38,38,.25)}',
       'body .cycle-note{margin:0 0 10px;padding:8px 10px;border-radius:8px;background:rgba(220,38,38,.08);color:#b91c1c;font-size:12px;line-height:1.6}',
       '#nodeModal .field > span.form-hint{display:block;font-size:11px;font-weight:400;line-height:1.5;letter-spacing:0;text-transform:none;color:var(--muted,#7b8781);margin-top:4px}',
+      /* BUG-064：侧栏底部（备份提示 + 个人入口）常驻可见。
+         侧栏是 height:100vh + overflow-y:auto 的 flex 列，导航内容一高就把 .sidebar-bottom 顶到折叠线下，
+         默认滚动位置下个人入口只剩几像素、点不到。改为在滚动容器内 sticky 贴底：不新增 DOM、不随内容滚走 */
+      'body #sidebar{padding-bottom:12px;overscroll-behavior:contain}',
+      'body #sidebar .sidebar-bottom{position:sticky;bottom:0;z-index:6;margin-top:auto;background:var(--surface,#fffefa);padding-bottom:2px;box-shadow:0 -12px 18px -14px rgba(20,32,27,.22)}',
+      'body #sidebar .profile{border-top:1px solid var(--line,#e3e6df)}',
       /* BUG-063：菜单与复制面板样式常驻注入（原先寄生在 ensureGateStyle，只有锁屏时才加载）。
          侧栏 #zfProfileMenu 与顶栏 #zfTopMenu 共用 .zf-menu，一处定义两处生效 */
       '.zf-menu{position:fixed;z-index:120;min-width:208px;padding:6px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:12px;box-shadow:0 18px 44px rgba(20,32,27,.18),0 2px 6px rgba(20,32,27,.06);display:flex;flex-direction:column;gap:2px}',
