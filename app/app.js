@@ -3907,7 +3907,91 @@
     }
   }
 
-  /* ---- BUG-065：导航区单独滚动，回收站不再被底部常驻块压住 ---- */
+  /* ---- BUG-065：导航区单独滚动，回收站不再被底部常驻块压住 ----
+     根因不是 CSS，而是校正只跑了一次：start() 量的时候导航尚未溢出（dataset 记 −158），
+     底部块与徽标随后才定型，1280×800 下 #zfNavScroll 内容 518 / 视口 472，
+     默认 scrollTop=0 把末项「回收站」截在 644–678、容器下沿 645，
+     中心点 elementFromPoint 落到 .backup-note（压 27px）。
+     修法：定型后二次补偿 + 变化后重算——双 rAF 先量，ResizeObserver 盯视口与底部块，
+     MutationObserver 盯徽标文案；dataset 每次重算，不再留旧值。 */
+  var zoNavUserScrolled = false, zoNavFrame = null, zoNavObs = null, zoNavMut = null, zoNavBound = false;
+
+  function zoNavParts() {
+    var sb = document.querySelector('#sidebar');
+    if (!sb) return null;
+    var bottom = q('.sidebar-bottom', sb);
+    var w = document.getElementById('zfNavScroll');
+    if (!bottom || !w) return null;
+    return { sb: sb, bottom: bottom, w: w };
+  }
+
+  function zoNavMeasure() {
+    var p = zoNavParts();
+    if (!p) return null;
+    var all = p.w.querySelectorAll('[data-route]');
+    var last = all.length ? all[all.length - 1] : null;
+    if (!last) return null;
+    var wr = p.w.getBoundingClientRect(), lr = last.getBoundingClientRect(), br = p.bottom.getBoundingClientRect();
+    /* need>0：末项被滚动容器下沿截掉的像素数，正是要补的滚动量 */
+    var need = Math.round(lr.bottom - wr.bottom);
+    var overlap = Math.round(Math.min(lr.bottom, br.bottom) - Math.max(lr.top, br.top));
+    p.sb.dataset.zfNavOverlap = String(overlap);
+    p.sb.dataset.zfNavNeed = String(need);
+    p.sb.dataset.zfNavScroll = String(Math.round(p.w.scrollTop)) + '/' + String(Math.max(0, p.w.scrollHeight - p.w.clientHeight));
+    var hit = 'none';
+    try {
+      var el = document.elementFromPoint(Math.round(lr.left + lr.width / 2), Math.round(lr.top + lr.height / 2));
+      hit = !el ? 'none' : (last.contains(el) ? 'self' : el.tagName + (el.id ? '#' + el.id : ''));
+    } catch (e) {}
+    p.sb.dataset.zfNavHit = hit;
+    return { p: p, last: last, need: need, rect: lr };
+  }
+
+  function zoNavCorrect() {
+    var m = zoNavMeasure();
+    if (!m) return null;
+    /* 用户主动滚过就不再抢滚动条，只在布局变化（resize）时复位 */
+    if (m.need <= 0 || zoNavUserScrolled) return m;
+    var w = m.p.w;
+    var max = Math.max(0, w.scrollHeight - w.clientHeight);
+    var target = Math.min(max, Math.round(w.scrollTop) + m.need);
+    if (target > Math.round(w.scrollTop)) { try { w.scrollTop = target; } catch (e) {} }
+    return zoNavMeasure() || m;
+  }
+
+  function zoNavPlan() {
+    if (zoNavFrame != null) return;
+    var run = function () {
+      zoNavFrame = null;
+      try { zoNavCorrect(); } catch (e) { console.error(e); }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      /* 双 rAF：第一帧等样式/字体落定，第二帧量到的才是最终布局 */
+      zoNavFrame = requestAnimationFrame(function () { zoNavFrame = requestAnimationFrame(run); });
+    } else { zoNavFrame = setTimeout(run, 32); }
+  }
+
+  function zoNavBind() {
+    var p = zoNavParts();
+    if (!p) return;
+    if (!zoNavBound) {
+      zoNavBound = true;
+      ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (ev) {
+        p.w.addEventListener(ev, function () { zoNavUserScrolled = true; }, { passive: true });
+      });
+      window.addEventListener('resize', function () { zoNavUserScrolled = false; zoNavPlan(); });
+    }
+    if (typeof ResizeObserver === 'function' && !zoNavObs) {
+      zoNavObs = new ResizeObserver(function () { zoNavPlan(); });
+      zoNavObs.observe(p.bottom);
+      zoNavObs.observe(p.w);
+    }
+    if (typeof MutationObserver === 'function' && !zoNavMut) {
+      zoNavMut = new MutationObserver(function () { zoNavPlan(); });
+      zoNavMut.observe(p.w, { childList: true, subtree: true, characterData: true });
+    }
+  }
+
   function zoNavWrap() {
     var sb = document.querySelector('#sidebar');
     if (!sb) return;
@@ -3925,13 +4009,8 @@
       if (bottom) sb.insertBefore(w, bottom); else sb.appendChild(w);
       kids.forEach(function (k) { w.appendChild(k); });
     }
-    var last = w.querySelector('[data-route]:last-of-type') || (function () { var all = w.querySelectorAll('[data-route]'); return all.length ? all[all.length - 1] : null; })();
-    if (last && bottom) {
-      var lr = last.getBoundingClientRect(), br = bottom.getBoundingClientRect();
-      var overlap = Math.min(lr.bottom, br.bottom) - Math.max(lr.top, br.top);
-      sb.dataset.zfNavOverlap = String(Math.round(overlap));
-      if (overlap > 0) { try { w.scrollTop = w.scrollHeight; } catch (e) {} }
-    }
+    zoNavBind();
+    zoNavPlan();
   }
 
   function zoB13Style() {
@@ -3985,6 +4064,9 @@
   function zoB13Init() {
     try { zoB13Style(); } catch (e) { console.error(e); }
     try { zoNavWrap(); } catch (e) { console.error(e); }
+    /* BUG-065：启动后多补几拍。导航徽标/底部块是数据到达后才定型的，
+       只在 start() 量一次会把「尚未溢出」当结论（实测 1280×800 记 −158、真实需补 46px）。 */
+    [0, 240, 700, 1400].forEach(function (d) { setTimeout(function () { try { zoNavPlan(); } catch (e) { console.error(e); } }, d); });
     DELEGATED.unshift(['#searchPendingBtn', function () {
       zoPendingOnly = !zoPendingOnly;
       zoPaintChip();
@@ -4014,6 +4096,7 @@
         origNav(route);
         /* 锁屏态不保留任何菜单高亮（inline navigate('lock') 会把「导出与安全」算作父级） */
         if (GATE.on) qa('.nav-item').forEach(function (n) { n.classList.remove('active'); });
+        try { zoNavPlan(); } catch (e) { console.error(e); }
         if (!GATE.on && current.nodeId && D.blocks[current.nodeId]) { try { renderKnowledge(); } catch (e) { console.error(e); } }
       };
     }
