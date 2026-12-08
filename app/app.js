@@ -1914,7 +1914,25 @@
     var rt = tmpl(rl);
     if (rl && rt) {
       rl.innerHTML = '';
-      D.materials.forEach(function (m) {
+      var zoRows = (D.materials || []).filter(function (m) { return zoMatMatch(m, ZO_MAT_TYPE); });
+      if (!zoRows.length) {
+        /* 空结果如实说明，不伪造资料行 */
+        var zoEmpty = document.createElement('div');
+        zoEmpty.className = 'position-note';
+        zoEmpty.id = 'zfMatTypeEmpty';
+        var zoIc = document.createElement('span');
+        zoIc.innerHTML = '<svg><use href="#i-file"/></svg>';
+        var zoTx = document.createElement('span');
+        var zoSt = document.createElement('strong');
+        zoSt.textContent = '这一类还没有资料';
+        zoTx.appendChild(zoSt);
+        zoTx.appendChild(document.createTextNode(' ' + ((D.materials || []).length
+          ? ('资料库里共 ' + D.materials.length + ' 条，目前都还没有「类型」标记，归不到这一栏；类型字段补齐后会自动按类型列出。')
+          : '资料库里还没有任何资料。')));
+        zoEmpty.appendChild(zoIc); zoEmpty.appendChild(zoTx);
+        rl.appendChild(zoEmpty);
+      }
+      zoRows.forEach(function (m) {
         var el = rt.cloneNode(true);
         set(el, '.resource-copy strong', m.title);
         set(el, '.resource-copy small', (m.status || '未拆解') + ' · ' + when(m.created_at) + ' · ' + (m.is_sensitive ? '含敏感内容' : '公开'));
@@ -1933,6 +1951,7 @@
         }
         rl.appendChild(el);
       });
+      try { zoMatChipPaint(); } catch (e) { console.error(e); }
     }
   }
 
@@ -2774,7 +2793,9 @@
       API.inboxAdd(t).then(function () { q('#inboxInput').value = ''; }).then(afterWrite('已放入收件箱')).catch(fail);
     },
     '#heroSaveBtn': function () {
-      var t = val('#heroQuickInput'); if (!t) return;
+      /* 批次十八：原先空值直接 return，点了像按钮坏了；与 #addInboxBtn / #saveQuickNote 统一给提示并聚焦 */
+      var t = val('#heroQuickInput');
+      if (!t) { var hi = q('#heroQuickInput'); if (hi) hi.focus(); toast('先写一点内容再保存'); return; }
       API.inboxAdd(t).then(function () { q('#heroQuickInput').value = ''; }).then(afterWrite('已放入收件箱')).catch(fail);
     },
     '#saveQuickNote': function () {
@@ -4179,6 +4200,74 @@
     window.addEventListener('popstate', function () { try { zoMatCloseAll(); } catch (e) { console.error(e); } });
   }
 
+  /* ---------- 批次十八：资料库类型筛选 chip（原先 4 个 chip 无任何处理器） ----------
+     线上 v_materials 目前只返回 title/body/status/is_sensitive/created_at/content_masked，
+     **没有类型列**（已实测），所以这里按 type / material_type / kind 顺序探测行上的类型标记：
+     后端补上字段后这套筛选立刻生效，没有类型标记的行不会被硬塞进任何一类。 */
+  var ZO_MAT_TYPE = '';
+  var ZO_MAT_CHIPS = [
+    { key: '', label: '全部资料', words: [] },
+    { key: 'ai', label: 'AI 对话', words: ['ai', 'ai对话', 'ai 对话', '对话', 'chat'] },
+    { key: 'doc', label: '行业文档', words: ['doc', 'document', '文档', '行业文档', '行业'] },
+    { key: 'image', label: '图片附件', words: ['image', 'img', 'picture', 'photo', '图片', '附件', '图片附件'] }
+  ];
+
+  function zoMatRowType(m) {
+    var v = (m && (m.type || m.material_type || m.kind)) || '';
+    return String(v).trim().toLowerCase();
+  }
+
+  function zoMatMatch(m, key) {
+    if (!key) return true;
+    var t = zoMatRowType(m);
+    if (!t) return false;
+    var def = null;
+    for (var i = 0; i < ZO_MAT_CHIPS.length; i++) if (ZO_MAT_CHIPS[i].key === key) def = ZO_MAT_CHIPS[i];
+    if (!def) return false;
+    for (var j = 0; j < def.words.length; j++) if (t.indexOf(def.words[j]) >= 0) return true;
+    return false;
+  }
+
+  function zoMatChipPaint() {
+    var host = q('#resourceView .filter-chips');
+    if (!host) return;
+    var total = (D.materials || []).length;
+    qa('.chip', host).forEach(function (chip) {
+      var key = chip.dataset.zfMatType || '';
+      var label = null;
+      for (var i = 0; i < ZO_MAT_CHIPS.length; i++) if (ZO_MAT_CHIPS[i].key === key) label = ZO_MAT_CHIPS[i].label;
+      if (label == null) return;
+      var n = key ? (D.materials || []).filter(function (m) { return zoMatMatch(m, key); }).length : total;
+      chip.textContent = label + ' ' + n;
+      chip.classList.toggle('active', key === ZO_MAT_TYPE);
+      chip.setAttribute('aria-pressed', key === ZO_MAT_TYPE ? 'true' : 'false');
+    });
+  }
+
+  function zoMatChipSet(key) {
+    /* 与 #projectFilters / #pendingFilters 一致：组内互斥，只能有一个 active */
+    ZO_MAT_TYPE = key || '';
+    zoMatChipPaint();
+    try { renderInbox(); } catch (e) { console.error(e); }
+  }
+
+  function zoB18Init() {
+    var host = q('#resourceView .filter-chips');
+    if (host && !host.dataset.zfMatBound) {
+      qa('.chip', host).forEach(function (chip) {
+        var txt = (chip.textContent || '').trim();
+        var key = null;
+        for (var i = 0; i < ZO_MAT_CHIPS.length; i++) if (ZO_MAT_CHIPS[i].label === txt) key = ZO_MAT_CHIPS[i].key;
+        /* index.html 里这 4 个 chip 既无 data-* 也无处理器：类型标记由运行时注入 */
+        if (key == null) return;
+        chip.dataset.zfMatType = key;
+        chip.setAttribute('aria-pressed', key === '' ? 'true' : 'false');
+      });
+      host.dataset.zfMatBound = '1';
+    }
+    DELEGATED.unshift(['#resourceView .filter-chips .chip', function (el) { zoMatChipSet(el.dataset.zfMatType || ''); }]);
+  }
+
   function zoB16Init() {
     try { zoMatNavHook(); } catch (e) { console.error(e); }
     DELEGATED.unshift(['[data-zf-material-open]', function (el) { zoMatToggle(el); }]);
@@ -4192,6 +4281,8 @@
     try { extInit(); } catch (e) { console.error(e); }
     /* 批次十六：BUG-069 非敏感资料「查看资料」接通正文 */
     try { zoB16Init(); } catch (e) { console.error(e); }
+    /* 批次十八：资料库类型 chip 接通 + 计数 */
+    try { zoB18Init(); } catch (e) { console.error(e); }
     // 离开知识页即重遮：导航后重新按服务端数据渲染区块，已揭示内容不留在 DOM 里
     var U = window.ZF_UI;
     if (U && U.navigate) {
