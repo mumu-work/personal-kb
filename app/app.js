@@ -1440,6 +1440,83 @@
   function blockByType(nodeId, type) {
     return (D.blocks[nodeId] || []).filter(function (b) { return b.type === type; })[0];
   }
+  /* BUG-050：M3-F05~F08 单字段区块类型——同一节点每类只允许一条；
+     历史上已存多条时既不静默隐藏，也不让再新增第二条 */
+  var SINGLE_FIELD_TYPES = ['原大纲', '我的理解', '易混淆', '易混淆 / 对比', '例子与案例', '回答结论'];
+  function normBlockType(t) { return t === '易混淆' ? '易混淆 / 对比' : (t || ''); }
+  function sameTypeBlocks(nodeId, type) {
+    var nt = normBlockType(type);
+    return (D.blocks[nodeId] || []).filter(function (b) { return normBlockType(b.type) === nt; });
+  }
+  function isSingleFieldType(type) { return SINGLE_FIELD_TYPES.indexOf(normBlockType(type)) >= 0; }
+  /* 返回 true = 已被前置拦下（同类型已有区块，不再建第二条） */
+  function blockSingleFieldDuplicate(nodeId, type) {
+    if (!isSingleFieldType(type)) return false;
+    if (!sameTypeBlocks(nodeId, type).length) return false;
+    toast('该类型仅支持一条：' + normBlockType(type) + ' 已有区块，请在原区块上继续编辑，不再新建第二条');
+    return true;
+  }
+  /* 历史遗留的多条同类型区块：在区块头下方明示，别再「存进去却不显示」 */
+  function noteSingleFieldDupes(n) {
+    qa('#page-knowledge .zf-dup-note').forEach(function (x) { x.remove(); });
+    var map = { '原大纲': '#block-original', '我的理解': '#block-understanding', '易混淆 / 对比': '#block-compare',
+                '例子与案例': '#block-case', '回答结论': '#block-answer' };
+    Object.keys(map).forEach(function (key) {
+      var sec = q(map[key]); if (!sec) return;
+      var same = sameTypeBlocks(n.id, key);
+      if (same.length < 2) return;
+      var head = q('.block-head', sec); if (!head || !head.parentNode) return;
+      var note = document.createElement('div');
+      note.className = 'position-note zf-dup-note';
+      note.innerHTML = '<strong>该类型仅支持一条</strong> 当前检测到 ' + same.length + ' 条「' + key +
+        '」区块，本页只展示第一条，其余 ' + (same.length - 1) + ' 条不会显示——请合并到首条或删除多余区块。';
+      head.parentNode.insertBefore(note, head.nextSibling);
+    });
+  }
+  /* BUG-049：原大纲「解锁编辑」必须是真解锁——解除 locked、容器转可编辑、并纳入批量保存 */
+  var origUnlocked = false, origNodeId = null, importConfirmArmed = false;
+  function origSection() { return q('#block-original'); }
+  function origHost() { var s = origSection(); return s ? (q('.block-content', s) || q('.compare-wrap', s)) : null; }
+  function origLockBtn() {
+    var sec = origSection(); if (!sec) return null;
+    return q('.block-head [aria-label="解锁编辑"]', sec) || q('.block-head [aria-label="锁定原大纲"]', sec) ||
+      q('.block-head .block-actions .icon-btn:nth-of-type(2)', sec);
+  }
+  function applyOrigLock() {
+    var sec = origSection(), host = origHost(), btn = origLockBtn();
+    if (!sec || !host) return;
+    sec.classList.toggle('locked', !origUnlocked);
+    host.contentEditable = origUnlocked ? 'true' : 'false';
+    if (origUnlocked) host.classList.add('editable'); else host.classList.remove('editable');
+    var label = q('.block-head .lock-label', sec);
+    if (label) label.innerHTML = '<svg><use href="#i-lock"/></svg>' + (origUnlocked ? '已解锁编辑' : '只读保护');
+    if (btn) {
+      btn.removeAttribute('data-toast');
+      btn.setAttribute('aria-label', origUnlocked ? '锁定原大纲' : '解锁编辑');
+      btn.classList.toggle('active', origUnlocked);
+    }
+  }
+  function toggleOrigLock() {
+    var host = origHost(); if (!host) return;
+    if (!origUnlocked) {
+      origUnlocked = true; applyOrigLock();
+      try { host.focus(); } catch (e) {}
+      toast('原大纲已解锁，可直接编辑；改完点「保存」写入，再点一次锁图标可重新锁定');
+      return;
+    }
+    var n = nodeById(current.nodeId), b = n ? blockByType(n.id, '原大纲') : null;
+    var nowText = (host.innerText || '').replace(/\s+/g, '');
+    var oldText = ((b && b.content) || '').replace(/\s+/g, '');
+    if (b && nowText && nowText !== oldText) {
+      API.saveBlock(b.id, host.innerText.trim(), null).then(function () {
+        origUnlocked = false;
+        return loadAll().then(renderAll);
+      }).then(function () { toast('原大纲改动已保存，并重新锁定'); }).catch(fail);
+      return;
+    }
+    origUnlocked = false; applyOrigLock(); renderKnowledge();
+    toast(nowText ? '已重新锁定原大纲（内容无改动）' : '已重新锁定原大纲（空内容未写入）');
+  }
   /* BUG-030：新建节点弹窗的骨架是真实副作用（M3-F14），下拉文案 → 后端骨架键 */
   function skeletonKeyOf(text) {
     if (/^概念卡/.test(text)) return 'concept';
@@ -1528,6 +1605,9 @@
 
     var bOrig = blockByType(n.id, '原大纲');
     fillBlock('#block-original', bOrig, { title: (bOrig && bOrig.title) || '原大纲内容' });
+    /* BUG-049：换节点即回到「锁定只读」；同一节点内保留用户的解锁态 */
+    if (origNodeId !== n.id) { origNodeId = n.id; origUnlocked = false; }
+    applyOrigLock();
     var bUnd = blockByType(n.id, '我的理解');
     fillBlock('#block-understanding', bUnd, { title: (bUnd && bUnd.title) || '我的理解' });
     var bCmp = blockByType(n.id, '易混淆') || blockByType(n.id, '易混淆 / 对比');
@@ -1563,6 +1643,8 @@
         });
       }
     }
+    /* BUG-050：单字段类型若历史上已有多条，明示而不是静默隐藏 */
+    noteSingleFieldDupes(n);
     var pend = q('#block-pending .question-item');
     if (pend) {
       var items = (D.pending || []).filter(function (p) { return p.nodeId === n.id; });
@@ -2013,6 +2095,61 @@
   }
   /* ---------- 导入中心 ---------- */
   var lastPlan = null, lastReport = null;
+  /* 冲突清单：逐条列出导入行 + 候选落点，用户自己选，系统不猜（M2-F04 保守口径） */
+  function renderImportConflicts(list) {
+    var pv = q('#importPreview'); if (!pv) return;
+    var host = q('#zfImportConflicts');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'zfImportConflicts';
+      pv.appendChild(host);
+    }
+    host.innerHTML = '';
+    host.hidden = !list.length;
+    if (!list.length) return;
+    var head = document.createElement('div');
+    head.className = 'position-note';
+    head.innerHTML = '<strong>匹配键冲突 ' + list.length + ' 条</strong> 这些行在模块内撞了编号（或有同名歧义），系统不会自动落点：逐条指定落点后才会写入，未指定的行本次不导入。';
+    host.appendChild(head);
+    list.forEach(function (o, i) {
+      var row = document.createElement('div');
+      row.className = 'zf-conflict-row';
+      row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)';
+      var info = document.createElement('div');
+      info.style.cssText = 'flex:1 1 240px;min-width:200px';
+      info.innerHTML = '<strong>' + (i + 1) + '. ' + ((o.number ? o.number + ' ' : '') + o.title) +
+        '</strong><p style="font-size:11px;color:var(--muted);margin:2px 0 0">' +
+        (o.conflictReason === 'duplicate-title' ? '同模块同名标题多个命中' : '同模块同编号多个命中') +
+        ' · 候选 ' + o.candidates.length + ' 个 · 未指定落点则不落库</p>';
+      row.appendChild(info);
+      var sel = document.createElement('select');
+      sel.className = 'field';
+      sel.style.cssText = 'flex:0 1 260px;min-width:180px';
+      sel.dataset.zfConflictChoice = String(i);
+      var o0 = document.createElement('option');
+      o0.value = ''; o0.textContent = '未指定（本次不导入）'; sel.appendChild(o0);
+      o.candidates.forEach(function (c) {
+        var op = document.createElement('option');
+        op.value = c.id;
+        op.textContent = '并入已有节点：' + ((c.number ? c.number + ' ' : '') + c.title);
+        sel.appendChild(op);
+      });
+      sel.value = o.choice || '';
+      sel.addEventListener('change', function () {
+        o.choice = sel.value || null;
+        var arm = q('#zfConflictArmed', host);
+        if (arm) arm.textContent = '';
+      });
+      row.appendChild(sel);
+      host.appendChild(row);
+    });
+    var armed = document.createElement('p');
+    armed.id = 'zfConflictArmed';
+    armed.className = 'position-note';
+    armed.style.cssText = 'margin:8px 0 0';
+    armed.textContent = '';
+    host.appendChild(armed);
+  }
   async function buildPreview(strategy) {
     var text = (q('#importText') || {}).value || '';
     var P = window.TemplateParser || window.Parser;
@@ -2025,20 +2162,37 @@
       var hit = mods.filter(function (x) { return x.name === m.name; })[0];
       if (hit) targetModule = hit.module_id; else newModules.push(m);
     });
-    var ops = [], nodeByNumber = {}, upd = 0, cre = 0;
-    existing.forEach(function (n) { if (n.number) nodeByNumber[n.module_id + '|' + n.number] = n; });
+    /* 保守口径（M2-F04 优先）：编号在模块内唯一才自动匹配；同模块同编号 >1 时该行不自动落点，
+       进冲突清单由用户逐条指定，禁止静默取任意一条（旧实现是 nodeByNumber 后写覆盖前写） */
+    var ops = [], nodeByNumber = {}, upd = 0, cre = 0, conflictOps = [];
+    existing.forEach(function (n) {
+      if (!n.number) return;
+      var key = n.module_id + '|' + n.number;
+      (nodeByNumber[key] = nodeByNumber[key] || []).push(n);
+    });
     parsed.nodes.forEach(function (n) {
-      var matched = null;
-      if (n.number && targetModule) matched = nodeByNumber[targetModule + '|' + n.number] || null;
-      if (!matched && n.title && targetModule) matched = existing.filter(function (e) { return e.module_id === targetModule && e.title === n.title; })[0] || null;
-      if (matched) upd++; else cre++;
-      ops.push({
+      var matched = null, cands = [], reason = null;
+      if (n.number && targetModule) {
+        cands = nodeByNumber[targetModule + '|' + n.number] || [];
+        if (cands.length > 1) reason = 'duplicate-number';
+        else if (cands.length === 1) matched = cands[0];
+      }
+      if (!reason && !matched && n.title && targetModule) {
+        var same = existing.filter(function (e) { return e.module_id === targetModule && e.title === n.title; });
+        if (same.length > 1) { reason = 'duplicate-title'; cands = same; }
+        else if (same.length === 1) matched = same[0];
+      }
+      var op = {
         tmp: n.tmp, moduleId: targetModule, moduleTmp: n.moduleTmp, parentTmp: n.parentTmp,
         parentId: matched ? matched.parent_id : null, number: n.number, title: n.title,
-        status: n.status, tags: n.tags || [], mode: matched ? 'update' : 'create',
-        targetId: matched ? matched.id : null,
+        status: n.status, tags: n.tags || [], mode: reason ? 'conflict' : (matched ? 'update' : 'create'),
+        targetId: matched ? matched.id : null, choice: null, conflictReason: reason,
+        candidates: cands.map(function (c) { return { id: c.id, title: c.title, number: c.number, parentId: c.parent_id }; }),
         blocks: n.blocks.map(function (b) { return { type: b.type, title: b.title, content: b.content, hash: b.hash, sensitive: !!b.sensitive }; })
-      });
+      };
+      if (reason) { conflictOps.push(op); return; }
+      if (matched) upd++; else cre++;
+      ops.push(op);
     });
     var relOps = [];
     parsed.relations.forEach(function (r) {
@@ -2048,12 +2202,13 @@
     var plan = {
       strategy: strategy || 'append',
       createModules: newModules.map(function (m) { return { tmp: m.tmp, name: m.name, intro: m.intro }; }),
-      nodeOps: ops, relationOps: relOps,
+      nodeOps: ops, conflictOps: conflictOps, relationOps: relOps,
       newPending: parsed.unrecognized.map(function (u) { return { text: u.text, reason: u.reason }; }),
       digest: P.hash ? P.hash(text) : null, summary: '粘贴导入 · ' + text.length + ' 字符'
     };
     lastPlan = plan;
     lastReport = {
+      conflicts: conflictOps.length,
       modules: newModules.length, newNodes: cre, updateNodes: upd,
       blockWrites: ops.reduce(function (a, o) { return a + o.blocks.length; }, 0),
       relationMatches: relOps.filter(function (r) { return r.toId; }).length,
@@ -2064,6 +2219,18 @@
     [cre, upd, lastReport.relationMatches, lastReport.unrecognized].forEach(function (v, i) {
       if (metrics[i]) metrics[i].textContent = String(v);
     });
+    /* 冲突指标（运行时注入，不改 index.html） */
+    var mBox = q('#importPreview .preview-metrics'), cMet = q('#zfConflictMetric');
+    if (mBox && !cMet) {
+      cMet = document.createElement('div');
+      cMet.className = 'preview-metric';
+      cMet.id = 'zfConflictMetric';
+      cMet.innerHTML = '<strong>0</strong><span>匹配键冲突（需逐条指定）</span>';
+      mBox.appendChild(cMet);
+    }
+    var cStrong = cMet ? q('strong', cMet) : null;
+    if (cStrong) cStrong.textContent = String(conflictOps.length);
+    renderImportConflicts(conflictOps);
     var tree = q('#importPreview .preview-tree');
     var rowT = tmpl(tree);
     if (tree && rowT) {
@@ -2085,6 +2252,16 @@
         if (spans[0]) spans[0].textContent = (o.number ? o.number + ' ' : '') + o.title;
         var bdg = q('.badge', el);
         if (bdg) { bdg.textContent = o.mode === 'update' ? '更新' : '新建'; bdg.className = 'badge ' + (o.mode === 'update' ? 'amber' : 'green'); }
+        tree.appendChild(el);
+      });
+      conflictOps.forEach(function (o) {
+        var el = rowT.cloneNode(true);
+        el.className = 'preview-row indent';
+        var spans = qa('span', el);
+        if (spans[0]) spans[0].textContent = (o.number ? o.number + ' ' : '') + o.title;
+        var bdg = q('.badge', el);
+        if (bdg) { bdg.textContent = '匹配键冲突'; bdg.className = 'badge red'; }
+        el.dataset.zfConflictRow = o.tmp || o.title;
         tree.appendChild(el);
       });
     }
@@ -2584,16 +2761,46 @@
       buildPreview('append').then(function (plan) {
         if (!plan) return;
         qa('#importStepper .step').forEach(function (s, i) { s.classList.toggle('active', i === 1); s.classList.toggle('done', i === 0); });
-        toast('解析完成：新建 ' + lastReport.newNodes + '、更新 ' + lastReport.updateNodes + '、未识别 ' + lastReport.unrecognized);
+        toast('解析完成：新建 ' + lastReport.newNodes + '、更新 ' + lastReport.updateNodes +
+              (lastReport.conflicts ? '、匹配键冲突 ' + lastReport.conflicts + '（需逐条指定落点）' : '') +
+              '、未识别 ' + lastReport.unrecognized);
       }).catch(fail);
     },
     '#confirmImportBtn': function () {
       if (!lastPlan) { toast('请先生成导入预览'); return; }
       var active = q('#strategyOptions .strategy-option.active');
       lastPlan.strategy = active && /填补/.test(active.textContent) ? 'fill' : active && /替换/.test(active.textContent) ? 'replace' : 'append';
+      var confs = (lastPlan.conflictOps || []).slice();
+      var unresolved = confs.filter(function (c) { return !c.choice; });
+      /* 冲突闸门：还有没指定落点的行 → 明确提示 + 二次确认，绝不默认取任一节点 */
+      if (unresolved.length && !importConfirmArmed) {
+        importConfirmArmed = true;
+        setTimeout(function () {
+          importConfirmArmed = false;
+          var armed = q('#zfConflictArmed');
+          if (armed) armed.textContent = '';
+        }, 8000);
+        var armed2 = q('#zfConflictArmed');
+        if (armed2) armed2.textContent = '还有 ' + unresolved.length + ' 条冲突未指定落点：这些行本次不会写入；确认只导入其余行，请再点一次「确认导入」。';
+        toast('还有 ' + unresolved.length + ' 条「匹配键冲突」未指定落点：本次不写入这些行，再点一次确认才导入其余 ' +
+              ((lastPlan.nodeOps || []).length) + ' 行');
+        return;
+      }
+      importConfirmArmed = false;
+      /* 已指定落点的冲突行按用户选择落库，并带 confirmed:true 让服务端放行这一条 */
+      confs.forEach(function (c) {
+        if (!c.choice) return;
+        c.mode = 'update'; c.targetId = c.choice; c.confirmed = true;
+        lastPlan.nodeOps.push(c);
+      });
+      lastPlan.conflictOps = unresolved;
       API.applyImport(lastPlan).then(function (r) {
         lastPlan = null;
-        toast('导入完成：批次 ' + String((r && r.batch) || r || '').slice(0, 8) + '，可按批次撤销');
+        var batchId = r && (r.batchId || r.batch);
+        var extra = [];
+        if (r && r.conflicts && r.conflicts.length) extra.push('服务端拦下 ' + r.conflicts.length + ' 条冲突行（未写入）');
+        if (r && r.skipped) extra.push('跳过 ' + r.skipped);
+        toast('导入完成：批次 ' + String(batchId || '').slice(0, 8) + '，可按批次撤销' + (extra.length ? '；' + extra.join('、') : ''));
       }).then(afterWrite('')).catch(fail);
     },
     '#standardAnswerBtn': function () { toast('标准答案版本能力待接入（缺口清单）'); },
@@ -2603,6 +2810,8 @@
       var btn = q('#editNodeBtn');
       var editing = btn.classList.toggle('editing');
       qa('#page-knowledge .editable').forEach(function (a) { a.contentEditable = editing ? 'true' : 'false'; });
+      /* BUG-049：上面的批量开关会统一改写 contentEditable，这里把原大纲的解锁态重新同步回去（已解锁就仍可输入） */
+      applyOrigLock();
       /* BUG-039：遮蔽区块进入编辑态时清掉占位卡、改挂一条不可编辑的提示条（在容器外，不会进提交值）；
          正文在点击「本次揭示」之前始终不显示。此前这里整个区块被提前 return 掉，标识不绑、保存静默跳过 */
       qa('#page-knowledge .knowledge-block .block-content.editable').forEach(function (el) {
@@ -2637,8 +2846,11 @@
             return;
           }
           if (id) saves.push(API.saveBlock(id, text, null));
-          /* BUG-033：空态区块首次录入 → 建区块（fn_block_create，空内容仍被后端拦住） */
-          else saves.push(API.createBlock(current.nodeId, { type: newType, title: el.dataset.newTitle || null, content: text }));
+          /* BUG-033：空态区块首次录入 → 建区块（fn_block_create，空内容仍被后端拦住）
+             BUG-050：单字段类型已有区块时前置拦截，不建第二条（服务端 fn_block_create 同口径兜底） */
+          else if (!blockSingleFieldDuplicate(current.nodeId, newType)) {
+            saves.push(API.createBlock(current.nodeId, { type: newType, title: el.dataset.newTitle || null, content: text }));
+          }
         });
         var maskedNote = maskedSkips.length ? (maskedSkips.join('、') + ' 处于遮罩态、未改动，已保留原文') : '';
         if (!saves.length) {
@@ -2677,6 +2889,10 @@
   }
 
   var DELEGATED = [
+    /* BUG-049：原大纲锁图标点击 = 真解锁 / 真锁定（先于 index.html 里的 data-toast 通用处理接管） */
+    ['#block-original .block-head [aria-label="解锁编辑"], #block-original .block-head [aria-label="锁定原大纲"]', function () {
+      toggleOrigLock();
+    }],
     ['#compareAnswersBtn', function () { toast('面试表暂无场次与问答，无法对比；接入后在此展开'); }],
     ['[data-zf-reveal]', function (el) {
       var id = el.dataset.zfReveal;
