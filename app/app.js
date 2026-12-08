@@ -16,7 +16,7 @@
   function toast(msg) { var u = ui(); if (u.toast) u.toast(msg); else console.log(msg); }
 
   /* ---------- 未登录硬门禁：无会话时只留锁屏页，外壳可见但不可交互 ---------- */
-  var GATE = { on: false, css: false, menu: null };
+  var GATE = { on: false, css: false, menu: null, top: null };
   function closestOf(t, sel) { return (t && t.closest) ? t.closest(sel) : null; }
   function inLock(t) { return !!closestOf(t, '#page-lock'); }
   function setInert(el, on) {
@@ -42,7 +42,14 @@
       '.zf-menu-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:0;background:transparent;border-radius:9px;color:var(--text-2,#42524c);font:inherit;font-size:12.5px;line-height:1.3;cursor:pointer;text-align:left}',
       '.zf-menu-item:hover{background:var(--surface-2,#f8f8f3);color:var(--text,#20302a)}',
       '.zf-menu-item svg{width:16px;height:16px;flex:0 0 auto;color:var(--muted,#7b8781)}',
-      '.zf-menu-item small{margin-left:auto;color:var(--muted,#7b8781);font-size:10.5px}'
+      '.zf-menu-item small{margin-left:auto;color:var(--muted,#7b8781);font-size:10.5px}',
+      /* BUG-052：自动复制被浏览器拦下时的手动复制面板 */
+      '.zf-copy-panel{position:fixed;z-index:130;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 64px);padding:16px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:14px;box-shadow:0 24px 64px rgba(20,32,27,.24);display:flex;flex-direction:column;gap:10px}',
+      '.zf-copy-panel[hidden]{display:none!important}',
+      '.zf-copy-panel h3{margin:0;font-size:14px;color:var(--text,#20302a)}',
+      '.zf-copy-panel p{margin:0;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.6}',
+      '.zf-copy-panel textarea{width:100%;min-height:220px;max-height:calc(100vh - 260px);resize:vertical;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text,#20302a);background:var(--surface-2,#f8f8f3);border:1px solid var(--line,#e3e6df);border-radius:10px;padding:10px}',
+      '.zf-copy-panel .zf-copy-actions{display:flex;justify-content:flex-end;gap:9px}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
   }
@@ -174,8 +181,10 @@
     if (more) more.setAttribute('aria-expanded', 'true');
   }
   async function doLogout() {
-    closeProfileMenu();
-    var btn = q('#zfLogoutBtn'); if (btn) btn.disabled = true;
+    closeProfileMenu(); closeTopMenu();
+    var btn = q('#zfLogoutBtn'), tbtn = q('#zfTopMenuLogout');
+    if (btn) btn.disabled = true;
+    if (tbtn) tbtn.disabled = true;
     try { await Promise.resolve(API.signOut()); } catch (e) {}
     try { localStorage.removeItem('zf.session.v1'); } catch (e) {}
     schema = 'unknown';
@@ -183,6 +192,7 @@
     showLock('', { clearPrefill: true });
     toast('已退出登录，本地会话已清除');
     if (btn) btn.disabled = false;
+    if (tbtn) tbtn.disabled = false;
   }
 
   var TPL_CACHE = typeof WeakMap === 'function' ? new WeakMap() : null;
@@ -628,6 +638,8 @@
         chip.type = 'button';
         chip.className = 'zf-top-profile';
         chip.setAttribute('aria-label', '昵称与头像');
+        chip.setAttribute('aria-haspopup', 'true');
+        chip.setAttribute('aria-expanded', 'false');
         chip.innerHTML = '<span class="zf-avatar"></span><span class="zf-name"></span>';
         acts.insertBefore(chip, acts.firstChild);
       }
@@ -1474,7 +1486,7 @@
     });
   }
   /* BUG-049：原大纲「解锁编辑」必须是真解锁——解除 locked、容器转可编辑、并纳入批量保存 */
-  var origUnlocked = false, origNodeId = null, importConfirmArmed = false;
+  var origUnlocked = false, origNodeId = null, importConfirmArmed = false, importBusy = false;
   function origSection() { return q('#block-original'); }
   function origHost() { var s = origSection(); return s ? (q('.block-content', s) || q('.compare-wrap', s)) : null; }
   function origLockBtn() {
@@ -2538,6 +2550,152 @@
     refreshNodeNumberHint();
   }
 
+
+  /* ---------- BUG-052：导入中心「复制给 AI 的模板指令」 ----------
+     模板语法取自 parser.js 的字段白名单（原大纲/我的理解/易混淆/例子与案例/待确认/自定义）
+     与控制字段（关联/来源/状态/标签），层级规则取自 parseTemplate（# 模块、## 起为节点）。 */
+  var ZF_AI_PROMPT = [
+    '【知返 · 整理稿转换指令】',
+    '把下面这段原始内容，整理成「知返」可直接导入的结构化模板。只输出模板正文，不要解释、不要寒暄、不要前后说明，也不要用三反引号代码围栏包裹。',
+    '',
+    '一、层级（标题前 # 的数量表示层级）',
+    '- # 模块名：一个主题域，全文只出现一次',
+    '- ## 章节名：模块下的一级分类',
+    '- ### 节点标题、#### 子节点：逐层下钻，最多 6 个 #，不要跳级',
+    '- 标题写成「编号 标题」，编号形如 2.1.1；原文有编号就沿用，没有就只写标题',
+    '',
+    '二、节点下逐行写字段，一行一个，只写有内容的，不要留空字段占位',
+    '[位置说明] 这个节点解决什么问题、边界在哪',
+    '[我的理解] 用你自己的话写 2 到 4 句，不要照抄原文',
+    '[原大纲] 原文要点，可以多段，每段单独一行，行首不要加 # 或方括号',
+    '[易混淆] 容易混为一谈的概念与区别',
+    '[例子与案例] 具体例子或现场场景',
+    '[待确认] 还没想清楚、需要人去核实的点',
+    '[关联] 关联类型｜目标节点的编号或标题｜说明',
+    '[来源] 来源类型｜出处｜时间｜可信度',
+    '[状态] 未整理 / 整理中 / 已整理 / 待补充',
+    '[标签] 标签之间用顿号或空格分隔',
+    '',
+    '三、硬性要求',
+    '1. 一个节点只写一条 [我的理解]，同一字段行不要重复出现两次。',
+    '2. [关联] 必须是三段，用全角竖线 ｜ 分隔，第二段写清目标节点的编号或标题；写不出目标就先不写这一行。',
+    '3. [来源] 四段齐全，缺项统一写「待核实」。',
+    '4. 不要把对话痕迹写进模板，例如「好的」「以下是整理稿」「如需调整请告诉我」这类句子。',
+    '5. 不要编造原文没有的事实、数字和结论；拿不准的写进 [待确认]。',
+    '',
+    '四、以下是我的原始内容',
+    '（在此粘贴你的原始内容）'
+  ].join('\n');
+
+  /* 剪贴板写入：优先异步 Clipboard API；非安全上下文 / 权限被拒 → execCommand 兜底；都失败返回 false */
+  function zfCopyText(text) {
+    return new Promise(function (resolve) {
+      var settle = function (ok) { resolve(!!ok); };
+      var legacy = function () {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', 'readonly');
+        ta.setAttribute('aria-hidden', 'true');
+        ta.style.position = 'fixed';
+        ta.style.top = '0';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        var done = false;
+        try {
+          ta.focus();
+          ta.select();
+          if (ta.setSelectionRange) ta.setSelectionRange(0, ta.value.length);
+          done = !!(document.execCommand && document.execCommand('copy'));
+        } catch (e) { done = false; }
+        if (ta.parentNode) ta.parentNode.removeChild(ta);
+        settle(done);
+      };
+      /* window.isSecureContext 为 false（http 页面）时 clipboard API 不可用，直接降级 */
+      if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext !== false) {
+        try { navigator.clipboard.writeText(text).then(function () { settle(true); }, function () { legacy(); }); }
+        catch (e) { legacy(); }
+      } else { legacy(); }
+    });
+  }
+  function zfTagCopyBtn() {
+    var btn = q('#aiImportOptions .btn');
+    if (!btn) return null;
+    if (!btn.id) btn.id = 'zfCopyAiBtn';
+    if (btn.hasAttribute('data-toast')) btn.removeAttribute('data-toast');
+    btn.setAttribute('aria-label', '复制给 AI 的模板指令');
+    return btn;
+  }
+  function closeCopyPanel() {
+    var p = q('#zfCopyPanel');
+    if (p && p.parentNode) p.parentNode.removeChild(p);
+  }
+  function openCopyPanel(text) {
+    closeCopyPanel();
+    var box = document.createElement('div');
+    box.id = 'zfCopyPanel';
+    box.className = 'zf-copy-panel';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.innerHTML = '<h3>浏览器未放行自动复制，请手动复制</h3>' +
+      '<p>指令已全选在下框，按 Ctrl/Cmd + C 即可；也可以点「再试一次」让浏览器重新申请剪贴板权限。</p>' +
+      '<textarea readonly spellcheck="false"></textarea>' +
+      '<div class="zf-copy-actions"><button class="btn btn-sm" id="zfCopyClose"><span>关闭</span></button>' +
+      '<button class="btn btn-primary btn-sm" id="zfCopyRetry"><span>再试一次</span></button></div>';
+    document.body.appendChild(box);
+    var ta = q('textarea', box);
+    if (ta) {
+      ta.value = text;
+      try { ta.focus(); ta.select(); if (ta.setSelectionRange) ta.setSelectionRange(0, ta.value.length); } catch (e) {}
+    }
+  }
+  function zfCopyAiTemplate(retry) {
+    zfTagCopyBtn();
+    zfCopyText(ZF_AI_PROMPT).then(function (ok) {
+      if (ok) { closeCopyPanel(); toast('AI 模板指令已复制到剪贴板，可直接粘贴给任意 AI'); return; }
+      openCopyPanel(ZF_AI_PROMPT);
+      toast(retry ? '仍未拿到剪贴板权限，请在下框中手动复制' : '浏览器未放行自动复制，已改为手动复制');
+    });
+  }
+
+  /* ---------- A-08：右上角头像菜单（编辑昵称头像 / 退出登录） ---------- */
+  function closeTopMenu() {
+    if (!GATE.top || GATE.top.hidden) return;
+    GATE.top.hidden = true;
+    var chip = q('#zfTopProfile'); if (chip) chip.setAttribute('aria-expanded', 'false');
+  }
+  function ensureTopMenu() {
+    if (GATE.top) return GATE.top;
+    var menu = document.createElement('div');
+    menu.id = 'zfTopMenu';
+    menu.className = 'zf-menu';
+    menu.hidden = true;
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML =
+      '<button class="zf-menu-item" role="menuitem" id="zfTopMenuEdit">' + ZF_ICON_SETTINGS + '<span>编辑昵称头像</span></button>' +
+      '<button class="zf-menu-item" role="menuitem" id="zfTopMenuLogout">' + ZF_ICON_LOGOUT + '<span>退出登录</span></button>';
+    document.body.appendChild(menu);
+    window.addEventListener('resize', closeTopMenu);
+    window.addEventListener('scroll', closeTopMenu, true);
+    GATE.top = menu;
+    return menu;
+  }
+  function toggleTopMenu() {
+    closeProfileMenu();
+    var menu = ensureTopMenu(); if (!menu) return;
+    var chip = q('#zfTopProfile');
+    if (!menu.hidden) { closeTopMenu(); return; }
+    menu.hidden = false;
+    var r = chip ? chip.getBoundingClientRect() : { right: window.innerWidth - 16, top: 26, bottom: 64 };
+    var w = 208, left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+    var h = menu.offsetHeight;
+    var top = r.bottom + 8;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(top) + 'px';
+    if (chip) chip.setAttribute('aria-expanded', 'true');
+  }
+
   var CLICK = {
     '#unlockBtn': function () { doLogin(); },
     '#forgotLink': function () { authView('forgot'); },
@@ -2767,6 +2925,10 @@
       }).catch(fail);
     },
     '#confirmImportBtn': function () {
+      var cbtn = q('#confirmImportBtn');
+      /* BUG-053：在途锁——同帧双击 / 连点只允许发起一次 fn_apply_import，回执返回后才恢复按钮 */
+      if (importBusy) { toast('正在导入，请稍候'); return; }
+      if (cbtn && cbtn.disabled) return;
       if (!lastPlan) { toast('请先生成导入预览'); return; }
       var active = q('#strategyOptions .strategy-option.active');
       lastPlan.strategy = active && /填补/.test(active.textContent) ? 'fill' : active && /替换/.test(active.textContent) ? 'replace' : 'append';
@@ -2794,6 +2956,12 @@
         lastPlan.nodeOps.push(c);
       });
       lastPlan.conflictOps = unresolved;
+      importBusy = true;
+      if (cbtn) { cbtn.disabled = true; cbtn.setAttribute('aria-busy', 'true'); }
+      var releaseImport = function () {
+        importBusy = false;
+        if (cbtn) { cbtn.disabled = false; cbtn.removeAttribute('aria-busy'); }
+      };
       API.applyImport(lastPlan).then(function (r) {
         lastPlan = null;
         var batchId = r && (r.batchId || r.batch);
@@ -2801,7 +2969,7 @@
         if (r && r.conflicts && r.conflicts.length) extra.push('服务端拦下 ' + r.conflicts.length + ' 条冲突行（未写入）');
         if (r && r.skipped) extra.push('跳过 ' + r.skipped);
         toast('导入完成：批次 ' + String(batchId || '').slice(0, 8) + '，可按批次撤销' + (extra.length ? '；' + extra.join('、') : ''));
-      }).then(afterWrite('')).catch(fail);
+      }).then(afterWrite('')).catch(fail).then(releaseImport, releaseImport);
     },
     '#standardAnswerBtn': function () { toast('标准答案版本能力待接入（缺口清单）'); },
     '#saveNewProjectBtn': function () { toast('项目案例接口待接入（缺口清单），未做假写入'); },
@@ -2889,6 +3057,8 @@
   }
 
   var DELEGATED = [
+    /* BUG-052：AI 模板指令复制——先于 index.html 的 data-toast 假提示接管，真写剪贴板 */
+    ['#aiImportOptions .btn', function () { zfCopyAiTemplate(false); }],
     /* BUG-049：原大纲锁图标点击 = 真解锁 / 真锁定（先于 index.html 里的 data-toast 通用处理接管） */
     ['#block-original .block-head [aria-label="解锁编辑"], #block-original .block-head [aria-label="锁定原大纲"]', function () {
       toggleOrigLock();
@@ -2983,9 +3153,19 @@
       if (closestOf(t, '#zfProfileMore, #sidebar .profile .icon-btn.small')) { e.preventDefault(); e.stopPropagation(); toggleProfileMenu(); return; }
       if (closestOf(t, '#zfLogoutBtn')) { e.preventDefault(); e.stopPropagation(); doLogout(); return; }
       if (closestOf(t, '#zfProfileSettings')) { e.preventDefault(); e.stopPropagation(); closeProfileMenu(); openProfileModal(); return; }
-      if (closestOf(t, '#zfTopProfile')) { e.preventDefault(); e.stopPropagation(); openProfileModal(); return; }
+      /* A-08：右上角头像改为菜单入口（编辑昵称头像 / 退出登录） */
+      if (closestOf(t, '#zfTopProfile')) { e.preventDefault(); e.stopPropagation(); toggleTopMenu(); return; }
+      if (closestOf(t, '#zfTopMenuEdit')) { e.preventDefault(); e.stopPropagation(); closeTopMenu(); openProfileModal(); return; }
+      if (closestOf(t, '#zfTopMenuLogout')) { e.preventDefault(); e.stopPropagation(); doLogout(); return; }
+      if (closestOf(t, '#zfTopMenu')) { e.preventDefault(); e.stopPropagation(); return; }
       if (closestOf(t, '#zfProfileMenu')) { e.preventDefault(); e.stopPropagation(); return; }
-      closeProfileMenu();
+      /* BUG-052：手动复制面板自身的按钮与内部点击不外溢 */
+      if (closestOf(t, '#zfCopyPanel')) {
+        if (closestOf(t, '#zfCopyRetry')) { e.preventDefault(); e.stopPropagation(); zfCopyAiTemplate(true); return; }
+        if (closestOf(t, '#zfCopyClose')) { e.preventDefault(); e.stopPropagation(); closeCopyPanel(); return; }
+        e.preventDefault(); e.stopPropagation(); return;
+      }
+      closeProfileMenu(); closeTopMenu();
     }
     for (var i = 0; i < DELEGATED.length; i++) {
       var sel = DELEGATED[i][0], fn = DELEGATED[i][1];
@@ -3041,7 +3221,7 @@
       }
       return;
     }
-    if (e.key === 'Escape') closeProfileMenu();
+    if (e.key === 'Escape') { closeProfileMenu(); closeTopMenu(); closeCopyPanel(); }
   }, true);
 
   document.addEventListener('focusin', function (e) {
@@ -3091,6 +3271,7 @@
     applyUnlock();
     await loadProfile();
     renderAll();
+    zfTagCopyBtn();
     nav('dashboard');
     if (location.hash && location.hash.length > 1) nav(location.hash.slice(1));
   }
