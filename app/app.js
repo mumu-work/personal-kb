@@ -36,20 +36,9 @@
       'body.zf-locked .content{padding:0!important;max-width:none!important}',
       'body.zf-locked #page-lock{display:flex!important;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:24px 16px}',
       'body.zf-locked #page-lock .lock-page{min-height:0!important;width:100%}',
-      'body.zf-locked .nav-count{visibility:hidden}',
-      '.zf-menu{position:fixed;z-index:120;min-width:208px;padding:6px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:12px;box-shadow:0 18px 44px rgba(20,32,27,.18),0 2px 6px rgba(20,32,27,.06);display:flex;flex-direction:column;gap:2px}',
-      '.zf-menu[hidden]{display:none!important}',
-      '.zf-menu-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:0;background:transparent;border-radius:9px;color:var(--text-2,#42524c);font:inherit;font-size:12.5px;line-height:1.3;cursor:pointer;text-align:left}',
-      '.zf-menu-item:hover{background:var(--surface-2,#f8f8f3);color:var(--text,#20302a)}',
-      '.zf-menu-item svg{width:16px;height:16px;flex:0 0 auto;color:var(--muted,#7b8781)}',
-      '.zf-menu-item small{margin-left:auto;color:var(--muted,#7b8781);font-size:10.5px}',
-      /* BUG-052：自动复制被浏览器拦下时的手动复制面板 */
-      '.zf-copy-panel{position:fixed;z-index:130;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 64px);padding:16px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:14px;box-shadow:0 24px 64px rgba(20,32,27,.24);display:flex;flex-direction:column;gap:10px}',
-      '.zf-copy-panel[hidden]{display:none!important}',
-      '.zf-copy-panel h3{margin:0;font-size:14px;color:var(--text,#20302a)}',
-      '.zf-copy-panel p{margin:0;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.6}',
-      '.zf-copy-panel textarea{width:100%;min-height:220px;max-height:calc(100vh - 260px);resize:vertical;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text,#20302a);background:var(--surface-2,#f8f8f3);border:1px solid var(--line,#e3e6df);border-radius:10px;padding:10px}',
-      '.zf-copy-panel .zf-copy-actions{display:flex;justify-content:flex-end;gap:9px}'
+      'body.zf-locked .nav-count{visibility:hidden}'
+      /* BUG-063：菜单与复制面板的规则已移入常驻 UI 样式（ensureUiStyle）——
+         已登录态正常重载不经过锁屏，留在这里会出现「样式只在锁屏时才存在」的时机缺陷 */
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
   }
@@ -91,7 +80,22 @@
       /* 编号实时提示：.field>span 会把 span 当字段标签，这里按辅助说明覆写 */
       'body .badge.conflict{background:rgba(220,38,38,.1);color:#b91c1c;border:1px solid rgba(220,38,38,.25)}',
       'body .cycle-note{margin:0 0 10px;padding:8px 10px;border-radius:8px;background:rgba(220,38,38,.08);color:#b91c1c;font-size:12px;line-height:1.6}',
-      '#nodeModal .field > span.form-hint{display:block;font-size:11px;font-weight:400;line-height:1.5;letter-spacing:0;text-transform:none;color:var(--muted,#7b8781);margin-top:4px}'
+      '#nodeModal .field > span.form-hint{display:block;font-size:11px;font-weight:400;line-height:1.5;letter-spacing:0;text-transform:none;color:var(--muted,#7b8781);margin-top:4px}',
+      /* BUG-063：菜单与复制面板样式常驻注入（原先寄生在 ensureGateStyle，只有锁屏时才加载）。
+         侧栏 #zfProfileMenu 与顶栏 #zfTopMenu 共用 .zf-menu，一处定义两处生效 */
+      '.zf-menu{position:fixed;z-index:120;min-width:208px;padding:6px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:12px;box-shadow:0 18px 44px rgba(20,32,27,.18),0 2px 6px rgba(20,32,27,.06);display:flex;flex-direction:column;gap:2px}',
+      '.zf-menu[hidden]{display:none!important}',
+      '.zf-menu-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:0;background:transparent;border-radius:9px;color:var(--text-2,#42524c);font:inherit;font-size:12.5px;line-height:1.3;cursor:pointer;text-align:left}',
+      '.zf-menu-item:hover{background:var(--surface-2,#f8f8f3);color:var(--text,#20302a)}',
+      '.zf-menu-item svg{width:16px;height:16px;flex:0 0 auto;color:var(--muted,#7b8781)}',
+      '.zf-menu-item small{margin-left:auto;color:var(--muted,#7b8781);font-size:10.5px}',
+      /* BUG-052：自动复制被浏览器拦下时的手动复制面板 */
+      '.zf-copy-panel{position:fixed;z-index:130;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 64px);padding:16px;background:var(--surface,#fffefa);border:1px solid var(--line,#e3e6df);border-radius:14px;box-shadow:0 24px 64px rgba(20,32,27,.24);display:flex;flex-direction:column;gap:10px}',
+      '.zf-copy-panel[hidden]{display:none!important}',
+      '.zf-copy-panel h3{margin:0;font-size:14px;color:var(--text,#20302a)}',
+      '.zf-copy-panel p{margin:0;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.6}',
+      '.zf-copy-panel textarea{width:100%;min-height:220px;max-height:calc(100vh - 260px);resize:vertical;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text,#20302a);background:var(--surface-2,#f8f8f3);border:1px solid var(--line,#e3e6df);border-radius:10px;padding:10px}',
+      '.zf-copy-panel .zf-copy-actions{display:flex;justify-content:flex-end;gap:9px}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
   }
@@ -144,6 +148,7 @@
     var more = q('#zfProfileMore'); if (more) more.setAttribute('aria-expanded', 'false');
   }
   function ensureProfileMenu() {
+    ensureUiStyle();
     if (GATE.menu) return GATE.menu;
     var prof = q('#sidebar .profile'); if (!prof) return null;
     var more = q('.icon-btn.small', prof); if (!more) return null;
@@ -2631,6 +2636,7 @@
     if (p && p.parentNode) p.parentNode.removeChild(p);
   }
   function openCopyPanel(text) {
+    ensureUiStyle();
     closeCopyPanel();
     var box = document.createElement('div');
     box.id = 'zfCopyPanel';
@@ -2665,6 +2671,7 @@
     var chip = q('#zfTopProfile'); if (chip) chip.setAttribute('aria-expanded', 'false');
   }
   function ensureTopMenu() {
+    ensureUiStyle();
     if (GATE.top) return GATE.top;
     var menu = document.createElement('div');
     menu.id = 'zfTopMenu';
@@ -2942,10 +2949,14 @@
           var armed = q('#zfConflictArmed');
           if (armed) armed.textContent = '';
         }, 8000);
+        var otherRows = (lastPlan.nodeOps || []).length;
         var armed2 = q('#zfConflictArmed');
-        if (armed2) armed2.textContent = '还有 ' + unresolved.length + ' 条冲突未指定落点：这些行本次不会写入；确认只导入其余行，请再点一次「确认导入」。';
-        toast('还有 ' + unresolved.length + ' 条「匹配键冲突」未指定落点：本次不写入这些行，再点一次确认才导入其余 ' +
-              ((lastPlan.nodeOps || []).length) + ' 行');
+        if (armed2) armed2.textContent = otherRows
+          ? ('还有 ' + unresolved.length + ' 条冲突未指定落点：这些行本次不会写入；确认只导入其余行，请再点一次「确认导入」。')
+          : ('还有 ' + unresolved.length + ' 条冲突未指定落点：本次没有其他可写入的行，这些行本次都不会写入；确认放弃本次导入，请再点一次「确认导入」。');
+        toast(otherRows
+          ? ('还有 ' + unresolved.length + ' 条「匹配键冲突」未指定落点：本次不写入这些行，再点一次确认才导入其余 ' + otherRows + ' 行')
+          : ('还有 ' + unresolved.length + ' 条「匹配键冲突」未指定落点：这些行本次都不会写入，再点一次「确认导入」放弃本次导入'));
         return;
       }
       importConfirmArmed = false;
