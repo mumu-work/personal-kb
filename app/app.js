@@ -874,8 +874,7 @@
     if (sc) {
       var m = st.mastery || {};
       var b = qa('strong', sc);
-      if (b[0]) b[0].textContent = '全库体检：';
-      if (b[1]) b[1].textContent = '掌握状态：未学 ' + (m['未学'] || 0) + ' · 在学 ' + (m['在学'] || 0) + ' · 能讲清 ' + (m['能讲清'] || 0);
+      zoCov(sc, st);
     }
     var grid = q('#page-dashboard .module-grid');
     var card = tmpl(grid);
@@ -1748,7 +1747,7 @@
         var el = card.cloneNode(true);
         var other = r.from_node === n.id ? (r.to_title || r.to_node) : (r.from_title || r.from_node);
         set(el, '.relation-copy strong', other);
-        set(el, '.relation-copy small', r.type + ' · ' + (r.note || '双向同步'));
+        set(el, '.relation-copy small', zoDirPrefix(r) + r.type + ' · ' + (r.note || '双向同步'));
         grid.appendChild(el);
       });
     }
@@ -1770,7 +1769,7 @@
         var me = r.from_node === current.nodeId ? r.to_title : r.from_title;
         set(el, 'strong', me || (r.from_node === current.nodeId ? r.to_title : r.from_title));
         set(el, 'p', r.note || '（无说明）');
-        set(el, 'small', r.type + ' · ' + when(r.created_at));
+        set(el, 'small', zoDirPrefix(r) + r.type + ' · ' + when(r.created_at));
         list.appendChild(el);
       });
       var sm = q('.relation-group-head small', g);
@@ -1856,7 +1855,7 @@
         var el = tpl.cloneNode(true);
         set(el, '.snapshot-head h3', v.label || '进度快照');
         set(el, '.snapshot-head p', when(v.created_at) + ' · ' + (v.kind || 'manual'));
-        set(el, '.snapshot-bookmark span', '节点 ' + (v.node_count || 0) + ' · 区块 ' + (v.block_count || 0));
+        set(el, '.snapshot-bookmark span', '节点 ' + (v.node_count == null ? '—' : v.node_count) + ' · 区块 ' + (v.block_count == null ? '—' : v.block_count));
         host.appendChild(el);
       });
     }
@@ -2124,6 +2123,7 @@
       total += (list || []).length;
     }
     function filtered(list) {
+      if (zoPendingOnly) list = (list || []).filter(function (it) { var n = it && it.nodeId ? nodeById(it.nodeId) : null; return !!(n && n.status === '待确认'); });
       if (!fid) return list || [];
       return (list || []).filter(function (it) { return searchItemModule(it) === fid; });
     }
@@ -2141,7 +2141,7 @@
       if (fid) (legacy || []).forEach(function (it) { if (!searchItemModule(it)) unattributed += 1; });
       push(filtered(legacy));
     }
-    if (cnt) cnt.textContent = String(total);
+    if (cnt) cnt.textContent = String(total) + (zoPendingOnly ? '（仅待确认）' : '');
     if (!total) {
       var note = document.createElement('div');
       note.className = 'position-note';
@@ -2847,6 +2847,7 @@
         refreshNodeNumberHint();
         var m = ui().closeModals; if (m) m();
         var nid = r && r.id;
+        try { zoLinkDone(nid); } catch (e) { console.error(e); }
         if (!nid || skel === 'blank') return nid;
         /* BUG-030：骨架不再是前端占位——落区块标题、不写占位正文 */
         return API.applySkeleton(nid, skel).then(function (s) {
@@ -3299,6 +3300,7 @@
 
   /* ---------- 渲染与启动 ---------- */
   function renderAll() {
+    setTimeout(function () { try { b13Fix(); } catch (e) { console.error(e); } }, 0);
     try { renderDashboard(); } catch (e) { console.error(e); }
     try { renderModule(); } catch (e) { console.error(e); }
     try { renderKnowledge(); } catch (e) { console.error(e); }
@@ -3694,8 +3696,281 @@
     if (op) { extOpenRow(op.getAttribute('data-ext-open')); }
   }
 
+  /* ===== 批次十三：积压缺陷清理（055 / 056 / 057 / 058 / 059 / 062 / 065 / 067） =====
+     全部在运行时注入，index.html 一个字节不动。 */
+  var zoPendingOnly = false;
+  var zoLinkStash = null;
+  var zoBusy = {};
+
+  /* ---- BUG-056：体检条只从 fn_stats 取数，删掉 index.html 里写死的尾串（18/61/49） ---- */
+  function zoCov(sc, st) {
+    if (!sc || !st) return;
+    var m = st.mastery || {};
+    var nodes = st.nodes || (D.active ? D.active.length : 0);
+    var rel = (st.relations != null) ? st.relations : (D.relations ? D.relations.length : 0);
+    var mats = (st.materials != null) ? st.materials : (D.materials ? D.materials.length : null);
+    var pend = (st.pendingItems != null) ? st.pendingItems : (D.pending ? D.pending.length : 0);
+    var ing = (st.statusCounts && (st.statusCounts['整理中'] || st.statusCounts['整理中过久'])) || 0;
+    var t1 = m['未学'] || 0, t2 = m['在学'] || 0, t3 = m['能讲清'] || 0;
+    var sum = t1 + t2 + t3;
+    var html = '<span><strong>全库体检：</strong>关联节点 ' + nodes + ' · 引用资料 ' + (mats == null ? '—' : mats)
+      + ' · 整理中 ' + ing + ' · 待确认 ' + pend
+      + '　｜　<strong>掌握状态：</strong>未学 ' + t1 + ' · 在学 ' + t2 + ' · 能讲清 ' + t3
+      + '（三档合计 ' + sum + (sum === nodes ? '，与节点总数一致' : '，与节点总数 ' + nodes + ' 不一致') + '）</span>';
+    if (sc.innerHTML !== html) sc.innerHTML = html;
+    sc.dataset.zfSource = 'fn_stats';
+  }
+
+  /* ---- BUG-057：关联卡要有方向（A 侧看到的上游/下游，B 侧自动倒装） ---- */
+  function zoDir(r) {
+    var side = '';
+    if (current && current.nodeId) {
+      if (r && r.from_node === current.nodeId) side = 'from';
+      else if (r && r.to_node === current.nodeId) side = 'to';
+    }
+    if (r.type === '上游依赖') return side === 'to' ? '下游 →' : '上游 ←';
+    if (r.type === '下游延伸') return side === 'to' ? '上游 ←' : '下游 →';
+    return '';
+  }
+  function zoDirPrefix(r) { var d = zoDir(r); return d ? d + ' · ' : ''; }
+
+  /* ---- BUG-058：待连接行的创建目标 / 激活关联 ---- */
+  function zoLinkByIndex(i) { return (D.links && D.links[i]) ? D.links[i] : null; }
+  function zoCreateTarget(i) {
+    var l = zoLinkByIndex(i);
+    if (!l) { toast('这条待连接已不存在，请刷新后重试'); return; }
+    zoLinkStash = { index: i, text: l.target_text || '', from: l.from_node || null, type: l.type || '下游延伸', note: l.note || '' };
+    var ui = window.ZF_UI;
+    if (ui && ui.openModal) ui.openModal('nodeModal');
+    var t = q('#newNodeTitle');
+    if (t) { t.value = l.target_text || ''; t.focus(); }
+    var hint = q('#zfLinkHint');
+    if (!hint) {
+      var box = q('#nodeModal .field');
+      if (box && box.parentNode) { hint = document.createElement('p'); hint.id = 'zfLinkHint'; hint.className = 'form-hint'; box.parentNode.insertBefore(hint, box.nextSibling); }
+    }
+    if (hint) hint.textContent = '正在为待连接「' + (l.target_text || '') + '」创建目标节点，保存后自动建立关联。';
+  }
+  function zoLinkDone(nid) {
+    if (!zoLinkStash) return;
+    var st = zoLinkStash; zoLinkStash = null;
+    var hint = q('#zfLinkHint'); if (hint) hint.remove();
+    if (!st.from) { toast('节点已创建；该待连接缺少来源节点，关联未建立'); return; }
+    API.createRelation({ from: st.from, to: nid, type: st.type, note: st.note || '由待连接创建目标生成' })
+      .then(afterWrite('目标节点已创建，关联已建立')).catch(fail);
+  }
+  function zoActivate(i) {
+    var l = zoLinkByIndex(i);
+    if (!l) { toast('这条待连接已不存在，请刷新后重试'); return; }
+    if (!l.from_node) { toast('该待连接缺少来源节点，无法激活'); return; }
+    var title = l.target_text || '';
+    var target = null;
+    (D.active || []).forEach(function (n) { if (!target && n.title === title) target = n; });
+    if (!target) { toast('库里没有标题为「' + title + '」的节点，请先点「创建目标」建出来'); return; }
+    API.createRelation({ from: l.from_node, to: target.id, type: l.type || '下游延伸', note: l.note || '由待连接激活' })
+      .then(afterWrite('关联已激活：「' + (l.from_node_title || '来源') + '」与「' + title + '」')).catch(fail);
+  }
+
+  /* ---- BUG-062：版本「只读回看」接通 fn_version_view，只读、不回滚 ---- */
+  function zoVersionView(id) {
+    var box = q('#zfVersionView');
+    var list = q('#versionList');
+    if (!box) {
+      box = document.createElement('section');
+      box.id = 'zfVersionView';
+      box.className = 'panel';
+      box.style.cssText = 'margin-top:14px';
+      if (list && list.parentNode) list.parentNode.insertBefore(box, list);
+    }
+    box.innerHTML = '<div class="panel-head"><div><h2>版本只读回看</h2><p class="panel-sub">读取中…</p></div></div>';
+    API.versionDetail(id).then(function (v) {
+      v = v || {};
+      var p = v.payload || {};
+      var cnt = function (k) { return (p && p[k] && p[k].length != null) ? p[k].length : 0; };
+      var masked = (v.maskedBlocks && v.maskedBlocks.length != null) ? v.maskedBlocks.length : 0;
+      var tables = p && typeof p === 'object' ? Object.keys(p) : [];
+      var html = '<div class="panel-head"><div><h2>版本只读回看</h2>'
+        + '<p class="panel-sub">' + when(v.created_at) + ' · ' + (v.kind || 'manual') + ' · ' + (v.bytes ? Math.round(v.bytes / 1024) + ' KB' : '大小未知') + ' · ' + (v.label || '未命名') + '</p></div>'
+        + '<button class="btn btn-sm" data-zf-vclose>收起</button></div>'
+        + '<div class="coverage-strip" style="margin:0 0 10px"><span><strong>载荷：</strong>节点 ' + cnt('nodes') + ' · 区块 ' + cnt('blocks')
+        + ' · 关联 ' + cnt('relations') + ' · 待确认 ' + cnt('pending_items') + ' · 资料 ' + cnt('materials')
+        + '　｜　<strong>敏感区块：</strong>' + masked + ' 条（回看按遮罩态展示，正文不出服务端）</span></div>'
+        + '<div class="position-note"><span><strong>只读，不回滚</strong> 这里只呈现该版本在服务端保存的轮廓与计数，不做恢复操作；'
+        + '历史版本按 fn_version_list 返回的真实条目列出，' + (tables.length ? '载荷含 ' + tables.length + ' 张表。' : '载荷为空。') + '</span></div>';
+      box.innerHTML = html;
+      var c = q('[data-zf-vclose]', box);
+      if (c) c.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); box.remove(); }, true);
+    }).catch(function (e) {
+      box.innerHTML = '<div class="panel-head"><div><h2>版本只读回看</h2><p class="panel-sub">读取失败</p></div></div>'
+        + '<div class="position-note"><span><strong>未拿到该版本内容</strong> ' + ((e && e.message) || '接口未就绪') + '</span></div>';
+    });
+  }
+
+  /* ---- BUG-059：快照按钮改走 fn_create_version，落库后按真实条目重渲染 ---- */
+  function zoSaveSnapshot(el) {
+    if (zoBusy.snap) return;
+    zoBusy.snap = 1;
+    if (el) { el.disabled = true; el.setAttribute('aria-busy', 'true'); }
+    API.createVersion('进度快照', false).then(function (r) {
+      var id = r && (r.id || (r.version && r.version.id));
+      if (r && r.ok === false) throw new Error(r.message || '服务端未返回版本记录');
+      return afterWrite('进度快照已落库' + (id ? '（版本 ' + String(id).slice(0, 8) + '）' : ''))(r);
+    }).catch(function (e) {
+      toast('快照保存失败：' + ((e && e.message) || e));
+    }).then(function () {
+      zoBusy.snap = 0;
+      var b = q('[data-save-snapshot]'); if (b) { b.disabled = false; b.removeAttribute('aria-busy'); }
+    });
+  }
+
+  /* ---- 待确认：标记 + 跳回出处（用户报的「无法标记 / 来处看不到」） ---- */
+  function zoResolve(el) {
+    var id = el.dataset.resolvePending;
+    if (!id || zoBusy['p' + id]) return;
+    zoBusy['p' + id] = 1;
+    el.disabled = true;
+    var row = el.closest ? el.closest('.full-list-item, .inbox-item') : null;
+    if (row) { row.dataset.zfResolving = '1'; }
+    API.resolvePending({ id: id }).then(function (r) {
+      var left = r && r.remaining;
+      toast('已确认该条' + (left == null ? '' : '，剩余待确认 ' + left + ' 条'));
+      return loadAll().then(function () { renderAll(); zoAfterPending(); });
+    }).catch(function (e) {
+      el.disabled = false;
+      if (row) delete row.dataset.zfResolving;
+      var why = (e && e.message) || '接口失败';
+      toast((/不存在或已处理/.test(why) ? '这一条已被处理过（可能刚在别处确认了），清单已刷新' : '标记失败：' + why));
+      return loadAll().then(renderAll);
+    }).then(function () { delete zoBusy['p' + id]; });
+  }
+  function zoAfterPending() {
+    try { b13Fix(); } catch (e) {}
+  }
+  function zoJump(el) {
+    var nid = el.dataset.jumpNode || '';
+    var pid = el.dataset.jumpPending || '';
+    if (nid) {
+      var n = nodeById(nid);
+      if (n) { current.moduleId = n.module_id; openNode(nid); return; }
+      toast('出处节点已不存在（可能已删除），可在回收站按编号找回');
+      nav('inbox'); return;
+    }
+    var p = null;
+    (D.pending || []).forEach(function (x) { if (!p && String(x.id) === String(pid)) p = x; });
+    nav(pid && p && p.sourceType === 'inbox' ? 'inbox' : 'pending');
+    setTimeout(function () {
+      var host = q('#pendingFullList');
+      var rows = host ? qa('.full-list-item', host) : [];
+      var hit = null;
+      rows.forEach(function (r) { if (String(r.dataset.zfPendingId || '') === String(pid)) hit = r; });
+      if (!hit && rows.length) {
+        var idx = (D.pending || []).findIndex ? (D.pending || []).findIndex(function (x) { return String(x.id) === String(pid); }) : -1;
+        hit = idx >= 0 ? rows[idx] : null;
+      }
+      if (hit) { hit.scrollIntoView({ block: 'center' }); hit.dataset.zfFlash = '1'; }
+      else toast(p ? '该条在清单里未定位到行，已回到待确认页' : '这条记录已不在清单中（可能刚被处理）');
+    }, 60);
+  }
+
+  /* ---- BUG-055：只看待确认 chip 真的过滤搜索结果 ---- */
+  function zoPaintChip() {
+    var c = q('#searchPendingBtn');
+    if (!c) return;
+    if (zoPendingOnly) c.classList.add('active'); else c.classList.remove('active');
+    c.textContent = zoPendingOnly ? '只看待确认（已筛选）' : '只看待确认';
+  }
+
+  /* ---- 统一收尾修正（渲染后） ---- */
+  function b13Fix() {
+    zoCov(q('#page-dashboard .coverage-strip'), D.stats || {});
+    zoPaintChip();
+    var pp = q('#page-relations [data-tab-panel-id="pending"]');
+    if (pp && D.links && D.links.length) {
+      var rows = qa('.full-list-item', pp);
+      rows.forEach(function (row, i) {
+        if (!D.links[i]) return;
+        var b = qa('.btn', row);
+        if (b[0]) { b[0].disabled = false; b[0].dataset.zoCreateLink = String(i); b[0].textContent = '创建目标'; }
+        if (b[1]) { b[1].disabled = false; b[1].dataset.zoActivateLink = String(i); b[1].textContent = '激活关联'; }
+      });
+    }
+    var ph = q('#pendingFullList');
+    if (ph) {
+      var p1 = qa('.full-list-item', ph);
+      p1.forEach(function (row, i) {
+        if (!(D.pending || [])[i]) return;
+        row.dataset.zfPendingId = String(D.pending[i].id);
+        var jb = q('[data-jump-node]', row);
+        if (jb) jb.dataset.jumpPending = String(D.pending[i].id);
+      });
+    }
+  }
+
+  /* ---- BUG-065：导航区单独滚动，回收站不再被底部常驻块压住 ---- */
+  function zoNavWrap() {
+    var sb = document.querySelector('#sidebar');
+    if (!sb) return;
+    var bottom = q('.sidebar-bottom', sb);
+    var w = document.getElementById('zfNavScroll');
+    if (!w) {
+      w = document.createElement('div');
+      w.id = 'zfNavScroll';
+      var kids = [];
+      for (var i = 0; i < sb.children.length; i++) {
+        var el = sb.children[i];
+        if (el === bottom) continue;
+        if (el.classList && (el.classList.contains('nav-label') || el.classList.contains('nav-group'))) kids.push(el);
+      }
+      if (bottom) sb.insertBefore(w, bottom); else sb.appendChild(w);
+      kids.forEach(function (k) { w.appendChild(k); });
+    }
+    var last = w.querySelector('[data-route]:last-of-type') || (function () { var all = w.querySelectorAll('[data-route]'); return all.length ? all[all.length - 1] : null; })();
+    if (last && bottom) {
+      var lr = last.getBoundingClientRect(), br = bottom.getBoundingClientRect();
+      var overlap = Math.min(lr.bottom, br.bottom) - Math.max(lr.top, br.top);
+      sb.dataset.zfNavOverlap = String(Math.round(overlap));
+      if (overlap > 0) { try { w.scrollTop = w.scrollHeight; } catch (e) {} }
+    }
+  }
+
+  function zoB13Style() {
+    if (document.getElementById('zfB13Style')) return;
+    var st = document.createElement('style');
+    st.id = 'zfB13Style';
+    st.textContent = [
+      'body #sidebar{overflow:hidden}',
+      'body #zfNavScroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:0}',
+      'body #sidebar .sidebar-bottom{position:static;margin-top:6px;box-shadow:0 -8px 14px -12px rgba(20,32,27,.18)}',
+      'body #sidebar .nav-group .nav-item{padding-top:5px;padding-bottom:5px;min-height:34px}',
+      'body #sidebar .nav-label{margin:6px 0 2px}',
+      '#searchPendingBtn.active{background:var(--green-soft,#e7f3ec);border-color:var(--green,#1f7a4d);color:var(--green-ink,#14563a)}',
+      '.full-list-item[data-zf-flash="1"]{box-shadow:0 0 0 2px rgba(31,122,77,.45) inset;transition:box-shadow .4s}',
+      '.full-list-item[data-zf-resolving="1"]{opacity:.6}'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
+
+  function zoB13Init() {
+    try { zoB13Style(); } catch (e) { console.error(e); }
+    try { zoNavWrap(); } catch (e) { console.error(e); }
+    DELEGATED.unshift(['#searchPendingBtn', function () {
+      zoPendingOnly = !zoPendingOnly;
+      zoPaintChip();
+      var inp = q('#mainSearchInput');
+      renderSearch(inp ? inp.value : '');
+    }]);
+    DELEGATED.unshift(['[data-zo-create-link]', function (el) { zoCreateTarget(Number(el.dataset.zoCreateLink)); }]);
+    DELEGATED.unshift(['[data-zo-activate-link]', function (el) { zoActivate(Number(el.dataset.zoActivateLink)); }]);
+    DELEGATED.unshift(['[data-rollback]', function (el) { zoVersionView(el.dataset.rollback); }]);
+    DELEGATED.unshift(['[data-save-snapshot]', function (el) { zoSaveSnapshot(el); }]);
+    DELEGATED.unshift(['[data-resolve-pending]', function (el) { zoResolve(el); }]);
+    DELEGATED.unshift(['[data-jump-node]', function (el) { zoJump(el); }]);
+    try { b13Fix(); } catch (e) { console.error(e); }
+  }
   (function start() {
     ensureUiStyle();
+    /* 批次十三：积压缺陷清理（全部运行时注入） */
+    try { zoB13Init(); } catch (e) { console.error(e); }
     /* 批次十二：挂载入口/面板就位（全部运行时注入，index.html 不动） */
     try { extInit(); } catch (e) { console.error(e); }
     // 离开知识页即重遮：导航后重新按服务端数据渲染区块，已揭示内容不留在 DOM 里
