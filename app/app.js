@@ -3882,6 +3882,7 @@
 
   /* ---- 统一收尾修正（渲染后） ---- */
   function b13Fix() {
+    try { zoDict(); } catch (e) { console.error(e); }
     zoCov(q('#page-dashboard .coverage-strip'), D.stats || {});
     zoPaintChip();
     var pp = q('#page-relations [data-tab-panel-id="pending"]');
@@ -3948,6 +3949,37 @@
       '.full-list-item[data-zf-resolving="1"]{opacity:.6}'
     ].join('\n');
     document.head.appendChild(st);
+  }
+
+  /* ===== 批次十四：类型字典面板清理（用户拍板「删」） =====
+     只删假实现：写死的字典表、假的「新增字典项」、死徽章；模型版本改读 fn_stats.schemaVersion。 */
+  function zoDict() {
+    var panel = q('[data-tab-panel-id="dictionary"]');
+    if (!panel) return;
+    var wrap = panel.querySelector('.data-table-wrap');
+    if (wrap) wrap.remove();
+    var add = panel.querySelector('button[data-toast]');
+    if (add) add.remove();
+    var note = panel.querySelector('.dictionary-note');
+    if (note) note.innerHTML = '<span>当前没有字典表：区块类型、关联类型、对象类型都由代码白名单固定（后端 fn_block_create / fn_relation_create 校验），改类型需要改脚本、不走界面配置。下面只剩两项真实读数。</span>';
+    var head = panel.querySelector('.section-title small');
+    if (head) head.textContent = '只有真实读数，无假字典';
+    var cards = panel.querySelectorAll('.access-card');
+    var sv = (D.stats && D.stats.schemaVersion) || null;
+    if (cards[0]) {
+      var h = q('h3', cards[0]), p = q('p', cards[0]);
+      if (h) h.textContent = '模型版本';
+      if (p) p.textContent = sv
+        ? 'schema_version · 线上 fn_stats 返回 v' + sv + '（每次加载实时读取，不写死）。'
+        : 'schema_version · 本次未取到（fn_stats 无该字段），不显示猜测值。';
+      cards[0].dataset.zfSchema = sv ? String(sv) : 'unknown';
+    }
+    if (cards[1]) {
+      var p2 = q('p', cards[1]);
+      if (p2) p2.textContent = '节点打开：每对象最近 200 条滚动淘汰；编辑、状态与关联事件不受条数上限。';
+    }
+    var tab = q('[data-tab-group="data"][data-tab-target="dictionary"] span');
+    if (tab) tab.textContent = '类型与会话配置';
   }
 
   function zoB13Init() {
