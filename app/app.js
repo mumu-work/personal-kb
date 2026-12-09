@@ -293,6 +293,9 @@
     /* BUG-034：archived_at 非空的模块不再进入任何用户可见列表；名称解析仍走 D.modules 全量 */
     D.modulesActive = D.modules.filter(function (m) { return !m.archived_at; });
     if (!current.moduleId) { var firstMod = D.modulesActive[0] || D.modules[0]; if (firstMod) current.moduleId = firstMod.module_id; }
+    /* 批次二十六（BUG-081）：拆出节点计数取自第 8 份补丁的 v_material_stats；
+       视图不可读（未执行补丁 / 未授权 / 缺列）时只记错误、不拖垮主装载，界面按缺列兜底。 */
+    try { await zoMatStatsLoad(); } catch (e) { console.warn('资料计数视图暂不可读（执行 SQL #10 后自动生效）：' + ((e && e.message) ? e.message : e)); }
   }
   function nodeById(id) { return D.nodes.filter(function (n) { return n.id === id; })[0]; }
 
@@ -1836,6 +1839,8 @@
     try { zoEditTakeSnap(); } catch (e) { console.error(e); }
     /* 批次二十三：区块标题右端常驻动作区随本次渲染同步（区块 id 会随节点切换） */
     try { zoBlockAlwaysEnsure(); } catch (e) { console.error(e); }
+    /* 批次二十六（BUG-080）：节点页「来源资料」——读 v_node_materials，只放引用不复制正文 */
+    try { zoNodeMaterialsRender(n.id); } catch (e) { console.error(e); }
   }
 
 
@@ -2197,6 +2202,9 @@
           act.setAttribute('aria-expanded', 'false');
           act.textContent = '查看资料';
         }
+        /* 批次二十六（BUG-081 / BUG-080）：拆出节点计数 + 反查 / 拆解入口（必须在 act 绑定之后再挂，
+           否则 q('.btn,.text-link') 会先抓到这里新加的 text-link） */
+        try { zoMatLineage(el, m); } catch (e) { console.error(e); }
         rl.appendChild(el);
       });
       try { zoMatChipPaint(); } catch (e) { console.error(e); }
@@ -2639,23 +2647,46 @@
     var host = q('#versionList');
     var tpl = tmpl(host);
     if (host && tpl) {
+      /* 批次二十六（BUG-079）：模块筛选栏 + 服务端 p_module 过滤结果 */
+      try { zoVerBarEnsure(host); } catch (e) { console.error(e); }
+      var zoomRows = zoVerRows();
       host.innerHTML = '';
-      if (!D.versions.length) {
+      if (!zoomRows.length) {
         var note = document.createElement('div');
         note.className = 'position-note';
         note.innerHTML = '<span><svg><use href="#i-archive"/></svg></span><span><strong>尚无整库版本</strong> 每次手动里程碑或导入前会自动存档，payload 只在服务端可读。</span>';
         host.appendChild(note);
       }
-      D.versions.forEach(function (v) {
+      zoomRows.forEach(function (v) {
         var el = tpl.cloneNode(true);
+        var scopeName = zoVerModuleName(v.scope_module);
         set(el, '.version-copy strong', v.label || '整库版本');
-        set(el, '.version-copy small', when(v.created_at) + ' · ' + (v.kind || 'manual') + ' · ' + (v.bytes ? Math.round(v.bytes / 1024) + ' KB' : ''));
+        set(el, '.version-copy small', when(v.created_at) + ' · ' + (v.kind || 'manual') + ' · ' + (v.bytes ? Math.round(v.bytes / 1024) + ' KB' : '')
+          + ' · 归属：' + (scopeName || '未归属模块') + (v.note ? ' · 备注：' + v.note : ''));
         var btn = qa('.btn', el)[0];
         if (btn) { btn.dataset.rollback = v.id; btn.textContent = '只读回看'; }
         var bdg = q('.badge', el);
         if (bdg) { bdg.textContent = v.kind === 'milestone' ? '里程碑' : '自动'; bdg.className = 'badge ' + (v.kind === 'milestone' ? 'green' : 'outline'); }
+        /* scope_module 标记：有归属显示模块名，无归属如实写「未归属」 */
+        var sc = document.createElement('span');
+        sc.className = 'badge ' + (scopeName ? 'blue' : 'outline') + ' zf-ver-scope';
+        sc.dataset.zfVerScopeBadge = v.id;
+        sc.textContent = scopeName ? ('模块：' + scopeName) : '未归属模块';
+        if (bdg && bdg.parentNode) bdg.parentNode.insertBefore(sc, bdg.nextSibling); else el.appendChild(sc);
+        /* 打标 / 备注两个入口（fn_version_scope / fn_version_note） */
+        var ops = document.createElement('div');
+        ops.className = 'zf-ver-ops';
+        var bScope = document.createElement('button');
+        bScope.type = 'button'; bScope.className = 'btn btn-sm btn-ghost';
+        bScope.dataset.zfVerScope = v.id; bScope.textContent = '归属模块';
+        var bNote = document.createElement('button');
+        bNote.type = 'button'; bNote.className = 'btn btn-sm btn-ghost';
+        bNote.dataset.zfVerNote = v.id; bNote.textContent = '备注';
+        ops.appendChild(bScope); ops.appendChild(bNote);
+        el.appendChild(ops);
         host.appendChild(el);
       });
+      try { zoVerHintPaint(); } catch (e) { console.error(e); }
     }
     var st = D.stats || {};
     var lbb = q('#lastBackupBadge');
@@ -5172,6 +5203,602 @@
     DELEGATED.unshift(['[data-zf-material-open]', function (el) { zoMatToggle(el); }]);
   }
 
+  /* ================= 批次二十六：BUG-079 / BUG-080 / BUG-081 前端接线 =================
+     背景：第 8 份 SQL 已给出版本模块归属（versions.scope_module/note）、资料与节点的血缘
+     （material_links + v_material_links / v_node_materials / v_material_stats）以及全部安全函数，
+     但前端此前 0 接线：版本列表仍是全库平铺、资料卡与节点页都不显示来源/派生。
+     本批次一律运行时注入 —— index.html 逐字节不动，只用 app/ 里的 JS 与运行时样式。 */
+  var ZO_VER_MODULE = '';        /* 版本列表当前筛选模块；'' = 全部模块 */
+  var ZO_VER_ROWSRC = 'all';     /* all=装载时的全库结果；server=服务端 p_module 过滤；local=服务端不可用，本地筛 */
+  var ZO_MAT_STATS = {};         /* material_id -> v_material_stats 行 */
+  var ZO_MAT_STATS_OK = false;   /* 视图可读且带 derived_count 列才置 true，否则界面如实写「待补」 */
+  var ZO_MAT_STATS_ERR = '';
+
+  function zoArr(x) { return Array.isArray(x) ? x : []; }
+
+  function zoB26Style() {
+    if (q('#zfB26Style')) return;
+    var st = document.createElement('style');
+    st.id = 'zfB26Style';
+    st.textContent = [
+      '.zf-ver-bar{display:flex;align-items:center;gap:8px;margin:0 0 10px;flex-wrap:wrap}',
+      '.zf-ver-bar-label{font-size:11px;color:var(--muted,#7b8781)}',
+      '#zfVerModuleSel{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid var(--line,#d8ddd9);background:var(--surface,#fff);max-width:220px}',
+      '.zf-ver-hint{font-size:11px;color:var(--muted,#7b8781)}',
+      '.zf-ver-scope{white-space:nowrap}',
+      '.zf-ver-ops{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}',
+      '.zf-ver-edit{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;padding:8px 10px;background:var(--surface-2,#f4f6f4);border-radius:7px;font-size:11px;width:100%}',
+      '.zf-ver-edit select,.zf-ver-edit input{font-size:11px;padding:3px 7px;border-radius:6px;border:1px solid var(--line,#d8ddd9);max-width:240px}',
+      '.zf-mat-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--muted,#7b8781)}',
+      '.zf-mat-meta .zf-mat-count{white-space:normal}',
+      '.zf-mat-panel{flex-basis:100%;margin-top:10px;padding:10px;border:1px solid var(--line,#d8ddd9);border-radius:8px;background:var(--surface-2,#f4f6f4)}',
+      '.zf-mat-panel-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}',
+      '.zf-mat-panel-head strong{font-size:12px}',
+      '.zf-mat-panel-sum{font-size:11px;color:var(--muted,#7b8781)}',
+      '.zf-mat-panel-head .text-link{margin-left:auto}',
+      '.zf-mat-links{display:flex;flex-direction:column;gap:4px;font-size:11px}',
+      '.zf-mat-link-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+      '.zf-mat-link-row .text-link{margin-left:auto}',
+      '.zf-mat-form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:11px}',
+      '.zf-mat-form select{font-size:11px;padding:3px 7px;border-radius:6px;border:1px solid var(--line,#d8ddd9);max-width:220px}',
+      '.zf-mat-form small{color:var(--muted,#7b8781)}',
+      '.zf-mat-warn{font-size:11px;color:var(--amber,#b7791f);margin:6px 0 0}',
+      '.zf-node-materials{margin-top:14px}',
+      '.zf-nm-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}',
+      '.zf-nm-head h2{font-size:14px}',
+      '.zf-nm-head small{color:var(--muted,#7b8781);font-size:11px}',
+      '.zf-nm-head .text-link{margin-left:auto}',
+      '.zf-nm-list{display:flex;flex-direction:column;gap:6px;font-size:11px}',
+      '.zf-nm-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border-radius:6px;background:var(--surface,#fff)}',
+      '.zf-nm-row .text-link{margin-left:auto}',
+      '.zf-nm-empty,.zf-mat-empty{color:var(--muted,#7b8781);margin:0}',
+      '@media (max-width:767px){.zf-ver-ops{margin-left:0}.zf-mat-panel{padding:8px}}'
+    ].join('');
+    (document.head || document.body).appendChild(st);
+  }
+
+  /* ---------- BUG-079：整库版本列表的模块过滤 / 归属打标 / 备注 ---------- */
+  function zoVerModuleName(id) {
+    if (!id) return '';
+    var list = D.modules || [];
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].module_id) === String(id)) return list[i].name || '未命名模块';
+    }
+    /* 归属指向当前清单里没有的模块（例如已删模块）：如实标明，不猜名字 */
+    return '未知模块';
+  }
+
+  function zoVerBarEnsure(host) {
+    if (!host || !host.parentNode) return;
+    var bar = q('#zfVerBar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'zf-ver-bar';
+      bar.id = 'zfVerBar';
+      var lb = document.createElement('label');
+      lb.className = 'zf-ver-bar-label';
+      lb.setAttribute('for', 'zfVerModuleSel');
+      lb.textContent = '按模块过滤';
+      var sel = document.createElement('select');
+      sel.id = 'zfVerModuleSel';
+      var hint = document.createElement('span');
+      hint.className = 'zf-ver-hint';
+      hint.id = 'zfVerHint';
+      bar.appendChild(lb); bar.appendChild(sel); bar.appendChild(hint);
+      host.parentNode.insertBefore(bar, host);
+      sel.addEventListener('change', function () { zoVerFilterSet(sel.value || ''); });
+    }
+    var sel2 = q('#zfVerModuleSel');
+    if (sel2) {
+      var mods = D.modules || [];
+      var sig = mods.map(function (m) { return String(m.module_id) + ':' + (m.name || '') + (m.archived_at ? '*' : ''); }).join(',');
+      if (sel2.dataset.zfSig !== sig) {
+        sel2.innerHTML = '';
+        var o0 = document.createElement('option');
+        o0.value = ''; o0.textContent = '全部模块';
+        sel2.appendChild(o0);
+        mods.forEach(function (m) {
+          var o = document.createElement('option');
+          o.value = String(m.module_id);
+          o.textContent = (m.name || '未命名模块') + (m.archived_at ? '（已归档）' : '');
+          sel2.appendChild(o);
+        });
+        sel2.dataset.zfSig = sig;
+      }
+      /* 选中的模块若已不在清单里（被删），回到「全部模块」，不留一个空值假筛选 */
+      var keep = mods.some(function (m) { return String(m.module_id) === ZO_VER_MODULE; });
+      if (ZO_VER_MODULE && !keep) { ZO_VER_MODULE = ''; ZO_VER_ROWSRC = 'all'; }
+      sel2.value = ZO_VER_MODULE;
+    }
+  }
+
+  function zoVerRows() {
+    var rows = D.versions || [];
+    if (!ZO_VER_MODULE) return rows;
+    if (ZO_VER_ROWSRC === 'server') return rows;   /* 服务端已按 p_module 过滤，不再二次筛 */
+    return rows.filter(function (v) { return String(v.scope_module || '') === ZO_VER_MODULE; });
+  }
+
+  function zoVerHintPaint() {
+    var hint = q('#zfVerHint');
+    if (!hint) return;
+    var all = (D.versions || []).length;
+    var rows = zoVerRows().length;
+    if (!ZO_VER_MODULE) { hint.textContent = '全部模块 · 共 ' + all + ' 条'; return; }
+    var name = zoVerModuleName(ZO_VER_MODULE);
+    if (ZO_VER_ROWSRC === 'server') { hint.textContent = '服务端按模块过滤 · ' + name + ' · ' + rows + ' 条'; return; }
+    hint.textContent = '服务端过滤不可用，已按本地数据筛选 · ' + name + ' · ' + rows + ' 条' +
+      (ZO_MAT_STATS_ERR ? '' : '');
+  }
+
+  function zoVerFilterSet(id) {
+    ZO_VER_MODULE = id || '';
+    try { renderData(); } catch (e) { console.error(e); }   /* 先按本地已有数据即时刷新，不让界面空等 */
+    var want = ZO_VER_MODULE;
+    API.versions(want || null).then(function (rows) {
+      if (want !== ZO_VER_MODULE) return;                    /* 期间又换过筛选：只认最新一次 */
+      D.versions = zoArr(rows);
+      ZO_VER_ROWSRC = want ? 'server' : 'all';
+      try { renderData(); } catch (e) { console.error(e); }
+    }).catch(function (e) {
+      if (want !== ZO_VER_MODULE) return;
+      ZO_VER_ROWSRC = 'local';
+      /* 两参数版 fn_version_list 不可用时退回本地筛选；D.versions 保持装载时的全库结果，不自造数据 */
+      try { renderData(); } catch (e2) { console.error(e2); }
+      console.error(e);
+    });
+  }
+
+  function zoVerRowOf(el) { return el && el.closest ? el.closest('.version-row') : null; }
+
+  function zoVerEditClose(row) {
+    if (!row) return;
+    qa('.zf-ver-edit', row).forEach(function (x) { if (x.parentNode) x.parentNode.removeChild(x); });
+  }
+
+  function zoVerCurrent(id, field) {
+    var out = '';
+    (D.versions || []).forEach(function (v) { if (String(v.id) === String(id)) out = (field === 'note' ? (v.note || '') : (v.scope_module || '')); });
+    return out;
+  }
+
+  function zoVerScopeOpen(btn) {
+    var row = zoVerRowOf(btn);
+    if (!row) return;
+    zoVerEditClose(row);
+    var id = btn.dataset.zfVerScope;
+    var box = document.createElement('div');
+    box.className = 'zf-ver-edit';
+    var lb = document.createElement('span'); lb.textContent = '归属模块：';
+    var sel = document.createElement('select'); sel.className = 'zf-ver-scope-sel';
+    var o0 = document.createElement('option'); o0.value = ''; o0.textContent = '未归属模块'; sel.appendChild(o0);
+    (D.modules || []).forEach(function (m) {
+      var o = document.createElement('option');
+      o.value = String(m.module_id); o.textContent = (m.name || '未命名模块') + (m.archived_at ? '（已归档）' : '');
+      sel.appendChild(o);
+    });
+    sel.value = zoVerCurrent(id, 'scope');
+    var save = document.createElement('button');
+    save.type = 'button'; save.className = 'btn btn-sm btn-primary';
+    save.dataset.zfVerScopeSave = id; save.textContent = '保存归属';
+    var cancel = document.createElement('button');
+    cancel.type = 'button'; cancel.className = 'btn btn-sm btn-ghost';
+    cancel.dataset.zfVerEditClose = '1'; cancel.textContent = '取消';
+    box.appendChild(lb); box.appendChild(sel); box.appendChild(save); box.appendChild(cancel);
+    row.appendChild(box);
+  }
+
+  function zoVerNoteOpen(btn) {
+    var row = zoVerRowOf(btn);
+    if (!row) return;
+    zoVerEditClose(row);
+    var id = btn.dataset.zfVerNote;
+    var box = document.createElement('div');
+    box.className = 'zf-ver-edit';
+    var lb = document.createElement('span'); lb.textContent = '备注：';
+    var inp = document.createElement('input');
+    inp.type = 'text'; inp.className = 'zf-ver-note-input';
+    inp.placeholder = '这次快照为什么存（可留空）';
+    inp.value = zoVerCurrent(id, 'note');
+    var save = document.createElement('button');
+    save.type = 'button'; save.className = 'btn btn-sm btn-primary';
+    save.dataset.zfVerNoteSave = id; save.textContent = '保存备注';
+    var cancel = document.createElement('button');
+    cancel.type = 'button'; cancel.className = 'btn btn-sm btn-ghost';
+    cancel.dataset.zfVerEditClose = '1'; cancel.textContent = '取消';
+    box.appendChild(lb); box.appendChild(inp); box.appendChild(save); box.appendChild(cancel);
+    row.appendChild(box);
+    try { inp.focus(); } catch (e) {}
+  }
+
+  function zoVerScopeSave(btn) {
+    var row = zoVerRowOf(btn);
+    var box = row ? q('.zf-ver-edit', row) : null;
+    var sel = box ? q('.zf-ver-scope-sel', box) : null;
+    var id = btn.dataset.zfVerScopeSave;
+    var mid = sel ? (sel.value || null) : null;
+    if (!id) return;
+    btn.disabled = true;
+    API.versionScope(id, mid).then(function () {
+      toast(mid ? ('版本归属已标记为「' + zoVerModuleName(mid) + '」') : '版本归属已清空（未归属模块）');
+      return loadAll().then(renderAll);
+    }).catch(function (e) { btn.disabled = false; fail(e); });
+  }
+
+  function zoVerNoteSave(btn) {
+    var row = zoVerRowOf(btn);
+    var box = row ? q('.zf-ver-edit', row) : null;
+    var inp = box ? q('.zf-ver-note-input', box) : null;
+    var id = btn.dataset.zfVerNoteSave;
+    if (!id || !inp) return;
+    btn.disabled = true;
+    API.versionNote(id, inp.value).then(function (r) {
+      var n = r && r.note ? r.note : '';
+      toast(n ? '版本备注已保存' : '版本备注已清空');
+      return loadAll().then(renderAll);
+    }).catch(function (e) { btn.disabled = false; fail(e); });
+  }
+
+  /* ---------- BUG-080 / BUG-081：资料 ↔ 节点血缘 ---------- */
+  function zoMatRelLabel(r) {
+    if (r === 'derived') return '拆出来源';
+    if (r === 'reference') return '引用';
+    return r || '—';
+  }
+
+  function zoMatStatsLoad() {
+    /* 计数只从 v_material_stats 取；视图不可读时把状态记下来，界面写「待补」而不是显示 0 */
+    return Promise.resolve(API.materialStats()).then(function (rows) {
+      var map = {};
+      zoArr(rows).forEach(function (r) { if (r && r.material_id) map[String(r.material_id)] = r; });
+      ZO_MAT_STATS = map;
+      ZO_MAT_STATS_OK = true;
+      ZO_MAT_STATS_ERR = '';
+    }).catch(function (e) {
+      ZO_MAT_STATS = {};
+      ZO_MAT_STATS_OK = false;
+      ZO_MAT_STATS_ERR = (e && e.message) ? e.message : String(e);
+      throw e;
+    });
+  }
+
+  function zoMatCount(m) {
+    if (!m || !ZO_MAT_STATS_OK) return null;
+    var st = ZO_MAT_STATS[String(m.id)];
+    if (!st) return { derived: 0, reference: 0, total: 0 };
+    /* 缺列兜底：视图在位但没有计数字段（SQL #10 之前）→ 按缺列处理，不写死 0 */
+    if (st.derived_count == null && st.node_count == null) return null;
+    return {
+      derived: Number(st.derived_count) || 0,
+      reference: Number(st.reference_count) || 0,
+      total: Number(st.node_count) || 0
+    };
+  }
+
+  function zoMatLineage(el, m) {
+    var copy = q('.resource-copy', el);
+    if (!copy) return;
+    var meta = document.createElement('div');
+    meta.className = 'zf-mat-meta';
+    var txt = document.createElement('span');
+    txt.className = 'zf-mat-count';
+    txt.dataset.zfMatCount = m.id;
+    var cnt = zoMatCount(m);
+    if (cnt) txt.textContent = '拆出 ' + cnt.derived + ' 个节点 · 引用 ' + cnt.reference + ' 个';
+    else txt.textContent = '拆出节点数待补（计数视图不可读，SQL #10 执行后自动生效）';
+    meta.appendChild(txt);
+    var lnk = document.createElement('button');
+    lnk.type = 'button';
+    lnk.className = 'text-link zf-mat-open';
+    lnk.dataset.zfMatPanel = m.id;
+    lnk.textContent = '资料血缘';
+    meta.appendChild(lnk);
+    copy.appendChild(meta);
+  }
+
+  function zoMatNodeSelect(multi) {
+    var sel = document.createElement('select');
+    sel.className = multi ? 'zf-mat-split-sel' : 'zf-mat-node-sel';
+    if (multi) {
+      sel.multiple = true;
+      sel.size = Math.min(6, Math.max(3, (D.active || []).length));
+    } else {
+      var o0 = document.createElement('option');
+      o0.value = ''; o0.textContent = '选择节点…'; sel.appendChild(o0);
+    }
+    (D.active || []).forEach(function (n) {
+      var o = document.createElement('option');
+      o.value = n.id;
+      o.textContent = (n.number ? n.number + ' ' : '') + (n.title || '');
+      sel.appendChild(o);
+    });
+    if (!multi) sel.value = '';
+    return sel;
+  }
+
+  function zoMatForm(mid, kind) {
+    var form = document.createElement('div');
+    form.className = 'zf-mat-form zf-mat-form-' + kind;
+    form.appendChild(zoMatNodeSelect(kind === 'split'));
+    if (kind === 'link') {
+      var rel = document.createElement('select');
+      rel.className = 'zf-mat-rel-sel';
+      [['derived', '拆出来源'], ['reference', '引用']].forEach(function (p) {
+        var o = document.createElement('option');
+        o.value = p[0]; o.textContent = p[1];
+        rel.appendChild(o);
+      });
+      form.appendChild(rel);
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn btn-sm btn-primary';
+      b.dataset.zfMatLink = mid; b.textContent = '关联到节点';
+      form.appendChild(b);
+    } else {
+      var b2 = document.createElement('button');
+      b2.type = 'button'; b2.className = 'btn btn-sm btn-ghost';
+      b2.dataset.zfMatSplit = mid; b2.textContent = '拆解为节点';
+      form.appendChild(b2);
+    }
+    var tip = document.createElement('small');
+    tip.className = 'muted';
+    tip.textContent = kind === 'link'
+      ? '敏感资料只能「引用」，不能拆成节点副本'
+      : '可多选；1 份资料 → N 个节点（引用式，不复制正文）';
+    form.appendChild(tip);
+    return form;
+  }
+
+  function zoMatPanelToggle(btn) {
+    var card = btn && btn.closest ? btn.closest('.resource-card') : null;
+    if (!card) return;
+    var exist = q('.zf-mat-panel', card);
+    if (exist) { exist.parentNode.removeChild(exist); return; }
+    var mid = btn.dataset.zfMatPanel;
+    var m = zoMatById(mid);
+    var copy = q('.resource-copy', card) || card;
+    var box = document.createElement('div');
+    box.className = 'zf-mat-panel';
+    box.dataset.zfMatPanelFor = mid;
+    var head = document.createElement('div');
+    head.className = 'zf-mat-panel-head';
+    var h = document.createElement('strong'); h.textContent = '资料血缘'; head.appendChild(h);
+    var sum = document.createElement('span');
+    sum.className = 'zf-mat-panel-sum';
+    var cnt = zoMatCount(m || { id: mid });
+    sum.textContent = cnt ? ('拆出 ' + cnt.derived + ' · 引用 ' + cnt.reference) : '计数待补';
+    head.appendChild(sum);
+    var close = document.createElement('button');
+    close.type = 'button'; close.className = 'text-link';
+    close.dataset.zfMatClose = '1'; close.textContent = '收起';
+    head.appendChild(close);
+    box.appendChild(head);
+    var list = document.createElement('div');
+    list.className = 'zf-mat-links';
+    list.dataset.zfMatLinks = mid;
+    list.textContent = '读取中…';
+    box.appendChild(list);
+    box.appendChild(zoMatForm(mid, 'link'));
+    box.appendChild(zoMatForm(mid, 'split'));
+    copy.appendChild(box);
+    zoMatLinksLoad(box, mid);
+  }
+
+  function zoMatLinksLoad(box, mid) {
+    var host = q('[data-zf-mat-links]', box);
+    if (!host) return;
+    return Promise.resolve(API.materialLinks(mid)).then(function (rows) {
+      rows = zoArr(rows);
+      host.innerHTML = '';
+      if (!rows.length) {
+        var p = document.createElement('p');
+        p.className = 'zf-mat-empty';
+        p.textContent = '这条资料还没有关联节点。';
+        host.appendChild(p);
+        return;
+      }
+      rows.forEach(function (r) {
+        var row = document.createElement('div');
+        row.className = 'zf-mat-link-row';
+        var txt = document.createElement('span');
+        txt.textContent = (r.node_title || '未知节点') + (r.node_number ? '（' + r.node_number + '）' : '') +
+          ' · ' + zoMatRelLabel(r.relation) + (r.note ? ' · ' + r.note : '') +
+          (r.node_deleted ? ' · 节点已在回收站' : '');
+        row.appendChild(txt);
+        if (!r.node_deleted) {
+          var ub = document.createElement('button');
+          ub.type = 'button'; ub.className = 'text-link';
+          ub.dataset.zfMatUnlink = mid; ub.dataset.zfMatNode = r.node_id;
+          ub.textContent = '解绑';
+          row.appendChild(ub);
+        }
+        host.appendChild(row);
+      });
+    }).catch(function (e) {
+      host.textContent = '关联关系读取失败：' + ((e && e.message) ? e.message : e) + '（第 8 份补丁未执行或未授权时会出现）';
+      console.error(e);
+    });
+  }
+
+  function zoMatUnlink(btn) {
+    var mid = btn.getAttribute('data-zf-mat-unlink');
+    var nid = btn.getAttribute('data-zf-mat-node');
+    if (!mid || !nid) return;
+    if (btn.getAttribute('data-zf-busy')) return;
+    btn.setAttribute('data-zf-busy', '1');
+    btn.disabled = true;
+    Promise.resolve(API.materialUnlink(mid, nid)).then(function (r) {
+      var n = r && r.deleted != null ? r.deleted : 0;
+      toast(n ? '已解绑该节点与资料' : '这条关联已不存在，列表已刷新');
+      return loadAll().then(renderAll);
+    }).catch(function (e) {
+      btn.removeAttribute('data-zf-busy'); btn.disabled = false;
+      fail(e);
+    });
+  }
+
+  function zoMatLinkSubmit(btn) {
+    var box = btn.closest ? btn.closest('.zf-mat-panel') : null;
+    var mid = btn.dataset.zfMatLink || (box ? box.dataset.zfMatPanelFor : '');
+    var sel = box ? q('.zf-mat-node-sel', box) : null;
+    var rel = box ? q('.zf-mat-rel-sel', box) : null;
+    var nid = sel ? (sel.value || '') : '';
+    if (!mid) return;
+    if (!nid) { toast('请先选择一个节点再关联'); return; }
+    if (btn.getAttribute('data-zf-busy')) return;
+    btn.setAttribute('data-zf-busy', '1'); btn.disabled = true;
+    Promise.resolve(API.materialLink(mid, nid, rel ? rel.value : 'derived')).then(function (r) {
+      toast(r && r.created ? '已关联到节点' : '关联关系已更新');
+      return loadAll().then(renderAll);
+    }).catch(function (e) {
+      btn.removeAttribute('data-zf-busy'); btn.disabled = false;
+      fail(e);
+    });
+  }
+
+  function zoMatSplitSubmit(btn, force) {
+    var box = btn.closest ? btn.closest('.zf-mat-panel') : null;
+    var mid = btn.dataset.zfMatSplit || (box ? box.dataset.zfMatPanelFor : '');
+    var sel = box ? q('.zf-mat-split-sel', box) : null;
+    var ids = sel ? Array.prototype.slice.call(sel.selectedOptions || []).map(function (o) { return o.value; }) : [];
+    if (!mid) return;
+    if (!ids.length) { toast('请选择至少一个节点再拆解'); return; }
+    if (btn.getAttribute('data-zf-busy')) return;
+    btn.setAttribute('data-zf-busy', '1'); btn.disabled = true;
+    Promise.resolve(API.materialSplit(mid, ids, !!force)).then(function (r) {
+      var n = (r && r.added != null) ? r.added : ids.length;
+      toast('已拆解：新增 ' + n + ' 个节点引用');
+      return loadAll().then(renderAll);
+    }).catch(function (e) {
+      var why = (e && e.message) ? e.message : String(e);
+      btn.removeAttribute('data-zf-busy'); btn.disabled = false;
+      if (!force && /不能再次拆解/.test(why)) {
+        /* 重复拆解是后端显式防线：把风险摆到界面上，让用户自己确认追加，不静默改参数重发 */
+        if (!box) { toast(why); return; }
+        if (q('.zf-mat-split-force', box)) return;
+        var again = document.createElement('button');
+        again.type = 'button'; again.className = 'btn btn-sm btn-ghost zf-mat-split-force';
+        again.dataset.zfMatSplitForce = mid; again.textContent = '确认追加拆解';
+        box.appendChild(again);
+        var warn = document.createElement('p');
+        warn.className = 'zf-mat-warn';
+        warn.textContent = '该资料已拆出过节点：' + why + '。确认追加请点上面的按钮。';
+        box.appendChild(warn);
+        toast(why);
+        return;
+      }
+      fail(e);
+    });
+  }
+
+  /* ---------- 节点页「来源资料」（v_node_materials） ---------- */
+  function zoNmEnsure() {
+    var host = q('#zfNodeMaterials');
+    if (host) return host;
+    var rel = q('#block-relations');
+    var parent = rel ? rel.parentNode : null;
+    if (!parent) return null;
+    var sec = document.createElement('section');
+    sec.className = 'panel zf-node-materials';
+    sec.id = 'zfNodeMaterials';
+    var head = document.createElement('div');
+    head.className = 'zf-nm-head';
+    var h = document.createElement('h2'); h.textContent = '来源资料';
+    head.appendChild(h);
+    var sm = document.createElement('small');
+    sm.textContent = '由原始资料拆出或引用的记录（只放引用，不复制正文）';
+    head.appendChild(sm);
+    var cnt = document.createElement('span');
+    cnt.className = 'badge outline zf-nm-count';
+    cnt.dataset.zfNmCount = '1';
+    cnt.textContent = '—';
+    head.appendChild(cnt);
+    var go = document.createElement('button');
+    go.type = 'button'; go.className = 'text-link';
+    go.dataset.zfNmGoto = '1'; go.textContent = '去资料库关联';
+    head.appendChild(go);
+    sec.appendChild(head);
+    var list = document.createElement('div');
+    list.className = 'zf-nm-list';
+    list.dataset.zfNmList = '1';
+    list.textContent = '读取中…';
+    sec.appendChild(list);
+    parent.insertBefore(sec, q('.node-pagination', parent) || null);
+    return sec;
+  }
+
+  function zoNodeMaterialsRender(nodeId) {
+    var sec = zoNmEnsure();
+    if (!sec || !nodeId) return;
+    var host = q('.zf-nm-list', sec);
+    var cnt = q('.zf-nm-count', sec);
+    if (!host) return;
+    host.dataset.zfNmNode = String(nodeId);
+    return Promise.resolve(API.nodeMaterials(nodeId)).then(function (rows) {
+      if (String(current.nodeId) !== String(nodeId)) return;   /* 快速切节点：丢弃过期结果 */
+      rows = zoArr(rows);
+      host.innerHTML = '';
+      if (cnt) cnt.textContent = rows.length + ' 条';
+      if (!rows.length) {
+        var p = document.createElement('p');
+        p.className = 'zf-nm-empty';
+        p.textContent = '这个节点还没有来源资料。可在资料库的「资料血缘」里把资料关联到此节点。';
+        host.appendChild(p);
+        return;
+      }
+      rows.forEach(function (r) {
+        var row = document.createElement('div');
+        row.className = 'zf-nm-row';
+        var txt = document.createElement('span');
+        txt.textContent = (r.material_title || '未知资料') + ' · ' + zoMatRelLabel(r.relation) +
+          (r.material_status ? ' · ' + r.material_status : '') +
+          (r.created_at ? ' · ' + when(r.created_at) : '');
+        row.appendChild(txt);
+        if (r.is_sensitive) {
+          var bdg = document.createElement('span');
+          bdg.className = 'badge red';
+          bdg.textContent = '敏感资料';
+          row.appendChild(bdg);
+        }
+        var ub = document.createElement('button');
+        ub.type = 'button'; ub.className = 'text-link';
+        ub.dataset.zfMatUnlink = r.material_id; ub.dataset.zfMatNode = r.node_id || nodeId;
+        ub.textContent = '解绑';
+        row.appendChild(ub);
+        host.appendChild(row);
+      });
+    }).catch(function (e) {
+      if (String(current.nodeId) !== String(nodeId)) return;
+      host.textContent = '来源资料读取失败：' + ((e && e.message) ? e.message : e) + '（第 8 份补丁未执行或未授权时会出现）';
+      console.error(e);
+    });
+  }
+
+  function zoNmGoto() {
+    nav('inbox');
+    setTimeout(function () {
+      var btn = q('#resourceTabBtn');
+      if (btn) btn.click();
+    }, 80);
+  }
+
+  function zoB26Init() {
+    try { zoB26Style(); } catch (e) { console.error(e); }
+    /* BUG-079 */
+    DELEGATED.unshift(['[data-zf-ver-scope]', function (el) { zoVerScopeOpen(el); }]);
+    DELEGATED.unshift(['[data-zf-ver-note]', function (el) { zoVerNoteOpen(el); }]);
+    DELEGATED.unshift(['[data-zf-ver-edit-close]', function (el) { zoVerEditClose(zoVerRowOf(el)); }]);
+    DELEGATED.unshift(['[data-zf-ver-scope-save]', function (el) { zoVerScopeSave(el); }]);
+    DELEGATED.unshift(['[data-zf-ver-note-save]', function (el) { zoVerNoteSave(el); }]);
+    /* BUG-080 / BUG-081 */
+    DELEGATED.unshift(['[data-zf-mat-panel]', function (el) { zoMatPanelToggle(el); }]);
+    DELEGATED.unshift(['[data-zf-mat-close]', function (el) { var b = el.closest && el.closest('.zf-mat-panel'); if (b) b.parentNode.removeChild(b); }]);
+    DELEGATED.unshift(['[data-zf-mat-unlink]', function (el) { zoMatUnlink(el); }]);
+    DELEGATED.unshift(['[data-zf-mat-link]', function (el) { zoMatLinkSubmit(el); }]);
+    DELEGATED.unshift(['[data-zf-mat-split]', function (el) { zoMatSplitSubmit(el, false); }]);
+    DELEGATED.unshift(['[data-zf-mat-split-force]', function (el) { zoMatSplitSubmit(el, true); }]);
+    DELEGATED.unshift(['[data-zf-nm-goto]', function () { zoNmGoto(); }]);
+  }
+
   (function start() {
     ensureUiStyle();
     /* 批次十三：积压缺陷清理（全部运行时注入） */
@@ -5192,6 +5819,8 @@
     try { zoB23Init(); } catch (e) { console.error(e); }
     /* 批次二十五：BUG-115 树搜索高亮/祖先展开 + BUG-116 计数为 0 隐藏 */
     try { zoB25Init(); } catch (e) { console.error(e); }
+    /* 批次二十六：BUG-079 版本模块过滤/打标 + BUG-080/081 资料血缘（全部运行时注入） */
+    try { zoB26Init(); } catch (e) { console.error(e); }
     // 离开知识页即重遮：导航后重新按服务端数据渲染区块，已揭示内容不留在 DOM 里
     var U = window.ZF_UI;
     if (U && U.navigate) {

@@ -77,10 +77,41 @@
     relations: function () { return read('v_relations', 'select=*&order=created_at.desc'); },
     links: function () { return read('v_links', 'select=*&order=created_at.desc'); },
     materials: function () { return read('v_materials', 'select=*&order=created_at.desc'); },
+    /* 批次二十六（BUG-080 / BUG-081）：第 8 份补丁的派生视图，只读、不含资料正文 */
+    materialStats: function () { return read('v_material_stats', 'select=*'); },
+    materialLinks: function (materialId) {
+      return read('v_material_links', 'select=*&material_id=eq.' + materialId + '&order=created_at.desc');
+    },
+    nodeMaterials: function (nodeId) {
+      return read('v_node_materials', 'select=*&node_id=eq.' + nodeId + '&order=created_at.desc');
+    },
+    materialLink: function (materialId, nodeId, relation, note) {
+      return call('fn_material_link', {
+        p_material: materialId, p_node: nodeId,
+        p_relation: relation || 'derived', p_note: note == null ? '' : String(note)
+      });
+    },
+    materialUnlink: function (materialId, nodeId) {
+      return call('fn_material_unlink', { p_material: materialId, p_node: nodeId });
+    },
+    materialSplit: function (materialId, nodeIds, force) {
+      return call('fn_material_split', {
+        p_material: materialId, p_node_ids: nodeIds || [], p_force: !!force
+      });
+    },
     events: function (limit) { return read('v_events', 'select=*&order=created_at.desc&limit=' + (limit || 40)); },
 
     pending: function () { return call('fn_pending_list', {}).then(list); },
-    versions: function () { return call('fn_version_list', { p_limit: 50 }).then(list); },
+    /* 批次二十六（BUG-079）：fn_version_list 第 8 份补丁起为 (p_limit, p_module)；p_module 为空即全库 */
+    versions: function (moduleId) {
+      return call('fn_version_list', { p_limit: 50, p_module: moduleId || null }).then(list);
+    },
+    versionScope: function (id, moduleId) {
+      return call('fn_version_scope', { p_version: id, p_module: moduleId || null });
+    },
+    versionNote: function (id, note) {
+      return call('fn_version_note', { p_version: id, p_note: note == null ? '' : String(note) });
+    },
     batches: function () { return call('fn_batch_list', { p_limit: 30 }).then(list); },
     search: function (q) { return call('fn_search', { p_q: q }); },
 
