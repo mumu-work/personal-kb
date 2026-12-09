@@ -135,6 +135,9 @@
     },
     blockMove: function (id, dir) { return call('fn_block_move', { p_block: id, p_dir: dir }); },
     blockDelete: function (id) { return call('fn_block_delete', { p_block: id }); },
+    /* 批次二十七：区块回收站读出口（v_block_trash）+ 恢复（fn_block_restore） */
+    blockTrash: function () { return read('v_block_trash', 'select=*&order=trashed_at.desc&limit=50'); },
+    blockRestore: function (trashId) { return call('fn_block_restore', { p_trash: trashId }); },
 
     createNode: function (o) {
       return call('fn_node_create', {
@@ -159,7 +162,21 @@
     deleteModule: function (id) { return call('fn_module_delete', { p_module: id }); },
     reorderModules: function (ids) { return call('fn_module_reorder', { p_ids: ids }); },
 
-    inboxAdd: function (text) { return call('fn_inbox_add', { p_text: text }); },
+    inboxAdd: function (text, sourceNote) {
+      var note = String(sourceNote == null ? '' : sourceNote).trim();
+      if (!note) return call('fn_inbox_add', { p_text: text });
+      /* 批次二十八（BUG-114）：来源备注优先走独立参数 p_source_note。
+         后端 fn_inbox_add 目前只收 p_text（SQL #10 未加参），PostgREST 会报 PGRST202
+         「找不到函数」——此时退回「拼入正文尾部并标注」，不静默丢弃；SQL #10 加参后自动升级为独立字段。 */
+      return call('fn_inbox_add', { p_text: text, p_source_note: note }).catch(function (e) {
+        var msg = String((e && e.message) || '');
+        var noParam = (e && e.code === 'PGRST202') ||
+          (e && e.body && e.body.code === 'PGRST202') ||
+          /Could not find the function/i.test(msg) || /p_source_note/i.test(msg);
+        if (!noParam) throw e;
+        return call('fn_inbox_add', { p_text: text + '\n\n来源备注：' + note });
+      });
+    },
     resolvePending: function (o) {
       if (o.id) return call('fn_pending_resolve', { p_item: o.id });
       if (o.nodeId) return call('fn_pending_resolve_node', { p_node: o.nodeId });
