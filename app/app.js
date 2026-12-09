@@ -950,16 +950,25 @@
     }
     /* 原第二个 activity-list 渲染块与上方重复指向同一元素（会把 5 条覆盖成 4 条），已删除 */
     var bm = q('#page-dashboard .hero-side');
-    var top = D.active.slice().sort(function (a, b) { return String(b.updated_at).localeCompare(String(a.updated_at)); })[0];
+    /* 批次十九：与模块页统一口径——只认书签节点（bookmark_note 非空），不再取「最近更新节点」 */
+    var top = zfBookmarkNode();
     if (bm) {
+      var bmp = q('.bookmark-path', bm);
+      var bmb = q('[data-route="knowledge"]', bm);
       if (top) {
         set(bm, '.bookmark-path span', top.path || (top.module_name + ' / ' + (top.number || '')));
         set(bm, 'h3', top.title);
-        set(bm, '.hero-memo', top.bookmark_note || '尚未填写当前位置备忘。');
+        set(bm, '.hero-memo', top.bookmark_note || ('已标记当前位置：' + top.title));
+        zfBookmarkBindOpen(bmp, top.id);
+        if (bmp) bmp.title = '点击打开这个书签节点';
+        zfBookmarkBindOpen(bmb, top.id);
       } else {
         set(bm, '.bookmark-path span', '—');
-        set(bm, 'h3', '—');
-        set(bm, '.hero-memo', '尚未填写当前位置备忘。');
+        set(bm, 'h3', '暂无书签节点');
+        set(bm, '.hero-memo', '还没有标记当前位置；在节点页点「标记当前位置」，这里就会显示你要继续整理的那一条。');
+        zfBookmarkBindOpen(bmp, null);
+        if (bmp) bmp.title = '';
+        zfBookmarkBindOpen(bmb, null);
       }
     }
   }
@@ -984,6 +993,30 @@
     }
     return d;
   }
+  /* BUG-090（M3-F02）：位置说明与目的 = 节点级单值，落成该节点唯一的 type='位置说明' 区块。
+     nodes.path 只承载结构路径（面包屑，后端按祖先链派生，对齐 M3-F01「路径层级与目录树一致」），
+     前端不再把用户文本写进 path；历史数据（旧解析建成「自定义 · 位置说明」）照样读得到，无需迁移。 */
+  function posNoteOf(n) {
+    var list = (n && D.blocks[n.id]) || [];
+    var hit = list.filter(function (b) { return b.type === '位置说明'; })[0];
+    if (hit && (hit.content || '').trim()) return hit.content.trim();
+    var legacy = list.filter(function (b) { return b.type === '自定义' && /^位置说明/.test(b.title || ''); })[0];
+    if (legacy && (legacy.content || '').trim()) return legacy.content.trim();
+    return '';
+  }
+  /* 祖先链（不含自身）：面包屑与「目录树一致」的权威来源，避免把 path 里的历史用户文本当路径显示 */
+  function pathChainOf(n, list) {
+    /* 不设人为深度上限（库表没有层级约束），只用访问集合防 parent_id 成环 */
+    var chain = [], cur = n, seen = {};
+    if (cur && cur.id) seen[cur.id] = true;
+    while (cur && cur.parent_id) {
+      cur = (list || []).filter(function (x) { return x.id === cur.parent_id; })[0];
+      if (!cur || seen[cur.id]) break;
+      seen[cur.id] = true;
+      chain.unshift(cur.title);
+    }
+    return chain;
+  }
   function renderModule() {
     /* 批次三：只认活跃模块。全部归档时给诚实空态，不再把归档模块当活跃展示 */
     var mod = D.modulesActive.filter(function (m) { return m.module_id === current.moduleId; })[0] || D.modulesActive[0] || null;
@@ -1006,7 +1039,9 @@
         el.className = 'directory-row' + (d === 1 ? ' indent' : d > 1 ? ' indent-2' : '');
         set(el, '.badge', n.number || '·');
         set(el, '.directory-copy strong', n.title);
-        set(el, '.directory-copy small', (n.path || mod.name) + ' · ' + (n.status || ''));
+        /* BUG-090：位置说明与目的优先（M3-F02「保存后模块首页同值可见」），
+           没有才回退结构路径 —— path 里若残留历史用户文本，也不再顶替位置说明的位置 */
+        set(el, '.directory-copy small', (posNoteOf(n) || n.path || mod.name) + ' · ' + (n.status || ''));
         var meta = q('.directory-meta', el);
         if (meta) {
           meta.innerHTML = '<span class="badge outline"></span>';
@@ -1031,19 +1066,26 @@
     var noRel = nodes.filter(function (n) { return !D.relations.some(function (r) { return r.from_node === n.id || r.to_node === n.id; }); }).length;
     if (hg[0]) hg[0].textContent = noRel;
     if (hg[1]) hg[1].textContent = nodes.filter(function (n) { return !(D.blocks[n.id] || []).length; }).length;
-    // 当前位置：优先本模块内当前选中节点，其次本模块首个节点；都没有则诚实空态
-    var curN = nodeById(current.nodeId);
-    var top = (curN && curN.module_id === current.moduleId) ? curN : nodes[0];
+    // 批次十九：与首页同一口径——只认书签节点，两处显示同一书签与同一备忘
+    var top = zfBookmarkNode();
     var bc = q('#page-module .bookmark-card');
     if (bc) {
+      var bcp = q('#moduleBookmarkPath', bc);
+      var bcb = q('[data-route="knowledge"]', bc);
       if (top) {
         set(bc, '#moduleBookmarkPath', top.path || (top.module_name + ' / ' + (top.number || '')));
         set(bc, '#moduleBookmarkTitle', top.title);
-        set(bc, '#moduleBookmarkNote', top.bookmark_note || '尚未填写当前位置备忘。');
+        set(bc, '#moduleBookmarkNote', top.bookmark_note || ('已标记当前位置：' + top.title));
+        zfBookmarkBindOpen(bcp, top.id);
+        if (bcp) bcp.title = '点击打开这个书签节点';
+        zfBookmarkBindOpen(bcb, top.id);
       } else {
         set(bc, '#moduleBookmarkPath', '—');
-        set(bc, '#moduleBookmarkTitle', '本模块暂无节点');
-        set(bc, '#moduleBookmarkNote', '尚未填写当前位置备忘。');
+        set(bc, '#moduleBookmarkTitle', '暂无书签节点');
+        set(bc, '#moduleBookmarkNote', '还没有标记当前位置；标记后这里与首页会显示同一条书签。');
+        zfBookmarkBindOpen(bcp, null);
+        if (bcp) bcp.title = '';
+        zfBookmarkBindOpen(bcb, null);
       }
     }
     set(page, '#moduleDistTotal', nodes.length + ' 节点');
@@ -1374,6 +1416,16 @@
 
   /* ---------- 知识节点页 ---------- */
   function openNode(id) {
+    /* BUG-076：切节点同样算「切走」，编辑脏状态先拦截 */
+    try {
+      if (!GATE.on && current.nodeId && String(current.nodeId) !== String(id) && zoEditIsDirty()) {
+        zoDirtyShow({ type: 'node', id: id });
+        return;
+      }
+    } catch (e) { console.error(e); }
+    openNodeRaw(id);
+  }
+  function openNodeRaw(id) {
     current.nodeId = id;
     renderKnowledge();
     nav('knowledge');
@@ -1404,12 +1456,32 @@
         var cnt = q('.tree-count', btn);
         if (cnt) { if (subCount) cnt.textContent = String(subCount); else cnt.remove(); }
         btn.addEventListener('click', function (e) { e.stopPropagation(); openNode(n.id); });
-        li.appendChild(btn);
+        var row = document.createElement('div');
+        row.className = 'zf-tree-row';
+        if (subCount) {
+          var tg = document.createElement('button');
+          tg.type = 'button';
+          tg.className = 'zf-tree-toggle';
+          tg.setAttribute('data-zf-tree-toggle', n.id);
+          tg.setAttribute('aria-expanded', 'true');
+          tg.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+          row.appendChild(tg);
+        }
+        row.appendChild(btn);
+        li.appendChild(row);
         if (subCount) { var sub = document.createElement('ul'); build(sub, n.id); li.appendChild(sub); }
+        zoTreeDecorate(li, btn, subCount ? qa('ul', li)[0] : null, n.id);
         ul.appendChild(li);
       });
     }
     build(list, '__root');
+    /* BUG-115：搜索激活期间树被重绘（换节点 / 数据刷新），重绘后必须按当前关键词重新套用高亮与展开态，
+       否则搜索框里还有字、树却回到全量展开（搜索状态与 DOM 脱节）。
+       关键词以搜索框实际内容为准：框是空的就不该残留上一次的高亮（离开页面再回来也不会留残留态）。 */
+    var zoInp = q('#treeSearch');
+    ZO_TREE_SEARCH = zoInp ? zoInp.value.trim().toLowerCase() : '';
+    if (ZO_TREE_SEARCH) { try { zoTreeApplySearch(ZO_TREE_SEARCH); } catch (e) { console.error(e); } }
+    else { try { zoTreeSearchHint(0, ''); } catch (e) { console.error(e); } }
   }
   function fillBlock(sectionSel, block, opts) {
     var sec = typeof sectionSel === 'string' ? q(sectionSel) : sectionSel;
@@ -1620,7 +1692,16 @@
     var bc = q('#page-knowledge .breadcrumb');
     if (bc) {
       bc.innerHTML = '';
-      [n.module_name, n.path, n.number].filter(Boolean).forEach(function (t) {
+      /* BUG-090：面包屑只由结构祖先链（parent_id）派生 —— 与目录树一致（M3-F01）；
+         n.path 是后端派生的同义结果，祖先链取不到时才回退到它，
+         绝不把用户写的「位置说明」当路径显示（旧手工建节点把用户文本写进了 path） */
+      var chain = pathChainOf(n, mnodes);
+      /* 模块名优先取模块清单（v_nodes 未必带 module_name），再回退节点自带字段 */
+      var crumbs = [mod.name || n.module_name].filter(Boolean);
+      if (chain.length) crumbs = crumbs.concat(chain);
+      else if (n.path) crumbs.push(n.path);
+      if (n.number) crumbs.push(n.number);
+      crumbs.forEach(function (t) {
         var s = document.createElement('span'); s.textContent = t; bc.appendChild(s);
       });
     }
@@ -1751,6 +1832,10 @@
         grid.appendChild(el);
       });
     }
+    /* BUG-076：每次按数据重渲染即视为「已落盘状态」，在此打编辑基线快照（离开编辑态不残留脏标记） */
+    try { zoEditTakeSnap(); } catch (e) { console.error(e); }
+    /* 批次二十三：区块标题右端常驻动作区随本次渲染同步（区块 id 会随节点切换） */
+    try { zoBlockAlwaysEnsure(); } catch (e) { console.error(e); }
   }
 
 
@@ -1887,29 +1972,194 @@
   }
 
   /* ---------- 收件箱与资料 ---------- */
-  function renderInbox() {
-    var inboxItems = D.pending.filter(function (p) { return p.sourceType === 'inbox'; });
-    var host = q('#todayItems');
-    var tpl = tmpl(host);
-    if (host && tpl) {
-      host.innerHTML = '';
-      inboxItems.forEach(function (p) {
-        var el = tpl.cloneNode(true);
+  /* ---------- 批次十九：当前位置统一口径 = 书签节点 ---------- */
+  /* 首页与模块页都取「bookmark_note 非空」的节点中最近更新的一条；没有则返回 null（两处各自如实空态） */
+  function zfBookmarkNode() {
+    var list = (D.active || []).filter(function (n) { return n && String(n.bookmark_note || '').trim(); });
+    if (!list.length) return null;
+    list.sort(function (a, b) { return String(b.updated_at || '').localeCompare(String(a.updated_at || '')); });
+    return list[0];
+  }
+  /* 把「直达书签节点」的点击语义挂到元素上；id 为空即摘掉，绝不残留假跳转 */
+  function zfBookmarkBindOpen(el, id) {
+    if (!el) return;
+    if (id) {
+      el.setAttribute('data-zf-bookmark-open', id);
+      el.setAttribute('role', 'button');
+      el.style.cursor = 'pointer';
+      el.style.textDecoration = 'underline';
+      el.style.textUnderlineOffset = '2px';
+    } else {
+      el.removeAttribute('data-zf-bookmark-open');
+      el.removeAttribute('role');
+      el.style.cursor = '';
+      el.style.textDecoration = '';
+      el.style.textUnderlineOffset = '';
+    }
+  }
+
+  /* ---------- 批次十九：收件箱按真实日期分桶 + 分组/平铺切换 ---------- */
+  var zoInboxMode = 'group';           /* group | flat */
+  var zoInboxGroupTpl = null;          /* 组容器模板（id 全部剥离） */
+  var zoInboxItemTpl = null;           /* 条目模板 */
+  function zoInboxKey(v) {             /* created_at → 本地日期键 yyyy-mm-dd，取不到给空串 */
+    if (!v) return '';
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return '';
+    var m = d.getMonth() + 1, dd = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (dd < 10 ? '0' : '') + dd;
+  }
+  function zoInboxDay(key) {           /* 组头主标题：今天 / 昨天 / 12 月 4 日 */
+    if (!key) return '日期未知';
+    var now = new Date();
+    var today = zoInboxKey(now);
+    var yest = zoInboxKey(new Date(now.getTime() - 86400000));
+    if (key === today) return '今天';
+    if (key === yest) return '昨天';
+    var p = key.split('-');
+    return Number(p[1]) + ' 月 ' + Number(p[2]) + ' 日';
+  }
+  function zoInboxFull(key) {          /* 组头副标题：始终写完整真实日期，不再假定「今天」 */
+    if (!key) return '无创建时间';
+    var p = key.split('-');
+    return p[0] + ' 年 ' + Number(p[1]) + ' 月 ' + Number(p[2]) + ' 日';
+  }
+  function zoInboxEnsureTpl() {
+    if (zoInboxGroupTpl && zoInboxItemTpl) return true;
+    var g = q('#inboxView #todayGroup') || q('#inboxView .date-group');
+    if (!g) return false;
+    var it = q('.inbox-item', g);
+    zoInboxItemTpl = it ? it.cloneNode(true) : null;
+    var cp = g.cloneNode(true);
+    cp.removeAttribute('id');
+    qa('[id]', cp).forEach(function (x) { x.removeAttribute('id'); });
+    var box = q('.date-items', cp);
+    if (box) box.innerHTML = '';
+    zoInboxGroupTpl = cp;
+    return !!zoInboxItemTpl;
+  }
+  function zoInboxSection(label, sub, items, isFirst) {
+    var sec = zoInboxGroupTpl.cloneNode(true);
+    var hd = q('.date-head', sec);
+    if (hd) {
+      var st = q('strong', hd); if (st) st.textContent = label;
+      var sp = q('span', hd); if (sp) sp.textContent = sub;
+      var bd = q('.badge', hd); if (bd) bd.textContent = items.length + ' 条';
+    }
+    var box = q('.date-items', sec);
+    if (box) {
+      box.innerHTML = '';
+      items.forEach(function (p) {
+        var el = zoInboxItemTpl.cloneNode(true);
         set(el, 'p', p.text);
         var meta = q('.inbox-item-meta', el);
         if (meta) meta.innerHTML = '<span><svg><use href="#i-clock"/></svg>' + when(p.createdAt) + '</span><span><svg><use href="#i-note"/></svg>收件箱</span>';
         var btn = q('.inbox-actions .btn', el);
         if (btn) btn.dataset.resolvePending = p.id;
-        host.appendChild(el);
+        box.appendChild(el);
       });
-      var tc = q('#todayCount'); if (tc) tc.textContent = inboxItems.length + ' 条';
-      var td = q('#todayDate'); if (td) td.textContent = (new Date().getMonth() + 1) + ' 月 ' + new Date().getDate() + ' 日';
-      var ip = q('#inboxProgress'); if (ip) ip.style.width = '0%';
     }
+    /* 第一组保留 index.html 里的既有 id，兼容仍指向 #todayItems / #todayCount 的旧路径 */
+    if (isFirst) {
+      sec.id = 'todayGroup';
+      if (hd) hd.removeAttribute('id');
+      var sp2 = hd ? q('span', hd) : null; if (sp2) sp2.id = 'todayDate';
+      var bd2 = hd ? q('.badge', hd) : null; if (bd2) bd2.id = 'todayCount';
+      if (box) box.id = 'todayItems';
+    }
+    return sec;
+  }
+  /* 冻结的 index.html 里 <aside class="side-stack">（含 #inboxBigCount / #inboxProgress）
+     被畸形标签套进了 #todayGroup 内部；重绘分组前必须先把它搬回 .inbox-layout 作为第二列，
+     否则会被当成旧分组一起删除。分组本身统一放进 #zfInboxList 容器，切换时只清容器。 */
+  var zoInboxBox = null;              /* 分组容器：一旦迁移完成就固定引用，不再按 id 反查（避免把新分组当锚点嵌套） */
+  function zoInboxMigrate() {
+    if (zoInboxBox && zoInboxBox.parentNode) return zoInboxBox;
+    var iv = q('#inboxView');
+    if (!iv) return null;
+    var hostSec = q('#inboxView #todayGroup') || q('#inboxView .date-group');
+    if (!hostSec) return null;
+    var wrap = hostSec.parentNode;
+    if (!wrap) return null;
+    var layout = q('#inboxView .inbox-layout') || wrap.parentNode;
+    /* 侧栏（#inboxBigCount / #inboxProgress）被畸形标签套在 date-group 内，先搬回两列网格的第二列 */
+    var aside = q('#inboxView .side-stack');
+    if (aside && layout && aside.parentNode !== layout) layout.appendChild(aside);
+    /* 模板必须在删掉原始分组之前抓到（此时 aside 已搬走，模板才是干净的） */
+    if (!zoInboxEnsureTpl()) return null;
+    var box = document.createElement('div');
+    box.id = 'zfInboxList';
+    wrap.appendChild(box);
+    hostSec.remove();
+    zoInboxBox = box;
+    return box;
+  }
+  function zoInboxPaint(items) {
+    var box = zoInboxMigrate();
+    if (!box) return;
+    var wrap = box.parentNode;
+    var all = items.slice().sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
+    qa('.date-group', box).forEach(function (x) { x.remove(); });
+    /* 显示方式切换：只建一次，状态每次渲染刷新 */
+    var bar = q('#zfInboxMode', wrap);
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'zfInboxMode';
+      bar.style.cssText = 'display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:10px';
+      var lb = document.createElement('span');
+      lb.textContent = '显示方式';
+      lb.style.cssText = 'color:var(--muted);font-size:11px';
+      bar.appendChild(lb);
+      [['group', '按日分组'], ['flat', '平铺']].forEach(function (cfg) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-sm';
+        b.setAttribute('data-zf-inbox-mode', cfg[0]);
+        b.textContent = cfg[1];
+        bar.appendChild(b);
+      });
+      wrap.insertBefore(bar, wrap.firstChild);
+    }
+    qa('[data-zf-inbox-mode]', bar).forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-zf-inbox-mode') === zoInboxMode);
+      b.setAttribute('aria-pressed', b.getAttribute('data-zf-inbox-mode') === zoInboxMode ? 'true' : 'false');
+    });
+    if (!all.length) {
+      box.appendChild(zoInboxSection('收件箱是空的', '还没有需要整理的条目', [], true));
+      return;
+    }
+    if (zoInboxMode === 'flat') {
+      box.appendChild(zoInboxSection('全部条目', '按创建时间倒序 · 共 ' + all.length + ' 条', all, true));
+      return;
+    }
+    /* 分组：按 created_at 的真实本地日期分桶，新的日期在前；组内也是新的在前 */
+    var buckets = [];
+    all.forEach(function (p) {
+      var k = zoInboxKey(p.createdAt);
+      var b = null;
+      for (var i = 0; i < buckets.length; i++) if (buckets[i].key === k) { b = buckets[i]; break; }
+      if (!b) { b = { key: k, items: [] }; buckets.push(b); }
+      b.items.push(p);
+    });
+    buckets.sort(function (a, b) {
+      if (!a.key) return 1;
+      if (!b.key) return -1;
+      return String(b.key).localeCompare(String(a.key));
+    });
+    buckets.forEach(function (b, i) {
+      box.appendChild(zoInboxSection(zoInboxDay(b.key), zoInboxFull(b.key), b.items, i === 0));
+    });
+  }
+  function renderInbox() {
+    var inboxItems = D.pending.filter(function (p) { return p.sourceType === 'inbox'; });
+    zoInboxPaint(inboxItems);
+    var ip = q('#inboxProgress'); if (ip) ip.style.width = '0%';
+    /* BUG-116（M8-F11）：计数为 0 时不显示「0」——导航徽标与大计数区一并隐藏，>0 才显示真实数字 */
     var big = q('#inboxBigCount');
     if (big) big.textContent = String(inboxItems.length);
     var navCount = q('#inboxNavCount');
     if (navCount) navCount.textContent = String(inboxItems.length);
+    zoInboxCountPaint(inboxItems.length);
     var rl = q('#resourceView .resource-list');
     var rt = tmpl(rl);
     if (rl && rt) {
@@ -1926,9 +2176,7 @@
         var zoSt = document.createElement('strong');
         zoSt.textContent = '这一类还没有资料';
         zoTx.appendChild(zoSt);
-        zoTx.appendChild(document.createTextNode(' ' + ((D.materials || []).length
-          ? ('资料库里共 ' + D.materials.length + ' 条，目前都还没有「类型」标记，归不到这一栏；类型字段补齐后会自动按类型列出。')
-          : '资料库里还没有任何资料。')));
+        zoTx.appendChild(document.createTextNode(' ' + zoMatEmptyText()));
         zoEmpty.appendChild(zoIc); zoEmpty.appendChild(zoTx);
         rl.appendChild(zoEmpty);
       }
@@ -2851,15 +3099,17 @@
       }
       if (inActive && modId === justCreatedModuleId) justCreatedModuleId = '';
       nodeSaving = true; setBusy(btn, true);
-      /* 编号：手填优先，否则从标题提取；位置说明与父节点一并落库（BUG-022） */
+      /* 编号：手填优先，否则从标题提取 */
       var number = val('#newNodeNumber') || extractNodeNumber(title) || null;
-      var path = val('#newNodePath');
+      /* BUG-090：这个输入框的标签是「位置说明」（M3-F02），不是结构路径 —— 不写进 nodes.path；
+         path 只由后端按祖先链派生（M3-F01「路径层级与目录树一致」），这段话改落成「位置说明」区块 */
+      var posText = val('#newNodePath');
       var parentId = val('#newNodeParent') || null;
       var skel = skeletonKeyOf(val('#newNodeSkeleton'));
-      var conflictMsg = '', skelMsg = '';
+      var conflictMsg = '', skelMsg = '', posMsg = '';
       var askedModuleName = (curModule() || {}).name || '';
       function doCreate(modId) {
-      return API.createNode({ moduleId: modId, title: title, number: number, path: path, parentId: parentId }).then(function (r) {
+      return API.createNode({ moduleId: modId, title: title, number: number, path: null, parentId: parentId }).then(function (r) {
         /* BUG-028：同模块内编号重复不阻断建节点，但必须把冲突对象明确回给用户 */
         if (r && r.numberConflict && r.numberConflict.length) {
           conflictMsg = '匹配键冲突：编号 ' + number + ' 已被' + r.numberConflict.map(function (c) {
@@ -2874,18 +3124,33 @@
         var m = ui().closeModals; if (m) m();
         var nid = r && r.id;
         try { zoLinkDone(nid); } catch (e) { console.error(e); }
-        if (!nid || skel === 'blank') return nid;
+        if (!nid) return nid;
+        /* BUG-090：位置说明先落成该节点唯一的「位置说明」区块（fn_block_create 已有，无新 SQL） */
+        var afterPos = !posText ? Promise.resolve(nid)
+          : API.createBlock(nid, { type: '位置说明', title: null, content: posText }).then(function () {
+            posMsg = '，已写入位置说明';
+            return nid;
+          }).catch(function (e) {
+            var why = (e && e.message) || '接口未就绪';
+            posMsg = (/fn_block_create/.test(why) || (e && e.code === 'PGRST202'))
+              ? '；位置说明未写入（区块接口不可用），节点已创建，请到节点页补填'
+              : '；位置说明未写入（' + why + '），节点已创建';
+            return nid;
+          });
+        if (skel === 'blank') return afterPos;
         /* BUG-030：骨架不再是前端占位——落区块标题、不写占位正文 */
-        return API.applySkeleton(nid, skel).then(function (s) {
-          var c = s && s.createdCount;
-          skelMsg = '，已应用骨架：' + (c == null ? '完成' : (c + ' 个区块标题'));
-          return nid;
-        }).catch(function (e) {
-          var why = (e && e.message) || '接口未就绪';
-          skelMsg = (/fn_skeleton_apply/.test(why) || (e && e.code === 'PGRST202'))
-            ? '；骨架写入暂不可用（数据库脚本未执行），骨架区块未生成'
-            : '；骨架未写入（' + why + '），节点已创建';
-          return nid;
+        return afterPos.then(function () {
+          return API.applySkeleton(nid, skel).then(function (s) {
+            var c = s && s.createdCount;
+            skelMsg = '，已应用骨架：' + (c == null ? '完成' : (c + ' 个区块标题'));
+            return nid;
+          }).catch(function (e) {
+            var why = (e && e.message) || '接口未就绪';
+            skelMsg = (/fn_skeleton_apply/.test(why) || (e && e.code === 'PGRST202'))
+              ? '；骨架写入暂不可用（数据库脚本未执行），骨架区块未生成'
+              : '；骨架未写入（' + why + '），节点已创建';
+            return nid;
+          });
         });
       });
       }
@@ -2905,7 +3170,7 @@
           return doCreate(hit.module_id);
         });
       }).then(function (id) { return loadAll().then(function () { renderAll(); if (id) openNode(id); }); }).then(function () {
-        toast((conflictMsg || '节点已创建') + skelMsg);
+        toast((conflictMsg || '节点已创建') + posMsg + skelMsg);
         nodeSaving = false; setBusy(btn, false);
       }).catch(function (e) {
         nodeSaving = false; setBusy(btn, false);
@@ -3110,7 +3375,8 @@
         var maskedNote = maskedSkips.length ? (maskedSkips.join('、') + ' 处于遮罩态、未改动，已保留原文') : '';
         if (!saves.length) {
           renderKnowledge();   /* 没落库就把页面回滚成数据状态：遮罩占位重新挂上，不留在空白编辑区 */
-          toast([skipped.length ? ('空内容不入库：' + skipped.join('、') + ' 未保存，请补内容或改用删除区块') : (!maskedSkips.length ? '暂无可保存的个人沉淀区块' : ''), maskedNote].filter(Boolean).join('；'));
+          /* BUG-091：界面没有「删除区块」入口（只有后端 fn_block_delete），文案不能指向不存在的动作 */
+          toast([skipped.length ? ('空内容不入库：' + skipped.join('、') + ' 未保存，请补内容后再保存') : (!maskedSkips.length ? '暂无可保存的个人沉淀区块' : ''), maskedNote].filter(Boolean).join('；'));
           return;
         }
         Promise.all(saves).then(function () { return loadAll().then(renderAll); }).then(function () {
@@ -3182,7 +3448,9 @@
     ['[data-jump-node]', function (el) {
       var id = el.dataset.jumpNode;
       if (!id) { nav('pending'); return; }
-      var n = nodeById(id); if (n) { current.moduleId = n.module_id; openNode(id); }
+      var n = nodeById(id); if (n) { current.moduleId = n.module_id; openNode(id); return; }
+      /* BUG-078：目标已删不得静默（原 if 无 else，点了没反应） */
+      toast(ZO_NODE_GONE); nav('inbox');
     }],
     ['[data-restore]', function (el) {
       API.restoreNode(el.dataset.restore).then(afterWrite('节点与关联已完整恢复')).catch(fail);
@@ -3297,11 +3565,10 @@
     else if (t.id === 'newNodeTitle' || t.id === 'newNodeNumber') { e.stopPropagation(); refreshNodeNumberHint(); }
     else if (t.id === 'treeSearch') {
       e.stopPropagation();
-      var kw = t.value.trim().toLowerCase();
-      qa('#page-knowledge .tree-node').forEach(function (b) {
-        var hit = !kw || b.textContent.toLowerCase().indexOf(kw) >= 0;
-        b.parentNode.style.display = hit ? '' : 'none';
-      });
+      /* BUG-115（M2-F11）：不再逐个隐藏不匹配的节点行（父级一旦被藏，下面匹配的子节点也跟着消失，
+         且没有任何高亮）。改由 zoTreeApplySearch 统一处理：命中高亮、祖先链强制展开，
+         其余节点淡化或保持折叠，搜索期间不写折叠记忆。 */
+      zoTreeApplySearch(t.value.trim().toLowerCase());
     }
   }, true);
 
@@ -3338,7 +3605,7 @@
     try { renderData(); } catch (e) { console.error(e); }
     try { renderRecycle(); } catch (e) { console.error(e); }
     try { renderGaps(); } catch (e) { console.error(e); }
-    var count = q('#inboxCount'); if (count) count.textContent = String(D.pending.filter(function (p) { return p.sourceType === 'inbox'; }).length);
+    /* BUG-116：原先这里对不存在的 #inboxCount 做空操作（写不进去也查不到），口径已由 renderInbox → zoInboxCountPaint 接管 */
     var nr = q('#navRelCount'); if (nr) nr.textContent = String(D.relations.length);
     var np = q('#navPendingCount'); if (np) np.textContent = String((D.stats && D.stats.pendingItems) || D.pending.length);
     var nn = q('#navNodeCount'); if (nn) nn.textContent = String(D.active.length);
@@ -3878,7 +4145,7 @@
     if (nid) {
       var n = nodeById(nid);
       if (n) { current.moduleId = n.module_id; openNode(nid); return; }
-      toast('出处节点已不存在（可能已删除），可在回收站按编号找回');
+      toast(ZO_NODE_GONE);
       nav('inbox'); return;
     }
     var p = null;
@@ -4209,28 +4476,76 @@
     { key: '', label: '全部资料', words: [] },
     { key: 'ai', label: 'AI 对话', words: ['ai', 'ai对话', 'ai 对话', '对话', 'chat'] },
     { key: 'doc', label: '行业文档', words: ['doc', 'document', '文档', '行业文档', '行业'] },
-    { key: 'image', label: '图片附件', words: ['image', 'img', 'picture', 'photo', '图片', '附件', '图片附件'] }
+    { key: 'image', label: '图片附件', words: ['image', 'img', 'picture', 'photo', '图片', '附件', '图片附件'] },
+    /* BUG-075：库侧真实取值是 note / other，原字典四键与它们零交集 */
+    { key: 'note', label: '笔记记录', words: ['note', 'notes', '笔记', '记录', '沟通', '备忘'] },
+    { key: 'other', label: '其他未分类', words: ['other', 'others', '其他', '其它', '未分类', '未归类'] }
   ];
+  /* 这两个分类不写在 index.html 里，只有库里真的出现该类型行时才补出 chip */
+  var ZO_MAT_EXTRA = ['note', 'other'];
 
   function zoMatRowType(m) {
     var v = (m && (m.type || m.material_type || m.kind)) || '';
     return String(v).trim().toLowerCase();
   }
 
+  /* 行 → 分类键：命中词表的归对应分类，未识别的非空类型一律兜到 other，没有类型的不归任何一类 */
+  function zoMatKnownKey(m) {
+    var t = zoMatRowType(m);
+    if (!t) return '';
+    for (var i = 0; i < ZO_MAT_CHIPS.length; i++) {
+      var d = ZO_MAT_CHIPS[i];
+      if (!d.key) continue;
+      for (var j = 0; j < d.words.length; j++) if (t.indexOf(d.words[j]) >= 0) return d.key;
+    }
+    return 'other';
+  }
+
   function zoMatMatch(m, key) {
     if (!key) return true;
-    var t = zoMatRowType(m);
-    if (!t) return false;
-    var def = null;
-    for (var i = 0; i < ZO_MAT_CHIPS.length; i++) if (ZO_MAT_CHIPS[i].key === key) def = ZO_MAT_CHIPS[i];
-    if (!def) return false;
-    for (var j = 0; j < def.words.length; j++) if (t.indexOf(def.words[j]) >= 0) return true;
-    return false;
+    var k = zoMatKnownKey(m);
+    return k ? k === key : false;
+  }
+
+  /* 空态文案：库里有类型标记时说清真实分布，没有类型标记时才说「都还没有类型标记」 */
+  function zoMatEmptyText() {
+    var total = (D.materials || []).length;
+    if (!total) return '资料库里还没有任何资料。';
+    var typed = 0, parts = [];
+    for (var i = 0; i < ZO_MAT_CHIPS.length; i++) {
+      var d = ZO_MAT_CHIPS[i];
+      if (!d.key) continue;
+      var n = (D.materials || []).filter(function (m) { return zoMatMatch(m, d.key); }).length;
+      if (n) { typed += n; parts.push(d.label + ' ' + n + ' 条'); }
+    }
+    if (!typed) return '资料库里共 ' + total + ' 条，目前都还没有「类型」标记，归不到这一栏；类型字段补齐后会自动按类型列出。';
+    return '资料库里共 ' + total + ' 条，已有类型标记的是：' + parts.join('、') + '；这一类目前 0 条。';
+  }
+
+  /* 按真实分布补出 note / other chip（已有、或该类当前 0 条时都不补，避免空分类噪声） */
+  function zoMatChipEnsure() {
+    var host = q('#resourceView .filter-chips');
+    if (!host || !host.dataset.zfMatBound) return;
+    var present = {}, counts = {};
+    qa('.chip', host).forEach(function (c) { present[c.dataset.zfMatType || ''] = true; });
+    (D.materials || []).forEach(function (m) { var k = zoMatKnownKey(m); if (k) counts[k] = (counts[k] || 0) + 1; });
+    ZO_MAT_EXTRA.forEach(function (k) {
+      if (present[k] || !counts[k]) return;
+      var label = '';
+      for (var i = 0; i < ZO_MAT_CHIPS.length; i++) if (ZO_MAT_CHIPS[i].key === k) label = ZO_MAT_CHIPS[i].label;
+      var chip = document.createElement('button');
+      chip.className = 'chip';
+      chip.dataset.zfMatType = k;
+      chip.setAttribute('aria-pressed', 'false');
+      chip.textContent = label + ' ' + counts[k];
+      host.appendChild(chip);
+    });
   }
 
   function zoMatChipPaint() {
     var host = q('#resourceView .filter-chips');
     if (!host) return;
+    try { zoMatChipEnsure(); } catch (e) { console.error(e); }
     var total = (D.materials || []).length;
     qa('.chip', host).forEach(function (chip) {
       var key = chip.dataset.zfMatType || '';
@@ -4268,6 +4583,590 @@
     DELEGATED.unshift(['#resourceView .filter-chips .chip', function (el) { zoMatChipSet(el.dataset.zfMatType || ''); }]);
   }
 
+  function zoB19Init() {
+    /* 书签直达：首页路径文本、模块页路径文本、两处「继续整理」共用一个语义 */
+    DELEGATED.unshift(['[data-zf-bookmark-open]', function (el) { openNode(el.getAttribute('data-zf-bookmark-open')); }]);
+    /* 收件箱：分组/平铺切换（默认按日分组） */
+    DELEGATED.unshift(['#inboxView [data-zf-inbox-mode]', function (el) {
+      zoInboxMode = el.getAttribute('data-zf-inbox-mode') === 'flat' ? 'flat' : 'group';
+      renderInbox();
+    }]);
+    /* 收件箱：组头收起/展开。capture 先接管，避免与 index.html 只绑在旧组头上的监听重复触发 */
+    DELEGATED.unshift(['#inboxView .date-head', function (el) {
+      var g = el.closest('.date-group');
+      if (g) g.classList.toggle('closed');
+    }]);
+  }
+
+  /* ---------- 批次二十：编辑未保存拦截（BUG-076）+ 已删目标提示（BUG-078） ----------
+     index.html 写死的编辑开关不能动，这里只在运行时补：编辑态与基线快照比对 → 切页/切节点先弹确认层。
+     基线在每次 renderKnowledge() 末尾（数据态重渲染）重建，所以「保存成功」天然清脏，「丢弃」回数据态。 */
+  var ZO_NODE_GONE = '该节点已删除，可在回收站找回';
+  var ZO_EDIT_SNAP = null;
+  var ZO_EDIT_DIRTY = false;
+  var ZO_DIRTY_PENDING = null;
+
+  function zoEditSnapKey(el, i) { return el.dataset.blockId || ('#' + i); }
+
+  function zoEditTakeSnap() {
+    var map = {};
+    qa('#page-knowledge .block-content').forEach(function (el, i) {
+      if (el.dataset.zfMasked === '1') return;
+      map[zoEditSnapKey(el, i)] = (el.innerText || '');
+    });
+    ZO_EDIT_SNAP = map;
+    ZO_EDIT_DIRTY = false;
+    zoDirtyHide();
+  }
+
+  function zoEditIsDirty() {
+    if (!ZO_EDIT_SNAP) { ZO_EDIT_DIRTY = false; return false; }
+    var bad = false;
+    qa('#page-knowledge .block-content').forEach(function (el, i) {
+      if (bad || el.contentEditable !== 'true') return;
+      if (el.dataset.zfMasked === '1') return;
+      var base = ZO_EDIT_SNAP[zoEditSnapKey(el, i)];
+      if (base == null) base = '';
+      if ((el.innerText || '') !== base) bad = true;
+    });
+    ZO_EDIT_DIRTY = bad;
+    return bad;
+  }
+
+  function zoDirtyStyle() {
+    if (q('#zfDirtyGuardStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'zfDirtyGuardStyle';
+    st.textContent = '#zfDirtyGuard{position:fixed;left:0;top:0;right:0;bottom:0;z-index:9990;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px}' +
+      '#zfDirtyGuard[hidden]{display:none}' +
+      '#zfDirtyGuard .zf-dg-box{background:#fff;border-radius:12px;padding:20px 22px;max-width:420px;width:100%;box-shadow:0 12px 40px rgba(15,23,42,.28)}' +
+      '#zfDirtyGuard .zf-dg-title{font-size:16px;font-weight:600;color:#0f172a;margin:0 0 8px}' +
+      '#zfDirtyGuard .zf-dg-text{font-size:13px;line-height:1.7;color:#475569;margin:0 0 16px}' +
+      '#zfDirtyGuard .zf-dg-row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}' +
+      '#zfDirtyGuard button{font:inherit;font-size:13px;border-radius:8px;padding:8px 14px;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#0f172a}' +
+      '#zfDirtyGuard button.zf-dg-drop{border-color:#b42318;color:#b42318}' +
+      '#zfDirtyGuard button.zf-dg-drop:hover{background:#b42318;color:#fff}';
+    (document.head || document.body).appendChild(st);
+  }
+
+  function zoDirtyShow(intent) {
+    zoDirtyStyle();
+    var mask = q('#zfDirtyGuard');
+    if (!mask) {
+      mask = document.createElement('div');
+      mask.id = 'zfDirtyGuard';
+      mask.hidden = true;
+      var box = document.createElement('div'); box.className = 'zf-dg-box';
+      var tt = document.createElement('p'); tt.className = 'zf-dg-title'; tt.textContent = '还有未保存的内容';
+      var tx = document.createElement('p'); tx.className = 'zf-dg-text';
+      tx.textContent = '区块里还有改了但没保存的内容。点「保存」会落库；现在离开会丢掉这些改动。';
+      var row = document.createElement('div'); row.className = 'zf-dg-row';
+      var stay = document.createElement('button'); stay.id = 'zfDgStay'; stay.textContent = '留下继续编辑';
+      var drop = document.createElement('button'); drop.id = 'zfDgDrop'; drop.className = 'zf-dg-drop'; drop.textContent = '丢弃改动并离开';
+      stay.addEventListener('click', function (e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        ZO_DIRTY_PENDING = null;
+        zoDirtyHide();
+      });
+      drop.addEventListener('click', function (e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        var it = ZO_DIRTY_PENDING;
+        ZO_DIRTY_PENDING = null;
+        ZO_EDIT_SNAP = null;
+        ZO_EDIT_DIRTY = false;
+        zoEditExitMode();
+        zoDirtyHide();
+        zoDirtyRun(it);
+      });
+      row.appendChild(stay); row.appendChild(drop);
+      box.appendChild(tt); box.appendChild(tx); box.appendChild(row);
+      mask.appendChild(box);
+      (document.body || document.documentElement).appendChild(mask);
+    }
+    ZO_DIRTY_PENDING = intent || null;
+    mask.hidden = false;
+  }
+
+  function zoDirtyHide() {
+    var mask = q('#zfDirtyGuard');
+    if (mask) mask.hidden = true;
+  }
+
+  /* 丢弃后退出编辑态：否则再次进节点仍是「保存」态，输入框语义混乱 */
+  function zoEditExitMode() {
+    var btn = q('#editNodeBtn');
+    if (btn && btn.classList.contains('editing')) {
+      btn.classList.remove('editing');
+      var span = q('span', btn); if (span) span.textContent = '编辑';
+    }
+    qa('#page-knowledge .editable').forEach(function (a) { a.contentEditable = 'false'; });
+  }
+
+  function zoDirtyRun(intent) {
+    if (!intent) return;
+    if (intent.type === 'route') { nav(intent.route); return; }
+    if (intent.type === 'node') {
+      var n = nodeById(intent.id);
+      if (n) { current.moduleId = n.module_id; openNodeRaw(intent.id); }
+      else { toast(ZO_NODE_GONE); }
+    }
+  }
+
+  /* 侧栏 / 书签 / 待确认的「跳走」都走这里：capture 相位先于外壳的冒泡监听，拦下就不放行 */
+  function zoDirtyGuardClick(e) {
+    if (!e || !e.target || !e.target.closest) return;
+    var t = e.target.closest('[data-route],[data-zf-bookmark-open],[data-jump-node]');
+    if (!t) return;
+    var mask = q('#zfDirtyGuard');
+    if (mask && !mask.hidden) { e.preventDefault(); e.stopPropagation(); return; }
+    if (!zoEditIsDirty()) return;
+    var route = t.getAttribute('data-route');
+    var bm = t.getAttribute('data-zf-bookmark-open');
+    var jn = t.getAttribute('data-jump-node');
+    if (route == null && bm == null && jn == null) return;
+    e.preventDefault(); e.stopPropagation();
+    if (route != null) zoDirtyShow({ type: 'route', route: route });
+    else zoDirtyShow({ type: 'node', id: bm != null ? bm : jn });
+  }
+
+  /* ---------- 批次二十二：BUG-083 知识树折叠/展开 + 刷新恢复（纯运行时，不改 index.html） ----------
+     状态按节点 id 存在 localStorage；没有记录时默认全展开（与现状一致），不写入任何业务表。 */
+  var ZO_TREE_KEY = 'zf.tree.collapsed.v1';
+  var ZO_TREE_COLLAPSED = null;
+  var ZO_TREE_SEARCH = '';        /* BUG-115：当前树内搜索关键词（空串=未搜索）；只影响展示，不写折叠记忆 */
+
+  function zoTreeLoad() {
+    if (ZO_TREE_COLLAPSED) return ZO_TREE_COLLAPSED;
+    var set = {};
+    try {
+      var raw = window.localStorage ? window.localStorage.getItem(ZO_TREE_KEY) : null;
+      if (raw) {
+        var arr = JSON.parse(raw);
+        if (arr && arr.forEach) arr.forEach(function (id) { if (id) set[String(id)] = true; });
+      }
+    } catch (e) { console.error(e); }
+    ZO_TREE_COLLAPSED = set;
+    return set;
+  }
+
+  function zoTreeSave() {
+    try {
+      if (!window.localStorage) return;
+      var ids = [];
+      for (var k in ZO_TREE_COLLAPSED) if (ZO_TREE_COLLAPSED[k]) ids.push(k);
+      window.localStorage.setItem(ZO_TREE_KEY, JSON.stringify(ids));
+    } catch (e) { console.error(e); }
+  }
+
+  function zoTreeDecorate(li, btn, sub, id) {
+    var col = !!zoTreeLoad()[String(id)];
+    if (li) li.classList.toggle('zf-tree-collapsed', col);
+    if (sub) sub.hidden = col;
+    var tg = li ? q('.zf-tree-toggle', li) : null;
+    /* aria-expanded 只挂在折叠开关上：节点按钮本身是「打开节点」，不是展开器 */
+    if (tg) tg.setAttribute('aria-expanded', col ? 'false' : 'true');
+    if (btn) btn.removeAttribute('aria-expanded');
+  }
+
+  function zoTreeToggleClick(e) {
+    if (!e || !e.target || !e.target.closest) return;
+    var tg = e.target.closest('[data-zf-tree-toggle]');
+    if (!tg) return;
+    /* 折叠开关在节点按钮之外，先接管再改状态，避免顺带打开节点 */
+    e.preventDefault(); e.stopPropagation();
+    var id = tg.getAttribute('data-zf-tree-toggle');
+    var set = zoTreeLoad();
+    if (set[String(id)]) delete set[String(id)]; else set[String(id)] = true;
+    zoTreeSave();
+    var li = tg.closest('li');
+    var row = tg.parentNode;
+    var btn = row ? q('.tree-node', row) : null;
+    var sub = li ? qa('ul', li)[0] : null;
+    zoTreeDecorate(li, btn, sub, id);
+    /* 搜索激活时用户手动折叠的节点，不能把搜索强展开的那一层改坏：按当前关键词重套一次 */
+    if (ZO_TREE_SEARCH) { try { zoTreeApplySearch(ZO_TREE_SEARCH); } catch (er) { console.error(er); } }
+  }
+
+  /* ---------- 批次二十五：BUG-115（M2-F11）树内搜索 ----------
+     旧实现把不匹配的节点行直接 display:none —— 父节点不匹配时，匹配的子节点跟着一起消失，
+     而且没有任何高亮，搜了等于漏。新口径：
+       ① 命中节点高亮（zf-tree-search-hit）；
+       ② 命中节点的祖先链强制展开、保持可见（zf-tree-search-ancestor，不改折叠记忆）；
+       ③ 其余节点淡化（zf-tree-search-dim）或维持原折叠态，绝不隐藏；
+       ④ 搜索期间折叠记忆让位（只改 DOM，不写 localStorage）；清空关键词后按记忆恢复。
+     全部纯运行时注入，index.html 一字不动。 */
+  function zoTreeSearchClear() {
+    ZO_TREE_SEARCH = '';
+    var list = q('#page-knowledge .tree-list');
+    if (!list) return;
+    qa('li', list).forEach(function (li) {
+      li.classList.remove('zf-tree-search-hit', 'zf-tree-search-ancestor', 'zf-tree-search-dim');
+      var btn = q('.tree-node', li);
+      if (btn) {
+        btn.classList.remove('zf-tree-search-hit', 'zf-tree-search-ancestor', 'zf-tree-search-dim');
+        btn.style.display = '';
+      }
+      var sub = qa('ul', li)[0];
+      zoTreeDecorate(li, btn, sub, btn && btn.dataset ? btn.dataset.nodeId : '');
+    });
+    zoTreeSearchHint(0, '');
+  }
+
+  function zoTreeApplySearch(kw) {
+    ZO_TREE_SEARCH = String(kw || '');
+    var list = q('#page-knowledge .tree-list');
+    if (!list) return;
+    if (!ZO_TREE_SEARCH) { zoTreeSearchClear(); return; }
+    var btns = qa('.tree-node', list);
+    qa('li', list).forEach(function (li) {
+      li.classList.remove('zf-tree-search-hit', 'zf-tree-search-ancestor', 'zf-tree-search-dim');
+    });
+    var hits = [];
+    btns.forEach(function (b) {
+      b.classList.remove('zf-tree-search-hit', 'zf-tree-search-ancestor', 'zf-tree-search-dim');
+      b.style.display = '';
+      /* 只搜「编号 + 标题」这一个文本节点（span[1]），不把右侧子节点计数 .tree-count 当命中依据 */
+      var lab = qa('span', b)[1];
+      var hay = ((lab ? lab.textContent : b.textContent) || '').toLowerCase();
+      var hit = hay.indexOf(ZO_TREE_SEARCH) >= 0;
+      if (hit) {
+        b.classList.add('zf-tree-search-hit');
+        var li = b.closest('li');
+        if (li) { li.classList.add('zf-tree-search-hit'); hits.push(li); }
+      }
+    });
+    /* 祖先链强制展开：从命中节点一路向上，把每一层的子列表显示出来、去掉折叠类；
+       只改 DOM，不动 ZO_TREE_COLLAPSED，退出搜索后 zoTreeDecorate 会按记忆恢复 */
+    hits.forEach(function (li) {
+      var cursor = li;
+      while (cursor && cursor.parentElement) {
+        var ul = cursor.parentElement;
+        if (!ul || ul.tagName !== 'UL') break;
+        if (ul.classList && ul.classList.contains('tree-list')) break;   /* 顶层列表，往上没有祖先 */
+        var pli = ul.parentElement;
+        if (!pli || pli.tagName !== 'LI') break;
+        pli.classList.add('zf-tree-search-ancestor');
+        ul.hidden = false;
+        pli.classList.remove('zf-tree-collapsed');
+        var tg = q('.zf-tree-toggle', pli);
+        if (tg) tg.setAttribute('aria-expanded', 'true');
+        var pbtn = q('.tree-node', pli);
+        if (pbtn) pbtn.classList.add('zf-tree-search-ancestor');
+        cursor = pli;
+      }
+    });
+    /* 其余节点淡化（在按钮上，不在 li 上 —— li 的透明度会连命中子节点一起压暗） */
+    btns.forEach(function (b) {
+      if (!b.classList.contains('zf-tree-search-hit') && !b.classList.contains('zf-tree-search-ancestor')) {
+        b.classList.add('zf-tree-search-dim');
+      }
+    });
+    zoTreeSearchHint(hits.length, ZO_TREE_SEARCH);
+  }
+
+  /* 搜索反馈行：命中数 / 无命中都如实写出来，避免「整棵树都淡了却不知道有没有命中」 */
+  function zoTreeSearchHint(n, kw) {
+    var panel = q('#page-knowledge .tree-panel');
+    if (!panel) return;
+    var h = q('#zfTreeSearchHint', panel);
+    if (!h) {
+      h = document.createElement('div');
+      h.id = 'zfTreeSearchHint';
+      h.className = 'muted';
+      h.style.cssText = 'font-size:11px;line-height:1.5;padding:6px 2px;';
+      var anchor = q('.tree-add', panel);
+      if (anchor && anchor.parentNode === panel) panel.insertBefore(h, anchor);
+      else panel.appendChild(h);
+    }
+    if (!kw) { h.style.display = 'none'; h.textContent = ''; return; }
+    h.style.display = '';
+    h.textContent = n > 0 ? ('匹配 ' + n + ' 个节点，其余节点已淡化') : ('没有匹配「' + kw + '」的节点');
+  }
+
+  /* BUG-116（M8-F11）：收件箱计数为 0 时不再显示「0」——导航徽标与大计数区整体隐藏，>0 才恢复显示 */
+  function zoInboxCountPaint(n) {
+    var zero = !(n > 0);
+    var big = q('#inboxBigCount');
+    if (big) {
+      var stat = big.parentNode;
+      if (stat && stat.classList && stat.classList.contains('inbox-side-stat')) {
+        stat.style.display = zero ? 'none' : '';
+      }
+    }
+    var nav = q('#inboxNavCount');
+    if (nav) nav.style.display = zero ? 'none' : '';
+  }
+
+  function zoB25Init() {
+    try {
+      if (!q('#zfTreeSearchStyle')) {
+        var st = document.createElement('style');
+        st.id = 'zfTreeSearchStyle';
+        st.textContent = '.tree-node.zf-tree-search-hit{background:var(--surface-2);box-shadow:inset 0 0 0 2px var(--green);border-radius:6px}' +
+          '.tree-node.zf-tree-search-hit .tree-count{color:var(--green)}' +
+          '.tree-node.zf-tree-search-ancestor{opacity:1}' +
+          '.tree-node.zf-tree-search-dim{opacity:.4}' +
+          '.tree-node.zf-tree-search-dim .status-dot{opacity:.5}';
+        (document.head || document.body).appendChild(st);
+      }
+    } catch (e) { console.error(e); }
+    /* 内联演示路径（updateInboxCount）走同一口径：0 不再露出「0」 */
+    try {
+      if (typeof window.updateInboxCount === 'function' && !window.__zfInboxCountWrapped) {
+        var zoOrigCount = window.updateInboxCount;
+        window.updateInboxCount = function () {
+          zoOrigCount.apply(this, arguments);
+          var b = q('#inboxBigCount');
+          var v = b ? String(b.textContent || '').replace(/[^0-9]/g, '') : '';
+          zoInboxCountPaint(v === '' ? 0 : Number(v));
+        };
+        window.__zfInboxCountWrapped = true;
+      }
+    } catch (e) { console.error(e); }
+    /* 启动时空态；之后每次 renderTree 都以搜索框实际内容为准（框空即无高亮，不留残留态） */
+    ZO_TREE_SEARCH = '';
+  }
+
+  function zoB22Init() {
+    try {
+      if (!q('#zfTreeStyle')) {
+        var st = document.createElement('style');
+        st.id = 'zfTreeStyle';
+        st.textContent = '.zf-tree-row{display:flex;align-items:stretch;gap:2px}' +
+          '.zf-tree-row > .tree-node{flex:1;min-width:0;width:auto}' +
+          '.zf-tree-toggle{flex:0 0 14px;width:14px;height:14px;margin-top:7px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center}' +
+          '.zf-tree-toggle:hover{color:var(--green);background:var(--surface-2)}' +
+          '.zf-tree-toggle svg{width:12px;height:12px;transition:transform .15s}' +
+          '.tree-list li.zf-tree-collapsed > .zf-tree-toggle svg{transform:rotate(-90deg)}' +
+          '.tree-list ul[hidden]{display:none}';
+        (document.head || document.body).appendChild(st);
+      }
+    } catch (e) { console.error(e); }
+    document.addEventListener('click', zoTreeToggleClick, true);
+  }
+
+  /* ---------- 批次二十三：BUG-077 后半 —— 区块动作位按 M3-F25 条文落地（纯运行时，index.html 不动） ----------
+     条文（功能需求文档 EWModEux8oGkmkx3Y3qclm5VnN9 · M3-F25）：移入出现动作条 + 标题右端常驻小动作区；
+     <768px / 触屏由常驻区承担动作，移入只在宽屏作增强；验收②只出现已启用动作，未启用不显示也不置灰。
+     本地 schema 没有区块标签表 / 区块属性表（M3-F22 / M3-F26 未建模），所以只启用「复制引用」一个动作，
+     「加标签 / 加区块属性」未启用 → 不渲染，冻结页面里那两个只弹 toast 的假按钮同步移除，缺口如实上报。 */
+  function zoBlockRefText(sec) {
+    var n = nodeById(current.nodeId);
+    var nodeTitle = (n && n.title) || ((q('#nodeTitle') || {}).textContent || '').trim();
+    var h2 = q('.block-head h2', sec);
+    var blockTitle = h2 ? (h2.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    var host = q('.block-content', sec) || q('.compare-wrap', sec);
+    var bid = host && host.dataset ? (host.dataset.blockId || '') : '';
+    var txt = '知返块引用：' + nodeTitle + ' · ' + blockTitle;
+    if (bid) txt += ' · #' + bid;
+    return txt;
+  }
+
+  function zoBlockAlwaysEnsure() {
+    qa('#page-knowledge .knowledge-block').forEach(function (sec) {
+      var head = q('.block-head', sec);
+      var h2 = head ? q('.block-head h2', sec) : null;
+      if (!head || !h2) return;
+      /* 验收②：未启用动作不显示 —— 冻结页面里「添加区块标签 / 添加区块属性」只是假 toast，移除而不是置灰 */
+      qa('[data-toast="添加区块标签"],[data-toast="添加区块属性"]', sec).forEach(function (x) {
+        if (x.parentNode) x.parentNode.removeChild(x);
+      });
+      var area = q('.zf-block-always', head);
+      if (!area) {
+        area = document.createElement('div');
+        area.className = 'zf-block-always';
+        area.setAttribute('aria-label', '区块常驻动作区');
+        var cp = document.createElement('button');
+        cp.type = 'button';
+        cp.className = 'zf-block-always-btn';
+        cp.setAttribute('aria-label', '复制区块引用');
+        cp.title = '复制区块引用';
+        cp.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-copy"/></svg><span>复制引用</span>';
+        area.appendChild(cp);
+        /* BUG-095（M3-F10「可增、改名、删、排序」）：区块排序入口 —— 上移/下移，走 fn_block_move 的整数偏移 */
+        [[-1, '上移'], [1, '下移']].forEach(function (it) {
+          var mb = document.createElement('button');
+          mb.type = 'button';
+          mb.className = 'zf-block-always-btn zf-block-move-btn';
+          mb.setAttribute('data-zf-block-move', it[0] < 0 ? 'up' : 'down');
+          mb.setAttribute('aria-label', '区块' + it[1]);
+          mb.title = '区块' + it[1];
+          mb.innerHTML = '<span aria-hidden="true">' + (it[0] < 0 ? '↑' : '↓') + '</span><span>' + it[1] + '</span>';
+          area.appendChild(mb);
+        });
+        /* 标题右端：紧贴 h2 之后；h2 是 flex:1，视觉落点就是标题文本的右端 */
+        head.insertBefore(area, h2.nextSibling);
+      }
+      var host = q('.block-content', sec) || q('.compare-wrap', sec);
+      var bid = host && host.dataset ? (host.dataset.blockId || '') : '';
+      var btn = q('.zf-block-always-btn', area);
+      /* 没有区块标识（空态区块）就没有可复制的引用 —— 不摆可点的假按钮 */
+      if (btn) {
+        if (bid) { btn.setAttribute('data-zf-block-copy', bid); btn.style.display = ''; }
+        else { btn.removeAttribute('data-zf-block-copy'); btn.style.display = 'none'; }
+      }
+      /* 排序按钮同样只在有真实区块标识时出现 —— 空态区块没有可移动的对象，不摆假按钮 */
+      qa('.zf-block-move-btn', area).forEach(function (mb) {
+        if (bid) { mb.removeAttribute('data-zf-no-block'); mb.style.display = ''; mb.removeAttribute('disabled'); }
+        else { mb.setAttribute('data-zf-no-block', '1'); mb.style.display = 'none'; }
+      });
+    });
+    try { zoBlockAddEnsure(); } catch (e) { console.error(e); }
+  }
+
+  function zoBlockCopyClick(el) {
+    var sec = el && el.closest ? el.closest('.knowledge-block') : null;
+    if (!sec) return;
+    var txt = zoBlockRefText(sec);
+    zfCopyText(txt).then(function (ok) {
+      toast(ok ? '已复制区块引用' : '浏览器未允许写剪贴板，请手动选中正文复制');
+    });
+  }
+
+  /* BUG-095：区块上移/下移。走 api.js 既有的 blockMove（fn_block_move 的整数偏移，QA 实测 -1/+2 可用）；
+     失败不静默——接口没就绪就如实说，不假装移动成功。 */
+  function zoBlockMoveClick(el) {
+    var sec = el && el.closest ? el.closest('.knowledge-block') : null;
+    if (!sec) return;
+    if (el.getAttribute('data-zf-no-block')) { toast('这个区块还没有保存标识，刷新后再试'); return; }
+    var up = el.getAttribute('data-zf-block-move') === 'up';
+    var host = q('.block-content', sec) || q('.compare-wrap', sec);
+    var bid = host && host.dataset ? (host.dataset.blockId || '') : '';
+    if (!bid) { toast('这个区块还没有保存标识，刷新后再试'); return; }
+    if (el.getAttribute('data-zf-busy')) return;
+    el.setAttribute('data-zf-busy', '1');
+    API.blockMove(bid, up ? -1 : 1).then(function () {
+      toast(up ? '区块已上移' : '区块已下移');
+      return loadAll().then(renderAll);
+    }).catch(function (e) {
+      var why = (e && e.message) || '接口未就绪';
+      toast((/fn_block_move/.test(why) || (e && e.code === 'PGRST202'))
+        ? '区块排序接口暂不可用（数据库脚本未执行），本次未移动'
+        : '区块未移动（' + why + '）');
+    }).then(function () { el.removeAttribute('data-zf-busy'); });
+  }
+
+  /* BUG-093：手工新增区块入口（M3-F25「可增」）。@区块内 类型下拉沿用模板字段白名单，
+     选「自定义」可手填类型；正文必填，空值前端先提示、后端 fn_block_create 也会拒。 */
+  var ZF_BLOCK_TYPES = ['原大纲', '我的理解', '易混淆', '例子与案例', '回答结论', '待确认', '位置说明', '自定义'];
+  function zoBlockAddEnsure() {
+    var secs = qa('#page-knowledge .knowledge-block');
+    var old = q('#zfNewBlock');
+    if (!secs.length) { if (old && old.parentNode) old.parentNode.removeChild(old); return; }
+    var last = secs[secs.length - 1];
+    if (old && old === last) return;
+    var bar = old;
+    if (!bar) {
+      bar = document.createElement('section');
+      bar.className = 'knowledge-block zf-new-block';
+      bar.id = 'zfNewBlock';
+      var opts = ZF_BLOCK_TYPES.map(function (t) {
+        return '<option value="' + t + '">' + t + '</option>';
+      }).join('');
+      bar.innerHTML = '<div class="block-head"><span class="block-head-icon" aria-hidden="true">＋</span>' +
+        '<h2>新增区块</h2><small>自定义区块，类型可手填</small></div>' +
+        '<div class="block-content zf-new-block-body">' +
+        '<div class="zf-new-block-row">' +
+        '<label for="zfNewBlockType">类型</label>' +
+        '<select id="zfNewBlockType">' + opts + '</select>' +
+        '<input id="zfNewBlockTypeFree" type="text" placeholder="手填类型（选「自定义」时生效）" />' +
+        '<input id="zfNewBlockTitle" type="text" placeholder="区块标题（可留空）" />' +
+        '</div>' +
+        '<textarea id="zfNewBlockContent" rows="3" placeholder="区块正文（必填）"></textarea>' +
+        '<div class="zf-new-block-foot">' +
+        '<button type="button" id="zfNewBlockSave" class="zf-new-block-save">新增区块</button>' +
+        '<small>空正文不入库；类型由后端 fn_block_create 原样接收</small>' +
+        '</div></div>';
+    }
+    last.parentNode.insertBefore(bar, last.nextSibling);
+  }
+
+  function zoBlockAddSubmit() {
+    var n = nodeById(current.nodeId);
+    var typeSel = q('#zfNewBlockType'), freeEl = q('#zfNewBlockTypeFree');
+    var titleEl = q('#zfNewBlockTitle'), contentEl = q('#zfNewBlockContent');
+    var type = typeSel ? (typeSel.value || '').trim() : '';
+    if (type === '自定义' && freeEl) {
+      var free = (freeEl.value || '').trim();
+      if (free) type = free;
+    }
+    var content = contentEl ? (contentEl.value || '').trim() : '';
+    if (!type) { toast('先选区块类型再新增'); return; }
+    if (!content) { toast('空正文不入库：先写区块内容再新增'); if (contentEl) contentEl.focus(); return; }
+    if (!n) { toast('先选中一个节点再新增区块'); return; }
+    var btn = q('#zfNewBlockSave');
+    if (btn) setBusy(btn, true);
+    API.createBlock(n.id, { type: type, title: (titleEl && (titleEl.value || '').trim()) || null, content: content })
+      .then(function () {
+        toast('已新增区块：' + type);
+        if (titleEl) titleEl.value = '';
+        if (contentEl) contentEl.value = '';
+        if (freeEl) freeEl.value = '';
+        return loadAll().then(renderAll);
+      }).catch(function (e) {
+        var why = (e && e.message) || '接口未就绪';
+        toast((/fn_block_create/.test(why) || (e && e.code === 'PGRST202'))
+          ? '区块新增接口暂不可用（数据库脚本未执行），本次未写入'
+          : '区块未新增（' + why + '）');
+      }).then(function () { if (btn) setBusy(btn, false); });
+  }
+
+  function zoB23Init() {
+    try {
+      if (!q('#zfBlockAlwaysStyle')) {
+        var st = document.createElement('style');
+        st.id = 'zfBlockAlwaysStyle';
+        st.textContent = '.zf-block-always{display:flex;align-items:center;gap:4px;flex:0 0 auto}' +
+          '.zf-block-always-btn{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface-2);color:var(--muted);font:inherit;font-size:10px;line-height:1;cursor:pointer}' +
+          '.zf-block-always-btn svg{width:11px;height:11px}' +
+          '.zf-block-always-btn:hover{color:var(--green);border-color:var(--green)}' +
+          '.zf-block-always-btn:focus-visible{outline:2px solid var(--green);outline-offset:1px}' +
+          /* M3-F25：<768px 起移入不再作增强，动作交由常驻区承担（动作条保持可见，不是唯一入口） */
+          '@media (max-width:767px){.knowledge-block .block-actions{opacity:.68}}';
+        (document.head || document.body).appendChild(st);
+      }
+    } catch (e) { console.error(e); }
+    /* 两条路径（移入动作条 data-copy / 常驻区 data-zf-block-copy）走同一个真复制口径 */
+    DELEGATED.unshift(['[data-zf-block-copy], [data-copy]', zoBlockCopyClick]);
+    /* BUG-095 上移/下移、BUG-093 新增区块：同样是运行时入口，index.html 一个字不动 */
+    DELEGATED.unshift(['[data-zf-block-move]', zoBlockMoveClick]);
+    DELEGATED.unshift(['#zfNewBlockSave', zoBlockAddSubmit]);
+    try {
+      if (!q('#zfBlockAddStyle')) {
+        var ast = document.createElement('style');
+        ast.id = 'zfBlockAddStyle';
+        ast.textContent = '.zf-new-block{margin-top:10px}' +
+          '.zf-new-block-body{display:flex;flex-direction:column;gap:6px}' +
+          '.zf-new-block-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}' +
+          '.zf-new-block-row label{font-size:11px;color:var(--muted)}' +
+          '#zfNewBlockType,#zfNewBlockTypeFree,#zfNewBlockTitle{height:26px;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font:inherit;font-size:11px}' +
+          '#zfNewBlockContent{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font:inherit;font-size:12px;resize:vertical}' +
+          '.zf-new-block-foot{display:flex;align-items:center;gap:8px}' +
+          '.zf-new-block-save{height:26px;padding:0 10px;border:1px solid var(--green);border-radius:6px;background:transparent;color:var(--green);font:inherit;font-size:11px;cursor:pointer}' +
+          '.zf-new-block-foot small{font-size:10px;color:var(--muted)}';
+        (document.head || document.body).appendChild(ast);
+      }
+    } catch (e) { console.error(e); }
+  }
+
+  function zoB20Init() {
+    document.addEventListener('click', zoDirtyGuardClick, true);
+    window.addEventListener('beforeunload', function (e) {
+      if (zoEditIsDirty()) { e.preventDefault(); e.returnValue = ''; }
+    });
+    /* BUG-077（前半，纯运行时）：区块动作条改为「悬停/聚焦才出现」，触屏保持常显 */
+    try {
+      if (!q('#zfBlockActStyle')) {
+        var st = document.createElement('style');
+        st.id = 'zfBlockActStyle';
+        st.textContent = '.knowledge-block .block-actions{opacity:0;transition:opacity .15s}' +
+          '.knowledge-block:hover .block-actions,.knowledge-block:focus-within .block-actions{opacity:1}' +
+          '@media (hover:none){.knowledge-block .block-actions{opacity:.68}}';
+        (document.head || document.body).appendChild(st);
+      }
+    } catch (e) { console.error(e); }
+  }
+
   function zoB16Init() {
     try { zoMatNavHook(); } catch (e) { console.error(e); }
     DELEGATED.unshift(['[data-zf-material-open]', function (el) { zoMatToggle(el); }]);
@@ -4283,12 +5182,26 @@
     try { zoB16Init(); } catch (e) { console.error(e); }
     /* 批次十八：资料库类型 chip 接通 + 计数 */
     try { zoB18Init(); } catch (e) { console.error(e); }
+    /* 批次十九：书签直达 + 收件箱按日分组（全部运行时注入） */
+    try { zoB19Init(); } catch (e) { console.error(e); }
+    /* 批次二十：编辑未保存拦截 + 已删目标提示（全部运行时注入） */
+    try { zoB20Init(); } catch (e) { console.error(e); }
+    /* 批次二十二：BUG-083 知识树折叠/展开 + 刷新恢复 */
+    try { zoB22Init(); } catch (e) { console.error(e); }
+    /* 批次二十三：BUG-077 后半 区块常驻动作区 + 复制引用真复制（M3-F25） */
+    try { zoB23Init(); } catch (e) { console.error(e); }
+    /* 批次二十五：BUG-115 树搜索高亮/祖先展开 + BUG-116 计数为 0 隐藏 */
+    try { zoB25Init(); } catch (e) { console.error(e); }
     // 离开知识页即重遮：导航后重新按服务端数据渲染区块，已揭示内容不留在 DOM 里
     var U = window.ZF_UI;
     if (U && U.navigate) {
       var origNav = U.navigate.bind(U);
       U.navigate = function (route) {
         if (GATE.on && route !== 'lock') route = 'lock';
+        /* BUG-076：程序内导航（非点击）同样先拦脏状态；锁屏与留在知识页不算离开 */
+        if (!GATE.on && route !== 'lock' && route !== 'knowledge' && ZO_EDIT_SNAP) {
+          try { if (zoEditIsDirty()) { zoDirtyShow({ type: 'route', route: route }); return; } } catch (e) { console.error(e); }
+        }
         origNav(route);
         /* 锁屏态不保留任何菜单高亮（inline navigate('lock') 会把「导出与安全」算作父级） */
         if (GATE.on) qa('.nav-item').forEach(function (n) { n.classList.remove('active'); });

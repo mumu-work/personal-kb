@@ -13,6 +13,8 @@
     '我的回答/结论': '回答结论',
     '我的回答': '回答结论',
     '待确认': '待确认',
+    '位置说明': '位置说明',
+    '位置说明与目的': '位置说明',
     '自定义扩展': '自定义'
   };
 
@@ -164,14 +166,24 @@
         }
 
         if (field === '来源') {
-          var src = splitPipe(body);
-          if (currentNode) {
-            pushBlock(currentNode, '来源', null,
-              '来源类型：' + (src[0] || '') + '；出处：' + (src[1] || '') +
-              '；记录时间：' + (src[2] || '') + '；可信度：' + (src[3] || '待核实') + '');
-            lastBlock.type = '自定义';
-            lastBlock.title = '来源';
+          /* BUG-117（M9-F31）：解析器识别出的「[来源]」四段是真实内容，不能在识别后又把区块
+             改写成「自定义」丢回通用桶——type 一旦被抹掉，下游就再也分不清哪条是来源。
+             这里沿用 BUG-090 的同一范式（独立区块类型）：type='来源' 原样保留，
+             节点页按自定义区块区展示，导入函数 fn_apply_import 原样入库，零 SQL。 */
+          if (!currentNode) {
+            unrecognized.push({ line: idx + 1, text: line, reason: '来源行没有归属节点' });
+            lastBlock = null;
+            continue;
           }
+          var src = splitPipe(body);
+          var srcText = '来源类型：' + (src[0] || '') + '；出处：' + (src[1] || '') +
+            '；记录时间：' + (src[2] || '') + '；可信度：' + (src[3] || '待核实');
+          /* 同一节点多条 [来源] 并成一条区块（与位置说明同口径，避免拆成碎块） */
+          var srcExist = currentNode.blocks.filter(function (x) { return x.type === '来源'; })[0];
+          var srcBlock = srcExist || pushBlock(currentNode, '来源', null, srcText);
+          if (srcExist) srcBlock.content += (srcBlock.content ? '\n' : '') + srcText;
+          srcBlock.hash = hash('来源:' + srcBlock.content);
+          lastBlock = srcBlock;
           continue;
         }
 
@@ -199,6 +211,16 @@
 
         var mapped = FIELD_WHITELIST[field];
         if (mapped) {
+          if (mapped === '位置说明') {
+            /* M3-F02：位置说明是节点级单值 —— 同一节点只保留一条「位置说明」区块。
+               旧实现落到「自定义」区块（模块首页读不到，BUG-090）；重复出现时并入同一条，不新建。 */
+            var posExist = currentNode.blocks.filter(function (x) { return x.type === '位置说明'; })[0];
+            var posBlock = posExist || pushBlock(currentNode, '位置说明', null, body);
+            if (posExist) posBlock.content += (posBlock.content ? '\n' : '') + body;
+            posBlock.hash = hash('位置说明:' + posBlock.content);
+            lastBlock = posBlock;
+            continue;
+          }
           var b = pushBlock(currentNode, mapped, mapped === '自定义' ? field : null, body);
           if (mapped === '待确认') currentNode.status = currentNode.status === '未整理' ? '待确认' : currentNode.status;
           b.hash = hash(mapped + ':' + body);
