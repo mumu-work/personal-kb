@@ -102,9 +102,13 @@
     events: function (limit) { return read('v_events', 'select=*&order=created_at.desc&limit=' + (limit || 40)); },
 
     pending: function () { return call('fn_pending_list', {}).then(list); },
-    /* 批次二十六（BUG-079）：fn_version_list 第 8 份补丁起为 (p_limit, p_module)；p_module 为空即全库 */
-    versions: function (moduleId) {
-      return call('fn_version_list', { p_limit: 50, p_module: moduleId || null }).then(list);
+    /* 批次二十六（BUG-079）：fn_version_list 第 8 份补丁起为 (p_limit, p_module)；p_module 为空即全库
+       批次二十九（BUG-122）：p_limit 由调用方传入（默认 50），第 51 条起靠「加载更多」逐页取，不再把 50 当总数 */
+    versions: function (moduleId, limit) {
+      var n = Number(limit);
+      if (!isFinite(n) || n <= 0) n = 50;
+      n = Math.min(Math.floor(n), 500);
+      return call('fn_version_list', { p_limit: n, p_module: moduleId || null }).then(list);
     },
     versionScope: function (id, moduleId) {
       return call('fn_version_scope', { p_version: id, p_module: moduleId || null });
