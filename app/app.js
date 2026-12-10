@@ -4091,6 +4091,14 @@
         toast('导入中心未就绪，请稍后重试');
       }, 60);
     },
+    '#zfEmptyGoInbox': function () {
+      /* M1-F11：空态次要入口 —— 先到收件箱页，再把焦点落到输入框；不复制第二份导航逻辑 */
+      nav('inbox');
+      setTimeout(function () {
+        var i = q('#inboxInput');
+        if (i && i.focus) { try { i.focus(); } catch (e) {} }
+      }, 80);
+    },
     '#saveAccessBtn': function () {
       var b = q('#accessStatusBadge');
       if (b) { b.textContent = '由账号体系统一管理'; b.className = 'badge green'; }
@@ -4588,14 +4596,15 @@
     var box = document.createElement('div');
     box.className = 'zf-module-empty';
     box.id = 'zfModuleEmpty';
-    box.innerHTML = '<strong>' + (anyMod ? '所有模块都已归档' : '还没有知识模块') + '</strong>'
+    box.innerHTML = '<div class="zf-module-empty-icon"><svg aria-hidden="true"><use href="#' + (anyMod ? 'i-archive' : 'i-book') + '"></use></svg></div>'
+      + '<strong>' + (anyMod ? '所有模块都已归档' : '还没有活跃模块') + '</strong>'
       + '<p>' + (anyMod
-        ? '归档模块不再出现在首页清单；恢复一个归档模块，或直接从整理稿导入新模块。'
-        : '把整理稿按 <code># 模块</code> / <code>## 章节</code> / <code>#### 节点</code> 层级粘贴到导入中心，先预览结构再写入；也可以先建一个空模块，再逐个补节点。')
+        ? '归档的模块不会再出现在首页清单。恢复一个归档模块，或从整理稿重新导入一个，这里就会回到模块卡片。'
+        : '从导入模板开始，把零散的经验整理成你自己的知识库；也可以先去收件箱，把刚记下的想法捡回来。')
       + '</p>'
       + '<div class="zf-module-empty-actions">'
-      + '<button type="button" class="btn btn-primary btn-sm" id="zfEmptyImportTpl"><span>导入模板</span></button>'
-      + '<button type="button" class="btn btn-sm" data-open="moduleModal"><span>新建模块</span></button>'
+      + '<button type="button" class="btn btn-primary" id="zfEmptyImportTpl"><span>导入模板</span></button>'
+      + '<button type="button" class="btn" id="zfEmptyGoInbox"><span>去看看收件箱</span></button>'
       + '</div>'
       + '<small>「导入模板」打开导入中心并载入模板骨架（只有占位说明，不含任何示例数据）。</small>';
     return box;
@@ -4604,12 +4613,15 @@
     if (!document.getElementById('zfBatch28Style')) {
       var st = document.createElement('style');
       st.id = 'zfBatch28Style';
-      st.textContent = '#zfModuleEmpty{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;padding:22px 20px;border:1px dashed var(--line,#d7ddd8);border-radius:12px;background:var(--surface-2,#f8faf8)}'
-        + '#zfModuleEmpty>strong{font-size:15px;color:var(--text-2,#2f3833)}'
-        + '#zfModuleEmpty>p{margin:0;font-size:12px;line-height:1.7;color:var(--muted,#6b7770);max-width:560px}'
+      st.textContent = '#zfModuleEmpty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;min-height:240px;padding:40px 24px 34px;border:1px dashed var(--line,#d7ddd8);border-radius:14px;background:var(--surface-2,#f8faf8)}'
+        + '#zfModuleEmpty .zf-module-empty-icon{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:var(--green-soft,#e8f0eb);color:var(--green,#245b4b)}'
+        + '#zfModuleEmpty .zf-module-empty-icon svg{width:22px;height:22px}'
+        + '#zfModuleEmpty>strong{font-size:16px;line-height:1.4;color:var(--text-2,#2f3833)}'
+        + '#zfModuleEmpty>p{margin:0;font-size:12.5px;line-height:1.75;color:var(--muted,#6b7770);max-width:440px}'
         + '#zfModuleEmpty>p code{background:var(--surface,#fff);border-radius:4px;padding:1px 4px;font-size:11px}'
-        + '.zf-module-empty-actions{display:flex;gap:8px;flex-wrap:wrap}'
-        + '#zfModuleEmpty>small{font-size:11px;color:var(--muted,#6b7770)}'
+        + '.zf-module-empty-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px}'
+        + '#zfModuleEmpty>small{font-size:11px;line-height:1.6;color:var(--muted,#6b7770);max-width:440px}'
+        + '@media (max-width:640px){#zfModuleEmpty{min-height:0;padding:32px 16px 28px}#zfModuleEmpty .zf-module-empty-actions{width:100%}#zfModuleEmpty .zf-module-empty-actions .btn{flex:1 1 0;min-width:132px;justify-content:center}}'
         + '.zf-src-row{display:flex;align-items:center;gap:8px;margin-top:8px}'
         + '.zf-src-row svg{width:14px;height:14px;color:var(--muted,#6b7770);flex:0 0 auto}'
         + '.zf-src-row input{flex:1 1 auto;min-width:0;height:30px;padding:0 10px;font-size:11px;border:1px solid var(--line,#d7ddd8);border-radius:8px;background:var(--surface,#fff);color:var(--text-2,#2f3833)}'
