@@ -6,7 +6,7 @@
   var API = window.ZF_API;
   var q = function (s, r) { return (r || document).querySelector(s); };
   var qa = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var D = { modules: [], nodes: [], blocks: {}, relations: [], pending: [], materials: [], events: [], versions: [], batches: [], stats: null, links: [] };
+  var D = { modules: [], nodes: [], blocks: {}, relations: [], pending: [], materials: [], events: [], versions: [], batches: [], stats: null, links: [], repairs: [], repairsErr: null };
   var schema = 'unknown';
   var current = { moduleId: null, nodeId: null };
   var maskTimers = {};
@@ -298,6 +298,10 @@
     /* 批次二十六（BUG-081）：拆出节点计数取自第 8 份补丁的 v_material_stats；
        视图不可读（未执行补丁 / 未授权 / 缺列）时只记错误、不拖垮主装载，界面按缺列兜底。 */
     try { await zoMatStatsLoad(); } catch (e) { console.warn('资料计数视图暂不可读（执行 SQL #10 后自动生效）：' + ((e && e.message) ? e.message : e)); }
+    /* 批次三十二（BUG-125）：待修复清单单独装载——视图缺授权（SQL #12 未执行）时只记错误，
+       不拖垮主装载；界面按 D.repairsErr 如实说明，不拿 0 条冒充「没有失效关联」。 */
+    try { D.repairs = await API.relationRepairs(); D.repairsErr = null; }
+    catch (e) { D.repairs = []; D.repairsErr = (e && e.message) ? e.message : String(e || '待修复清单读取失败'); }
   }
   function nodeById(id) { return D.nodes.filter(function (n) { return n.id === id; })[0]; }
 
@@ -2350,7 +2354,134 @@
     var tabPending = q('#page-relations [data-tab-target="pending"] span');
     if (tabPending) tabPending.textContent = '待连接 ' + D.links.length;
     var tabRepair = q('#page-relations [data-tab-target="repair"] span');
-    if (tabRepair) tabRepair.textContent = '待修复';
+    if (tabRepair) tabRepair.textContent = '待修复' + (D.repairs.length ? ' ' + D.repairs.length : '');
+    /* 批次三十二（BUG-125）：待修复清单真渲染——两端标题 / 失效原因 / 剩余天数 + 两个真操作 */
+    try { renderRepairs(); } catch (e) { console.error(e); }
+  }
+
+  /* ---------- BUG-125：关联待修复清单（读 v_relation_repairs） ---------- */
+  var REPAIR_REASON = { node_trash: '一端节点已删除', module_delete: '所属模块已删除' };
+  function zoRepairDaysLeft(expires_at) {
+    if (!expires_at) return null;
+    var t = (new Date(expires_at)).getTime();
+    if (!isFinite(t)) return null;
+    return Math.ceil((t - Date.now()) / 86400000);
+  }
+  function zoRepairName(r, side) {
+    var title = r[side + '_title'] || '（已删除对象）';
+    var num = r[side + '_number'];
+    return (num ? num + ' ' : '') + title + (r[side + '_deleted_at'] ? '（已删除）' : '');
+  }
+  function renderRepairs() {
+    var panel = q('#page-relations [data-tab-panel-id="repair"]');
+    if (!panel) return;
+    var badge = q('.badge.red', panel);
+    var tbody = q('tbody', panel);
+    if (!tbody) return;
+    var rows = D.repairs || [];
+    if (badge) badge.textContent = String(rows.length) + ' 条';
+    /* 模板：从冻结页的静态空态行认领一次（它是 <td colspan=5> 的空态，不带数据列） */
+    if (!panel._zfRepairTpl) {
+      var tpl = document.createElement('tr');
+      tpl.innerHTML = '<td><div class="zf-repair-from"></div></td>' +
+        '<td><div class="zf-repair-to"></div></td>' +
+        '<td><div class="zf-repair-reason"></div><small class="zf-repair-days"></small></td>' +
+        '<td><div class="zf-repair-note"></div></td>' +
+        '<td class="zf-repair-ops"></td>';
+      panel._zfRepairTpl = tpl;
+    }
+    tbody.innerHTML = '';
+    if (!rows.length) {
+      var empty = document.createElement('tr');
+      var td = document.createElement('td');
+      td.colSpan = 5;
+      td.style.cssText = 'text-align:center;color:var(--text-3)';
+      td.textContent = D.repairsErr
+        ? ('待修复清单暂不可读（执行 SQL #12 后生效）：' + D.repairsErr)
+        : '— 暂无失效关联';
+      empty.appendChild(td);
+      tbody.appendChild(empty);
+      return;
+    }
+    rows.forEach(function (r) {
+      var tr = panel._zfRepairTpl.cloneNode(true);
+      var f = q('.zf-repair-from', tr), t = q('.zf-repair-to', tr);
+      if (f) f.textContent = zoRepairName(r, 'from');
+      if (t) t.textContent = zoRepairName(r, 'to');
+      var reason = q('.zf-repair-reason', tr);
+      if (reason) reason.textContent = REPAIR_REASON[r.invalidated_reason] || (r.invalidated_reason || '失效原因未记录');
+      var daysEl = q('.zf-repair-days', tr);
+      if (daysEl) {
+        var days = zoRepairDaysLeft(r.expires_at);
+        daysEl.textContent = days == null ? '保留期限：—'
+          : (days > 0 ? '剩余 ' + days + ' 天 · ' + when(r.invalidated_at) + '失效'
+            : (days === 0 ? '今天到期' : '已过保留期 ' + (-days) + ' 天'));
+      }
+      var note = q('.zf-repair-note', tr);
+      if (note) note.textContent = (r.type || '关联') + ' · ' + (r.note || '（无说明）');
+      var ops = q('.zf-repair-ops', tr);
+      if (ops) {
+        ops.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+        var btnR = document.createElement('button');
+        btnR.type = 'button'; btnR.className = 'btn btn-sm'; btnR.textContent = '重指向到…';
+        btnR.setAttribute('data-repair-repoint', String(r.relation_id));
+        ops.appendChild(btnR);
+        var btnV = document.createElement('button');
+        btnV.type = 'button'; btnV.className = 'btn btn-sm'; btnV.textContent = '恢复';
+        btnV.setAttribute('data-repair-revive', String(r.relation_id));
+        var bothActive = (r.both_active === true) || (r.repair_status === 'ready_to_revive');
+        if (!bothActive) {
+          btnV.disabled = true;
+          btnV.setAttribute('aria-disabled', 'true');
+          btnV.title = '两端节点都恢复后才能恢复关联';
+        }
+        ops.appendChild(btnV);
+      }
+      tbody.appendChild(tr);
+    });
+  }
+  /* 「重指向到…」：行下方展开目标选择器（活跃节点，排除源节点），确认后才调 fn_relation_repoint */
+  function zoRepairPicker(row, id) {
+    if (!row) return;
+    if (row._zfPick && row._zfPick.parentNode) { row._zfPick.parentNode.removeChild(row._zfPick); row._zfPick = null; return; }
+    var me = (D.repairs || []).filter(function (x) { return String(x.relation_id) === String(id); })[0] || {};
+    var pick = document.createElement('tr');
+    var td = document.createElement('td');
+    td.colSpan = 5;
+    td.style.cssText = 'background:var(--surface-2);padding:10px 12px;font-size:12px';
+    var lab = document.createElement('span');
+    lab.textContent = '重指向目标：';
+    lab.style.cssText = 'margin-right:8px;color:var(--muted)';
+    td.appendChild(lab);
+    var sel = document.createElement('select');
+    sel.className = 'zf-repair-target';
+    sel.style.cssText = 'min-width:220px;max-width:60%;margin-right:8px';
+    var opts = (D.active || []).filter(function (n) { return String(n.id) !== String(me.from_node); });
+    opts.forEach(function (n) {
+      var o = document.createElement('option');
+      o.value = n.id;
+      o.textContent = (n.number ? n.number + ' ' : '') + n.title;
+      sel.appendChild(o);
+    });
+    td.appendChild(sel);
+    if (!opts.length) {
+      sel.disabled = true;
+      var hint = document.createElement('small');
+      hint.textContent = '没有可选的活跃目标节点；请先恢复节点或新建目标。';
+      hint.style.cssText = 'color:var(--muted);margin-right:8px';
+      td.appendChild(hint);
+    }
+    var okB = document.createElement('button');
+    okB.type = 'button'; okB.className = 'btn btn-sm btn-primary'; okB.textContent = '确认重指向';
+    okB.setAttribute('data-repair-pick-confirm', String(id));
+    if (!opts.length) okB.disabled = true;
+    var cancelB = document.createElement('button');
+    cancelB.type = 'button'; cancelB.className = 'btn btn-sm'; cancelB.textContent = '取消';
+    cancelB.setAttribute('data-repair-pick-cancel', '1');
+    td.appendChild(okB); td.appendChild(cancelB);
+    pick.appendChild(td);
+    if (row.parentNode) row.parentNode.insertBefore(pick, row.nextSibling);
+    row._zfPick = pick;
   }
 
   /* ---------- 待确认清单 ---------- */
@@ -4303,7 +4434,35 @@
       }).catch(fail);
     }],
     ['[data-activate]', function () { toast('待连接激活接口待接入（缺口清单）'); }],
-    ['[data-repair]', function () { toast('关联修复接口待接入（缺口清单）'); }],
+    /* 批次三十二（BUG-125）：待修复清单两个真操作（不再弹「接口待接入」） */
+    ['[data-repair-revive]', function (el) {
+      if (el.disabled) return;
+      API.relationReviveOne(el.dataset.repairRevive).then(function (r) {
+        if (r && r.revived === false) { toast(r.message || '两端节点都恢复后才能恢复关联'); }
+        else { toast('关联已恢复，已移出待修复清单'); }
+        return loadAll().then(renderAll);
+      }).catch(fail);
+    }],
+    ['[data-repair-repoint]', function (el) {
+      var row = el.closest ? el.closest('tr') : null;
+      zoRepairPicker(row, el.dataset.repairRepoint);
+    }],
+    ['[data-repair-pick-confirm]', function (el) {
+      if (el.disabled) return;
+      var tr = el.closest ? el.closest('tr') : null;
+      var sel = tr ? q('.zf-repair-target', tr) : null;
+      var to = sel ? String(sel.value || '') : '';
+      if (!to) { toast('请先选择重指向目标'); return; }
+      API.relationRepoint(el.dataset.repairPickConfirm, to).then(function (r) {
+        if (r && r.repointed === false) { toast(r.message || '该目标不可用（可能已删除或与已有关系冲突）'); }
+        else { toast('关联已重指向到目标节点'); }
+        return loadAll().then(renderAll);
+      }).catch(fail);
+    }],
+    ['[data-repair-pick-cancel]', function (el) {
+      var tr = el.closest ? el.closest('tr') : null;
+      if (tr && tr.parentNode) tr.parentNode.removeChild(tr);
+    }],
     ['[data-route="project-detail"]', null]
   ];
 

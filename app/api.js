@@ -75,6 +75,15 @@
     },
     allBlocks: function () { return read('v_blocks', 'select=*&order=node_id.asc&limit=500'); },
     relations: function () { return read('v_relations', 'select=*&order=created_at.desc'); },
+    /* 批次三十二（BUG-125）：待修复清单读 v_relation_repairs（SQL #12 修好列级授权后 select=* 才通）；
+       重指向 / 单条恢复各自走 fn_relation_repoint / fn_relation_revive_one，前端不直写 relations 表 */
+    relationRepairs: function () { return read('v_relation_repairs', 'select=*&order=invalidated_at.asc'); },
+    relationRepoint: function (id, to) {
+      return call('fn_relation_repoint', { p_relation: id, p_to: to });
+    },
+    relationReviveOne: function (id) {
+      return call('fn_relation_revive_one', { p_relation: id });
+    },
     links: function () { return read('v_links', 'select=*&order=created_at.desc'); },
     materials: function () { return read('v_materials', 'select=*&order=created_at.desc'); },
     /* 批次二十六（BUG-080 / BUG-081）：第 8 份补丁的派生视图，只读、不含资料正文 */
