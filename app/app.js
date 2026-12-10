@@ -2285,10 +2285,12 @@
     if (relRoot && groups.length) {
       var g6 = q('#zfRelInbound', relRoot);
       if (!g6) {
-        g6 = groups[groups.length - 1].cloneNode(true);
+        /* 冻结页的第六个 .relation-group 本身就是静态「被引用」组：直接认领。
+           旧实现 clone 最后一组再 append，于是「被引用」与「↩ 被引用 0」两组并存、组数变 7。 */
+        g6 = groups[groups.length - 1];
+        if (!g6) return;
         g6.id = 'zfRelInbound';
         g6.setAttribute('data-zf-rel-inbound', '1');
-        groups[groups.length - 1].parentNode.appendChild(g6);
       }
       var list6 = q('.relation-list', g6);
       if (list6) {
@@ -2308,17 +2310,18 @@
         if (head6) {
           var h36 = q('h3', head6), sm6 = q('small', head6);
           if (!sm6) sm6 = document.createElement('small');
-          if (h36) { h36.textContent = '↩ 被引用 '; h36.appendChild(sm6); } else { head6.appendChild(sm6); }
+          if (h36) { h36.textContent = '被引用'; g6.setAttribute('data-zf-rel-inbound-title', '↩ 被引用'); h36.appendChild(sm6); } else { head6.appendChild(sm6); }
           sm6.textContent = String(inbound.length);
         }
       }
       /* 预留「未连接提及」页签位：MVP 不启用 —— 只占位、不可点、不渲染条目（M4-F13③） */
-      var tabsHost = q('#page-relations .tabs', relRoot) || q('#page-relations .tab-nav', relRoot);
+      var tabsHost = q('.subnav', relRoot);
       if (tabsHost && !q('#zfTabUnconnected', relRoot)) {
+        /* BUG-105：冻结页的关系页签宿主是 .subnav（不是 .tabs/.tab-nav），旧查找永远落空 → 禁用页签从未渲染 */
         var tabU = document.createElement('button');
-        tabU.type = 'button'; tabU.id = 'zfTabUnconnected'; tabU.className = 'tab';
+        tabU.type = 'button'; tabU.id = 'zfTabUnconnected'; tabU.className = 'subnav-btn';
         tabU.disabled = true; tabU.setAttribute('aria-disabled', 'true'); tabU.setAttribute('data-zf-tab-disabled', '1');
-        tabU.textContent = '未连接提及（MVP 不启用）';
+        tabU.innerHTML = '<span>未连接提及（MVP 不启用）</span>';
         tabsHost.appendChild(tabU);
       }
     }
@@ -3108,9 +3111,12 @@
       ['自动生成进度快照', sw.snapshot, sw.snapshot ? '导入成功后自动保存一次进度快照' : '已关闭：导入后不保存快照']
     ];
     var on = items.filter(function (x) { return x[1]; }).length;
+    var off = items.length - on;
     list.innerHTML = '';
     var t = document.createElement('strong');
-    t.textContent = '本次将产生 ' + on + ' 项副作用';
+    /* BUG-089（M9-F08）：顶部计数与下表必须同一口径 —— 旧文案只数「执行」项却列出全部三行，
+       用户看到「2 项」配「3 行」会以为漏算。现在把跳过项一起写进同一句。 */
+    t.textContent = '本次将产生 ' + on + ' 项副作用' + (off ? '（另有 ' + off + ' 项已跳过，下表逐项标注）' : '（下表 ' + items.length + ' 项全部执行）');
     list.appendChild(t);
     items.forEach(function (x) {
       var d = document.createElement('div');
@@ -3354,6 +3360,8 @@
       D.modulesActive.forEach(function (m) { var o = document.createElement('option'); o.value = m.module_id; o.textContent = m.name; sel.appendChild(o); });
       if (cur && sel.querySelector('option[value="' + cur + '"]')) sel.value = cur;
     }
+    /* BUG-086：导出页渲染时挂载阅读版入口并给三张卡接线（旧实现只有定义、0 个调用点） */
+    try { zoExportButtonsEnsure(); } catch (e) { console.error(e); }
   }
 
   /* ---------- 未接入页面的诚实说明 ---------- */
@@ -3888,8 +3896,9 @@
       }).catch(fail);
     },
     '#exportMarkdownBtn': function () {
-      /* BUG-086（M9-F17）：导出产物必须是标准导入模板（[字段] 前缀 + ｜关联 行），才能无损回灌；
-         阅读版另留一枚按钮，不替换原有能力 */
+      /* BUG-086（M9-F17）：主按钮按当前选中的导出卡分派；默认仍是模板格式，旧行为不变 */
+      if (ZO_EXPORT_MODE === 'reader') { zoExportReaderClick(); return; }
+      if (ZO_EXPORT_MODE === 'flash') { zoExportFlashcards(); return; }
       var md = zoExportTemplate(val('#exportScope'));
       if (!md) { toast('导出为空'); return; }
       download('知返-导入模板导出.md', md, 'text/markdown;charset=utf-8');
@@ -4965,14 +4974,33 @@
 
   /* ---- BUG-062：版本「只读回看」接通 fn_version_view，只读、不回滚 ---- */
   function zoVersionView(id) {
-    var box = q('#zfVersionView');
-    var list = q('#versionList');
-    if (!box) {
-      box = document.createElement('section');
-      box.id = 'zfVersionView';
-      box.className = 'panel';
-      box.style.cssText = 'margin-top:14px';
-      if (list && list.parentNode) list.parentNode.insertBefore(box, list);
+    /* BUG-108（M5-F09）：从「状态与快照」页点「查看当时节点」时，面板要渲染在当前可见页。
+       旧实现固定挂进 #page-data 的 versions 隐藏 section —— 按钮点了屏幕没有任何变化。
+       快照页激活时改挂 snapshot-layout 自身；其余入口（整库版本历史的 data-rollback）保持原位。 */
+    var snapPage = q('#page-snapshots');
+    var onSnap = !!(snapPage && snapPage.classList.contains('active'));
+    var box, list;
+    if (onSnap) {
+      box = q('#zfSnapView', snapPage);
+      if (!box) {
+        box = document.createElement('section');
+        box.id = 'zfSnapView';
+        box.className = 'panel';
+        box.style.cssText = 'margin-top:14px';
+        var layout = q('.snapshot-layout', snapPage) || q('#snapshotList', snapPage);
+        if (layout && layout.parentNode) layout.parentNode.insertBefore(box, layout.nextSibling);
+        else snapPage.appendChild(box);
+      }
+    } else {
+      box = q('#zfVersionView');
+      list = q('#versionList');
+      if (!box) {
+        box = document.createElement('section');
+        box.id = 'zfVersionView';
+        box.className = 'panel';
+        box.style.cssText = 'margin-top:14px';
+        if (list && list.parentNode) list.parentNode.insertBefore(box, list);
+      }
     }
     box.innerHTML = '<div class="panel-head"><div><h2>版本只读回看</h2><p class="panel-sub">读取中…</p></div></div>';
     API.versionDetail(id).then(function (v) {
@@ -5975,14 +6003,70 @@
       toast('阅读版 Markdown 已导出（仅阅读，不可回灌）');
     }).catch(fail);
   }
+  var ZO_EXPORT_MODE = 'template';
+  var ZO_EXPORT_LABEL = { reader: '导出阅读版', template: '导出 Markdown', flash: '导出速查包' };
+  function zoExportModeSet(mode) {
+    ZO_EXPORT_MODE = mode;
+    var main = q('#exportMarkdownBtn');
+    if (main) {
+      var span = q('span', main);
+      if (span) span.textContent = ZO_EXPORT_LABEL[mode]; else main.textContent = ZO_EXPORT_LABEL[mode];
+    }
+    var hint = q('#exportHint');
+    if (hint) hint.setAttribute('data-zf-export-mode', mode);
+  }
+  /* 主题速查包：本地按「理解 / 结论 / 案例」区块生成，只读、不写库；敏感区块按导出纪律剔除并注明条数 */
+  function zoExportFlashcards() {
+    var mods = (D.modulesActive && D.modulesActive.length) ? D.modulesActive : (D.modules || []);
+    var lines = ['# 知返 · 主题速查包', '', '> 本地生成，仅供阅读，不可回灌。', ''];
+    var seen = 0, masked = 0;
+    mods.forEach(function (m) {
+      var nodes = (D.active || []).filter(function (n) { return n.module_id === m.module_id; });
+      if (!nodes.length) return;
+      lines.push('# ' + (m.name || '未命名模块'));
+      nodes.forEach(function (n) {
+        var blocks = (D.blocks[n.id] || []);
+        var pick = blocks.filter(function (b) { return b.type === '我的理解' || b.type === '回答结论' || b.type === '例子与案例'; });
+        lines.push('## ' + (n.number ? n.number + ' ' : '') + (n.title || '（无标题）'));
+        if (!pick.length) { lines.push('- （暂无理解/结论/案例区块）'); }
+        pick.forEach(function (b) {
+          if (b.is_sensitive) { masked++; lines.push('- [' + b.type + '] （敏感内容已按导出纪律过滤）'); return; }
+          seen++;
+          lines.push('- [' + b.type + '] ' + String(b.content || '').split('\n')[0]);
+        });
+        lines.push('');
+      });
+    });
+    if (seen + masked === 0) { toast('没有可纳入速查包的区块'); return; }
+    download('知返-主题速查包.md', lines.join('\n'), 'text/markdown;charset=utf-8');
+    toast('主题速查包已导出（' + seen + ' 条要点' + (masked ? '，过滤敏感 ' + masked + ' 条' : '') + '，仅阅读）');
+  }
   function zoExportButtonsEnsure() {
     var main = q('#exportMarkdownBtn');
-    if (!main || q('#zfExportReader') || !main.parentNode) return;
-    var b = document.createElement('button');
-    b.type = 'button'; b.id = 'zfExportReader'; b.className = main.className || 'btn';
-    b.style.cssText = 'margin-left:8px';
-    b.textContent = '导出阅读版（不可回灌）';
-    main.parentNode.insertBefore(b, main.nextSibling);
+    if (main && !q('#zfExportReader') && main.parentNode) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.id = 'zfExportReader'; b.className = main.className || 'btn';
+      b.style.cssText = 'margin-left:8px';
+      b.textContent = '导出阅读版（不可回灌）';
+      main.parentNode.insertBefore(b, main.nextSibling);
+    }
+    /* BUG-086：三张 .export-option 卡在冻结页里只切 active 样式、没有任何行为 —— 这里接上真实分派：
+       卡选模式 → 主按钮文案同步 → 点主按钮按当前模式导出（默认仍为模板格式，保持既有能力） */
+    var grid = q('#page-data .export-grid');
+    if (!grid || grid.getAttribute('data-zf-export-wired') === '1') return;
+    var cards = qa('.export-option', grid);
+    if (cards.length !== 3) return;
+    grid.setAttribute('data-zf-export-wired', '1');
+    var modes = ['reader', 'template', 'flash'];
+    cards.forEach(function (card, i) {
+      card.type = 'button';
+      card.setAttribute('data-zf-export-card', modes[i]);
+      card.addEventListener('click', function () {
+        cards.forEach(function (x) { x.classList.toggle('active', x === card); });
+        zoExportModeSet(modes[i]);
+        toast('导出方式已切换为「' + (i === 0 ? '阅读版' : i === 1 ? '模板格式' : '主题速查包') + '」，点右侧主按钮导出');
+      });
+    });
   }
 
   /* BUG-077：运行时动作表 —— 每一项自带 key / 标签 / 绑定属性，新增动作只在这里加一行 */

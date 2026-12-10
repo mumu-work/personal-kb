@@ -130,13 +130,15 @@
         if (level > 6) level = 6;
         var parsed = parseTitle(line.slice(hashes.length));
         if (!parsed.title) { unrecognized.push({ line: idx + 1, text: line, reason: '标题为空' }); continue; }
-        if (level === 1) {
+        if (level === 1 && !parsed.number) {
           var modName = framework || parsed.title;
           ensureModule(modName);
           currentNode = null;
           levelStack = { 1: { tmp: null, title: modName } };
         } else {
-          newNode(parsed, level);
+          /* BUG-088（M9-F07）：一级标题带编号（「# 1.1 节点甲」）是节点，不是模块。
+             新建场景的草稿常常只写一条编号一级标题，旧实现把它当模块 → 逐条预览恒 0 行。 */
+          newNode(parsed, level === 1 ? 2 : level);
         }
         continue;
       }
