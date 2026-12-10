@@ -3208,7 +3208,7 @@
       cb.type = 'checkbox';
       cb.setAttribute('data-zf-plan-inbox', String(i));
       cb.checked = !!o.toInbox;
-      cb.addEventListener('change', function () { o.toInbox = cb.checked; });
+      cb.addEventListener('change', function () { o.toInbox = cb.checked; try { zoImportSideEffects(); } catch (e) { console.error(e); } });
       td4.appendChild(cb); tr.appendChild(td4);
       table.appendChild(tr);
     });
@@ -3236,11 +3236,14 @@
       list.style.cssText = 'margin:6px 0 0;font-size:12px;line-height:1.6;color:var(--muted)';
       box.appendChild(list);
     }
+    var inboxRows = ((lastPlan && lastPlan.nodeOps) || []).filter(function (o) { return !!o.toInbox; }).length;
     var items = [
       ['更新当前位置（书签）', sw.bookmark, sw.bookmark ? '已开启：SQL #11 起 fn_apply_import(p_bookmark=true) 真写本次导入最后命中节点的 bookmark_note' : '已关闭：不写任何节点的 bookmark_note（服务端 p_bookmark=false 分支）'],
       ['替换模板涉及的区块', sw.replaceBlocks, sw.replaceBlocks ? '策略可为 填补 / 替换（会改写既有正文）' : '已关闭：强制 append，只追加、不改写既有正文'],
       ['自动生成进度快照', sw.snapshot, sw.snapshot ? '导入成功后自动保存一次进度快照' : '已关闭：导入后不保存快照']
     ];
+    /* 批次三十三（BUG-089 尾）：行内「入箱」同样是写入范围 —— 有改判行时单列一项，计入同一句计数 */
+    if (inboxRows) items.push(['改判入箱（不写节点，转待确认）', true, inboxRows + ' 行不写入节点，改为待确认条目']);
     var on = items.filter(function (x) { return x[1]; }).length;
     var off = items.length - on;
     list.innerHTML = '';
@@ -3255,6 +3258,14 @@
       d.textContent = (x[1] ? '· 执行 · ' : '· 跳过 · ') + x[0] + ' —— ' + x[2];
       list.appendChild(d);
     });
+    /* 批次三十三：运行中直接拨 3 个副作用开关也要当拍重算头部与逐行标注 —— 旧实现只在「解析」时算一次，
+       关掉「更新当前位置」后头部仍写「3 项全部执行」，会误导用户对写入范围的判断 */
+    if (!box.getAttribute('data-zf-se-wired')) {
+      box.setAttribute('data-zf-se-wired', '1');
+      qa('.switch-row input[type="checkbox"]', box).forEach(function (cb) {
+        cb.addEventListener('change', function () { try { zoImportSideEffects(); } catch (e) { console.error(e); } });
+      });
+    }
   }
   /* 逐条策略分组：服务端 fn_apply_import 的策略是整批的（p_plan->>'strategy'），
      单行要不同策略就只能按策略拆成多次调用 —— 不做「发了但服务端不认」的假覆盖 */
@@ -5161,6 +5172,25 @@
         if (list && list.parentNode) list.parentNode.insertBefore(box, list);
       }
     }
+    /* 批次三十三：快照页的面板挂在 snapshot-layout（真实库长得有上万像素）之后，点按钮后视口不动像「没反应」。
+       面板一挂上就滚到可见位置：smooth 失败时退回即时滚动，任何情况下都不影响只读回看本身。 */
+    if (onSnap) {
+      /* 面板排在快照列表之后、贴着页尾：直接 scrollIntoView 会被文档末尾截住、只露一条边（实测 top 仍停在 760+）。
+         给面板补一屏底部空白（收起时移除），再把面板顶滚到视口上方 80px —— 点完屏幕一定有可见变化。 */
+      var spacer = q('#zfSnapSpacer', snapPage);
+      if (!spacer) {
+        spacer = document.createElement('div');
+        spacer.id = 'zfSnapSpacer';
+        spacer.style.cssText = 'height:' + ((window.innerHeight || 800) + 40) + 'px';
+        if (box.parentNode) box.parentNode.insertBefore(spacer, box.nextSibling);
+      }
+      try {
+        var absTop = box.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0) - 80;
+        if (!(absTop > 0)) absTop = 0;
+        try { window.scrollTo({ top: absTop, behavior: 'smooth' }); }
+        catch (e0) { window.scrollTo(0, absTop); }
+      } catch (e) { try { box.scrollIntoView(true); } catch (e2) { console.error(e2); } }
+    }
     box.innerHTML = '<div class="panel-head"><div><h2>版本只读回看</h2><p class="panel-sub">读取中…</p></div></div>';
     API.versionDetail(id).then(function (v) {
       v = v || {};
@@ -5204,7 +5234,11 @@
         }, true);
       });
       var c = q('[data-zf-vclose]', box);
-      if (c) c.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); box.remove(); }, true);
+      if (c) c.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var sp = q('#zfSnapSpacer', snapPage); if (sp) sp.remove();
+        box.remove();
+      }, true);
     }).catch(function (e) {
       box.innerHTML = '<div class="panel-head"><div><h2>版本只读回看</h2><p class="panel-sub">读取失败</p></div></div>'
         + '<div class="position-note"><span><strong>未拿到该版本内容</strong> ' + ((e && e.message) || '接口未就绪') + '</span></div>';
@@ -6226,6 +6260,10 @@
         toast('导出方式已切换为「' + (i === 0 ? '阅读版' : i === 1 ? '模板格式' : '主题速查包') + '」，点右侧主按钮导出');
       });
     });
+    /* 批次三十三：初始态自洽 —— 冻结页初始高亮在「阅读版」，而默认导出模式是模板（主按钮「导出 Markdown」）。
+       统一落到模板卡：高亮 = 模板格式、ZO_EXPORT_MODE = template、按钮文案同步，避免「以为导阅读版、实际导可回灌模板」。 */
+    cards.forEach(function (x, i) { x.classList.toggle('active', modes[i] === 'template'); });
+    zoExportModeSet('template');
   }
 
   /* BUG-077：运行时动作表 —— 每一项自带 key / 标签 / 绑定属性，新增动作只在这里加一行 */
@@ -7475,6 +7513,8 @@
         try { zoNavPlan(); } catch (e) { console.error(e); }
         try { zoMatCloseAll(); } catch (e) { console.error(e); }
         if (!GATE.on && current.nodeId && D.blocks[current.nodeId]) { try { renderKnowledge(); } catch (e) { console.error(e); } }
+        /* 批次三十三：关联区随当前节点重算 —— 旧实现只有 renderAll 调 renderRelations，切节点后入边组停在上一节点 */
+        if (!GATE.on) { try { renderRelations(); } catch (e) { console.error(e); } }
       };
     }
     if (U && U.openModal) {
