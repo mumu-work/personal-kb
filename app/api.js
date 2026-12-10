@@ -202,6 +202,46 @@
       return Promise.reject(new Error('缺少待确认标识'));
     },
     revealMaterial: function (id) { return call('fn_material_reveal', { p_id: id }); },
+    /* 批次三十五（BUG-085）：整篇进资料库（不解析）——fn_material_add 已在库，前端此前没有入口 */
+    materialAdd: function (title, body, isSensitive, type) {
+      var t = String(title == null ? '' : title).trim();
+      if (!t) return Promise.reject(new Error('资料标题不能为空'));
+      return call('fn_material_add', {
+        p_title: t, p_body: String(body == null ? '' : body),
+        p_is_sensitive: !!isSensitive, p_type: type || 'doc'
+      });
+    },
+
+    /* 批次三十五（BUG-109）：状态流转带 detail；接口未就绪时退回 fn_node_update（触发器仍写 old/new status） */
+    nodeSetStatus: function (nodeId, status, detail) {
+      var d = detail || {};
+      return call('fn_node_set_status', { p_node: nodeId, p_status: status, p_detail: d })
+        .catch(function (e) {
+          if (e && (e.code === 'PGRST202' || e.status === 404 || e.status === 400)) {
+            return call('fn_node_update', { p_node: nodeId, p_patch: { status: status } });
+          }
+          throw e;
+        });
+    },
+    /* 批次三十五（BUG-110）：打开节点留痕；fn_node_open 未就绪时用既有 fn_event_add 写 node_open */
+    nodeOpen: function (nodeId, detail) {
+      var d = detail || {};
+      return call('fn_node_open', { p_node: nodeId, p_detail: d })
+        .catch(function (e) {
+          if (e && (e.code === 'PGRST202' || e.status === 404 || e.status === 400)) {
+            return call('fn_event_add', { p_object: 'nodes', p_id: nodeId, p_action: 'node_open', p_detail: d });
+          }
+          throw e;
+        });
+    },
+    /* 批次三十五（BUG-110）：区块来源页码（blocks.source_page，需 SQL #15） */
+    blockSourcePageSet: function (blockId, page) {
+      return call('fn_block_source_page_set', { p_block: blockId, p_page: page == null ? '' : String(page) });
+    },
+    /* 批次三十五（BUG-087）：批次模板版本（batches.template_version + 回执 json，需 SQL #15） */
+    batchSetTemplate: function (batchId, version) {
+      return call('fn_batch_template_set', { p_batch: batchId, p_version: version == null ? '' : String(version) });
+    },
 
     /* 批次三十（BUG-089）：书签开关真接线——p_bookmark 为真才写 bookmark_note */
     applyImport: function (plan, bookmark) {

@@ -1537,9 +1537,19 @@
     openNodeRaw(id);
   }
   function openNodeRaw(id) {
+    var prev = current.nodeId;
     current.nodeId = id;
     renderKnowledge();
+    try { renderRelations(); } catch (e) { console.error(e); }
     nav('knowledge');
+    /* BUG-110：打开节点留痕 —— events 里 action=node_open。只在节点真的换了才写，
+       避免同一节点反复重渲染刷出多条；失败不阻断进入节点。 */
+    if (id && String(id) !== String(prev || '')) {
+      try {
+        API.nodeOpen(id, { fromNodeId: prev || null, route: 'knowledge' })
+          .catch(function (e) { console.warn('node_open 未写入：' + ((e && e.message) || e)); });
+      } catch (e) { console.warn(e); }
+    }
   }
   function renderTree() {
     var list = q('#page-knowledge .tree-list');
@@ -2270,7 +2280,12 @@
       var list = q('.relation-list', g);
       var tpl = tmpl(list);
       if (!list || !tpl) return;
-      var rows = D.relations.filter(function (r) { return GROUP_OF[r.type] === i; });
+      /* BUG-128（QA #418-1）：关联页必须只看「当前节点自己的关系」。旧实现只按关系分组过滤，
+         0 关联节点也会把库里其他节点的关系全铺出来。与节点页、入边同一口径：from_node / to_node 命中当前节点。 */
+      var rows = D.relations.filter(function (r) {
+        var mine = !current.nodeId || r.from_node === current.nodeId || r.to_node === current.nodeId;
+        return mine && GROUP_OF[r.type] === i;
+      });
       list.innerHTML = '';
       rows.forEach(function (r) {
         var el = tpl.cloneNode(true);
@@ -2357,6 +2372,27 @@
     if (tabRepair) tabRepair.textContent = '待修复' + (D.repairs.length ? ' ' + D.repairs.length : '');
     /* 批次三十二（BUG-125）：待修复清单真渲染——两端标题 / 失效原因 / 剩余天数 + 两个真操作 */
     try { renderRepairs(); } catch (e) { console.error(e); }
+    /* BUG-128：过滤后为空即空态（不能留「0 条」却还铺六组空表） */
+    try { zoRelEmptyPaint(); } catch (e) { console.error(e); }
+  }
+
+  /* BUG-128：当前节点零关系时的空态条（只放在第一组上方，六组共用一条说明） */
+  function zoRelEmptyPaint() {
+    var root = q('#page-relations');
+    if (!root) return;
+    var mine = current.nodeId ? D.relations.filter(function (r) {
+      return r.from_node === current.nodeId || r.to_node === current.nodeId;
+    }) : D.relations;
+    var old = q('#zfRelEmpty', root);
+    if (mine.length) { if (old && old.parentNode) old.parentNode.removeChild(old); return; }
+    if (old) return;
+    var box = document.createElement('div');
+    box.id = 'zfRelEmpty';
+    box.className = 'position-note';
+    box.innerHTML = '<span><svg><use href="#i-link"/></svg></span><span><strong>当前节点还没有关联</strong> 这个节点在库里没有任何上下游、对比或协同关系；在节点页的关联区新建一条，这里就会出现。</span>';
+    var firstGroup = q('#page-relations .relation-group', root);
+    if (firstGroup && firstGroup.parentNode) firstGroup.parentNode.insertBefore(box, firstGroup);
+    else root.insertBefore(box, root.children[1] || null);
   }
 
   /* ---------- BUG-125：关联待修复清单（读 v_relation_repairs） ---------- */
@@ -3294,12 +3330,25 @@
     if (!P || !P.parseTemplate) { toast('解析器未加载'); return null; }
     var parsed = P.parseTemplate(text, {});
     var mods = D.modules, existing = D.active;
-    var targetModule = current.moduleId;
+    /* QA #418-8：模块名映射必须「逐节点」解析。旧实现把所有节点塞进同一个 targetModule
+       （最后一个命中模块或当前模块），声明的新模块因此只剩 0 节点、面包屑也指回旧模块。
+       改为按 node.moduleTmp 归位：命中已有模块 → moduleId 用真实 id；未命中的新模块 → moduleId 置空，
+       由 moduleTmp 交给服务端在 createModules 建好后再落点（fn_apply_import 的 v_tmp_map 解析）。 */
+    var modByName = {};
+    mods.forEach(function (m) { modByName[m.name] = m; });
     var newModules = [];
+    var modIdByTmp = {};
     parsed.modules.forEach(function (m) {
-      var hit = mods.filter(function (x) { return x.name === m.name; })[0];
-      if (hit) targetModule = hit.module_id; else newModules.push(m);
+      var hit = modByName[m.name];
+      if (hit) { modIdByTmp[m.tmp] = hit.module_id; return; }
+      newModules.push(m);
+      modIdByTmp[m.tmp] = null;   /* 新模块：等 createModules 建完由 moduleTmp 解析 */
     });
+    var fallbackModule = current.moduleId;
+    function zoNodeModuleId(n) {
+      if (n.moduleTmp && Object.prototype.hasOwnProperty.call(modIdByTmp, n.moduleTmp)) return modIdByTmp[n.moduleTmp];
+      return fallbackModule;
+    }
     /* 保守口径（M2-F04 优先）：编号在模块内唯一才自动匹配；同模块同编号 >1 时该行不自动落点，
        进冲突清单由用户逐条指定，禁止静默取任意一条（旧实现是 nodeByNumber 后写覆盖前写） */
     var ops = [], nodeByNumber = {}, upd = 0, cre = 0, conflictOps = [];
@@ -3310,18 +3359,19 @@
     });
     parsed.nodes.forEach(function (n) {
       var matched = null, cands = [], reason = null;
-      if (n.number && targetModule) {
-        cands = nodeByNumber[targetModule + '|' + n.number] || [];
+      var ownModule = zoNodeModuleId(n);
+      if (n.number && ownModule) {
+        cands = nodeByNumber[ownModule + '|' + n.number] || [];
         if (cands.length > 1) reason = 'duplicate-number';
         else if (cands.length === 1) matched = cands[0];
       }
-      if (!reason && !matched && n.title && targetModule) {
-        var same = existing.filter(function (e) { return e.module_id === targetModule && e.title === n.title; });
+      if (!reason && !matched && n.title && ownModule) {
+        var same = existing.filter(function (e) { return e.module_id === ownModule && e.title === n.title; });
         if (same.length > 1) { reason = 'duplicate-title'; cands = same; }
         else if (same.length === 1) matched = same[0];
       }
       var op = {
-        tmp: n.tmp, moduleId: targetModule, moduleTmp: n.moduleTmp, parentTmp: n.parentTmp,
+        tmp: n.tmp, moduleId: ownModule, moduleTmp: n.moduleTmp, parentTmp: n.parentTmp,
         parentId: matched ? matched.parent_id : null, number: n.number, title: n.title,
         status: n.status, tags: n.tags || [], mode: reason ? 'conflict' : (matched ? 'update' : 'create'),
         targetId: matched ? matched.id : null, choice: null, conflictReason: reason,
@@ -3342,7 +3392,8 @@
       createModules: newModules.map(function (m) { return { tmp: m.tmp, name: m.name, intro: m.intro }; }),
       nodeOps: ops, conflictOps: conflictOps, relationOps: relOps,
       newPending: parsed.unrecognized.map(function (u) { return { text: u.text, reason: u.reason }; }),
-      digest: P.hash ? P.hash(text) : null, summary: '粘贴导入 · ' + text.length + ' 字符'
+      digest: P.hash ? P.hash(text) : null, summary: '粘贴导入 · ' + text.length + ' 字符',
+      templateVersion: parsed.templateVersion || 'v1'
     };
     lastPlan = plan;
     lastReport = {
@@ -3373,8 +3424,29 @@
     var rowT = tmpl(tree);
     if (tree && rowT) {
       tree.innerHTML = '';
-      (newModules.length ? newModules.map(function (m) { return { t: m.name, b: '新建模块', c: 'green' }; })
-        : [{ t: (mods.filter(function (m) { return m.module_id === targetModule; })[0] || {}).name || '模块', b: '已有模块', c: 'outline' }])
+      (function () {
+        /* QA #418-8：预览树按「节点实际落点模块」分组并写明节点数，
+           避免出现「新模块 0 个节点」这种与实际写入不一致的观感 */
+        var groups = [];
+        ops.concat(conflictOps).forEach(function (o) {
+          var key = o.moduleId ? ('id:' + o.moduleId) : ('tmp:' + (o.moduleTmp || ''));
+          var g = groups.filter(function (x) { return x.key === key; })[0];
+          if (!g) {
+            var label;
+            if (o.moduleId) {
+              var mm = mods.filter(function (x) { return x.module_id === o.moduleId; })[0];
+              label = (mm || {}).name || '当前模块';
+            } else {
+              var nm = newModules.filter(function (x) { return x.tmp === o.moduleTmp; })[0];
+              label = (nm || {}).name || '按模块名新建';
+            }
+            g = { key: key, t: label, b: o.moduleId ? '已有模块' : '新建模块', c: o.moduleId ? 'outline' : 'green', n: 0 };
+            groups.push(g);
+          }
+          g.n++;
+        });
+        return groups.map(function (g) { return { t: g.t + '（' + g.n + ' 个节点）', b: g.b, c: g.c }; });
+      })()
         .forEach(function (x) {
           var el = rowT.cloneNode(true);
           var spans = qa('span', el);
@@ -3422,7 +3494,16 @@
       var el = tpl.cloneNode(true);
       set(el, '.version-copy strong', b.label || ('批次 ' + String(b.id).slice(0, 6)));
       var rc = b.receipt || {};
-      set(el, '.version-copy small', when(b.created_at) + ' · 新建 ' + (rc.created || 0) + '、更新 ' + (rc.updated || 0) + (b.undone_at ? ' · 已撤销' : ''));
+      /* BUG-087：回执必须带模板版本号 —— 顶层列（SQL #15 由 fn_batch_list 带出）优先，
+         其次回执 json 里的 templateVersion；都没有就如实写「未记录」 */
+      var tv = b.template_version || rc.template_version || rc.templateVersion || '';
+      set(el, '.version-copy small', when(b.created_at) + ' · 新建 ' + (rc.created || 0) + '、更新 ' + (rc.updated || 0) + ' · 模板 ' + (tv || '未记录') + (b.undone_at ? ' · 已撤销' : ''));
+      var tvBadge = document.createElement('span');
+      tvBadge.className = 'badge ' + (tv ? 'green' : 'outline');
+      tvBadge.setAttribute('data-zf-batch-tpl', '1');
+      tvBadge.textContent = tv ? ('模板 ' + tv) : '模板 未记录';
+      var strongEl = q('.version-copy strong', el);
+      if (strongEl && strongEl.parentNode) strongEl.parentNode.insertBefore(tvBadge, strongEl.nextSibling);
       var btn = q('[data-undo-batch]', el);
       if (btn) { btn.dataset.undoBatch = b.id; btn.disabled = !!b.undone_at; btn.textContent = b.undone_at ? '已撤销' : '按批次撤销'; }
       host.appendChild(el);
@@ -4091,6 +4172,14 @@
         toast('导入中心未就绪，请稍后重试');
       }, 60);
     },
+    '#zfRelNavRender': function () { /* 占位：关系页在 zoRelHookInit 里按导航重算 */ },
+    '#zfEmptyNewModule': function () {
+      /* BUG-113：空态第二入口 = 新建模块。冻结页模块面板标题右端本就有 data-open="moduleModal" 的触发器，
+         直接复用（不复制第二份弹窗逻辑）；找不到触发器才提示，不摆假按钮。 */
+      var trig = q('#page-dashboard .module-panel [data-open="moduleModal"]') || q('[data-open="moduleModal"]');
+      if (trig) { trig.click(); return; }
+      toast('新建模块入口未就绪，请刷新后重试');
+    },
     '#zfEmptyGoInbox': function () {
       /* M1-F11：空态次要入口 —— 先到收件箱页，再把焦点落到输入框；不复制第二份导航逻辑 */
       nav('inbox');
@@ -4179,6 +4268,13 @@
           sb.plan.strategy = sb.strategy;
           return API.applyImport(sb.plan, sw.bookmark).then(function (r) {
             batchIds.push(r && (r.batchId || r.batch));
+            /* BUG-087：把 [模板版本] 写进批次（SQL #15 前回执 json 也会带上），回执即可展示版本号 */
+            var tv = (sb.plan && sb.plan.templateVersion) || '';
+            if (tv && r && (r.batchId || r.batch)) {
+              API.batchSetTemplate(r.batchId || r.batch, tv).catch(function (e) {
+                console.warn('模板版本未写入批次：' + ((e && e.message) || e));
+              });
+            }
             skippedN += (r && r.skipped) || 0;
             conflictN += (r && r.conflicts && r.conflicts.length) || 0;
           });
@@ -4268,9 +4364,38 @@
       var el = e.el; var on = el.classList.toggle('active');
       var n = nodeById(current.nodeId);
       if (!n) return;
-      API.updateNode(n.id, { bookmark_note: on ? ('已标记当前位置：' + n.title) : null }).then(function () {
-        toast(on ? '已设为当前模块位置' : '已取消当前位置书签');
-      }).catch(fail);
+      if (!on) {
+        API.updateNode(n.id, { bookmark_note: null }).then(function () {
+          toast('已取消当前位置书签');
+        }).catch(fail);
+        return;
+      }
+      /* BUG-107：模块书签唯一 —— 同模块只能有一个书签位。
+         ① 同模块已存在「完全相同的备注」→ 直接拒，不重复设置；
+         ② 否则先清掉同模块旧书签（逐个落库），再写当前节点，并给出确认摘要。 */
+      var note = '已标记当前位置：' + n.title;
+      var peers = (D.active || []).filter(function (x) {
+        return x.id !== n.id && x.module_id === n.module_id && x.bookmark_note;
+      });
+      var same = peers.filter(function (x) { return String(x.bookmark_note).trim() === note; });
+      if (same.length) {
+        el.classList.remove('active');
+        toast('同模块已存在相同书签备注（' + (same[0].title || '另一节点') + '），未重复设置');
+        return;
+      }
+      var chain = Promise.resolve();
+      peers.forEach(function (p) {
+        chain = chain.then(function () { return API.updateNode(p.id, { bookmark_note: null }); });
+      });
+      chain.then(function () { return API.updateNode(n.id, { bookmark_note: note }); }).then(function () {
+        toast(peers.length
+          ? ('模块书签已移到本节点，清掉 ' + peers.length + ' 个旧书签（' + peers.map(function (p) { return p.title; }).join('、') + '）')
+          : '已设为当前模块位置');
+        return loadAll().then(renderAll);
+      }).catch(function (err) {
+        el.classList.add('active');
+        fail(err);
+      });
     }
   };
 
@@ -4543,7 +4668,12 @@
     if (t && t.id === 'zfExtFile') { e.stopPropagation(); extPick(t.files && t.files[0]); return; }
     if (t.id === 'organizeStatus') {
       e.stopPropagation();
-      API.updateNode(current.nodeId, { status: t.value }).then(afterWrite('整理状态已更新为「' + t.value + '」')).catch(fail);
+      /* BUG-109：状态流转走带 detail 的 RPC；fn_node_set_status 未就绪时 api.js 自动退回 fn_node_update，
+         事件 detail 里带 detail_json，可直接查 events 复核 */
+      API.nodeSetStatus(current.nodeId, t.value, {
+        source: 'organizeStatus', ui: 'node-page',
+        nodeTitle: (nodeById(current.nodeId) || {}).title || null
+      }).then(afterWrite('整理状态已更新为「' + t.value + '」')).catch(fail);
     } else if (t.id === 'searchModuleFilter') {
       e.stopPropagation();
       searchModuleSel = t.value || '';
@@ -4589,6 +4719,72 @@
   }, true);
 
   /* ---------- 渲染与启动 ---------- */
+  /* ---------- 批次三十五（BUG-085）：第四层「整篇进资料库」（不解析、不建节点） ---------- */
+  function zoMatWholeEnsure() {
+    var page = q('#page-import');
+    if (!page) return;
+    var st = document.getElementById('zfMatWholeStyle');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'zfMatWholeStyle';
+      st.textContent = '#zfMatWhole{padding:18px 20px}'
+        + '#zfMatWhole .zf-mat-whole-body{display:flex;flex-direction:column;gap:9px}'
+        + '#zfMatWhole input[type=text]{height:34px;padding:0 12px;font-size:12.5px;border:1px solid var(--line,#d7ddd8);border-radius:8px;background:var(--surface,#fff);color:var(--text-2,#2f3833)}'
+        + '#zfMatWhole textarea{width:100%;min-height:88px;padding:10px 12px;font-size:12.5px;line-height:1.7;border:1px solid var(--line,#d7ddd8);border-radius:8px;background:var(--surface,#fff);color:var(--text-2,#2f3833);resize:vertical}'
+        + '#zfMatWhole .zf-mat-whole-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}'
+        + '#zfMatWhole .zf-mat-whole-foot label{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted,#6b7770)}'
+        + '#zfMatWhole .zf-mat-whole-last{font-size:11px;color:var(--muted,#6b7770)}';
+      document.head.appendChild(st);
+    }
+    if (q('#zfMatWhole' , page)) { zoMatWholeCountPaint(); return; }
+    var box = document.createElement('section');
+    box.className = 'panel data-section';
+    box.id = 'zfMatWhole';
+    box.innerHTML = '<div class="section-head"><div class="section-title"><h2>整篇进资料库（不解析）</h2>'
+      + '<small>第四档：整篇原文入库，材料库 +1、节点数不变</small></div>'
+      + '<span class="badge outline" id="zfMatWholeCount">材料库 — 条</span></div>'
+      + '<div class="zf-mat-whole-body">'
+      + '<input id="zfMatWholeTitle" type="text" maxlength="120" placeholder="资料标题（必填，例如：某次评审的完整记录）" />'
+      + '<textarea id="zfMatWholeBody" placeholder="整篇原文粘贴到这里（可留空，只存标题）"></textarea>'
+      + '<div class="zf-mat-whole-foot"><label><input type="checkbox" id="zfMatWholeSensitive" /> 含敏感内容（导出按占位过滤）</label>'
+      + '<button type="button" class="btn btn-primary" id="zfMatWholeSave">整篇进资料库</button></div>'
+      + '<small class="zf-mat-whole-last" id="zfMatWholeLast">只写 materials 一行（fn_material_add）：不解析、不建节点、不改节点关联；拆解仍在资料库「资料血缘」里做。</small>'
+      + '</div>';
+    var anchor = q('#importPreview', page);
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
+    else page.appendChild(box);
+    zoMatWholeCountPaint();
+  }
+  function zoMatWholeCountPaint() {
+    var el = q('#zfMatWholeCount');
+    if (el) el.textContent = '材料库 ' + ((D.materials || []).length) + ' 条';
+  }
+  function zoMatWholeSubmit() {
+    var tEl = q('#zfMatWholeTitle'), bEl = q('#zfMatWholeBody'), sEl = q('#zfMatWholeSensitive'), btn = q('#zfMatWholeSave');
+    var title = tEl ? (tEl.value || '').trim() : '';
+    if (!title) { toast('先写资料标题，再整篇入库'); if (tEl) tEl.focus(); return; }
+    var before = (D.materials || []).length;
+    if (btn) setBusy(btn, true);
+    API.materialAdd(title, bEl ? (bEl.value || '') : '', !!(sEl && sEl.checked), 'doc')
+      .then(function () {
+        if (tEl) tEl.value = ''; if (bEl) bEl.value = ''; if (sEl) sEl.checked = false;
+        return loadAll().then(function () {
+          renderAll();
+          var after = (D.materials || []).length;
+          var last = q('#zfMatWholeLast');
+          if (last) last.textContent = '最近入库：' + title + ' · 关联 0 个节点（可在资料库做资料血缘拆解）';
+          toast('已整篇进资料库：材料库 ' + before + ' → ' + after + ' 条，节点数不变');
+        });
+      })
+      .catch(function (e) {
+        var why = (e && e.message) || '接口未就绪';
+        toast((/fn_material_add/.test(why) || (e && e.code === 'PGRST202'))
+          ? '整篇入库接口暂不可用（数据库脚本未执行），本次未写入'
+          : ('整篇入库失败（' + why + '）'));
+      })
+      .then(function () { if (btn) setBusy(btn, false); });
+  }
+
   /* ---------- 批次二十八（BUG-113 / BUG-114）：零模块空态 + 三入口来源备注 ---------- */
   var zoModCardTpl = null;
   function zoModuleEmpty() {
@@ -4604,9 +4800,17 @@
       + '</p>'
       + '<div class="zf-module-empty-actions">'
       + '<button type="button" class="btn btn-primary" id="zfEmptyImportTpl"><span>导入模板</span></button>'
-      + '<button type="button" class="btn" id="zfEmptyGoInbox"><span>去看看收件箱</span></button>'
+      + '<button type="button" class="btn" id="zfEmptyNewModule"><span>新建模块</span></button>'
+      + '<button type="button" class="btn btn-ghost" id="zfEmptyGoInbox"><span>去看看收件箱</span></button>'
       + '</div>'
-      + '<small>「导入模板」打开导入中心并载入模板骨架（只有占位说明，不含任何示例数据）。</small>';
+      + '<small>「导入模板」打开导入中心并载入模板骨架（只有占位说明，不含任何示例数据）；「新建模块」直接打开新建模块弹窗。</small>'
+      + '<div class="zf-empty-preview" aria-label="空态结构示例预览">'
+      + '<span class="zf-empty-preview-label">结构示例预览（演示用，不含任何真实数据）</span>'
+      + '<div class="zf-empty-preview-grid">'
+      + '<div class="zf-empty-preview-card"><strong>示例模块</strong><small>0 个节点 · 已整理 —</small><p>模块说明占位：这一块用来写模块要解决的问题与边界。</p></div>'
+      + '<div class="zf-empty-preview-card"><strong>示例章节</strong><small>0 个节点</small><p>章节占位：章节只做分组，正文永远落在节点里。</p></div>'
+      + '<div class="zf-empty-preview-card"><strong>示例节点</strong><small>[我的理解] [待确认] [来源]</small><p>节点占位：模板字段会分别写进对应区块，不会混成一段。</p></div>'
+      + '</div></div>';
     return box;
   }
   function zoInboxNoteEnsure() {
@@ -4626,7 +4830,14 @@
         + '.zf-src-row svg{width:14px;height:14px;color:var(--muted,#6b7770);flex:0 0 auto}'
         + '.zf-src-row input{flex:1 1 auto;min-width:0;height:30px;padding:0 10px;font-size:11px;border:1px solid var(--line,#d7ddd8);border-radius:8px;background:var(--surface,#fff);color:var(--text-2,#2f3833)}'
         + '#zfSrcNoteQuick{height:34px;padding:0 12px;font-size:12px;width:100%;border:1px solid var(--line,#d7ddd8);border-radius:8px;background:var(--surface,#fff);color:var(--text-2,#2f3833)}'
-        + '@media (max-width:480px){.zf-src-row input{font-size:10px}}';
+        + '@media (max-width:480px){.zf-src-row input{font-size:10px}}'
+        + '.zf-empty-preview{width:100%;max-width:560px;margin-top:6px;padding-top:12px;border-top:1px dashed var(--line,#d7ddd8)}'
+        + '.zf-empty-preview-label{display:block;font-size:11px;color:var(--muted,#6b7770);margin-bottom:8px}'
+        + '.zf-empty-preview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;text-align:left}'
+        + '.zf-empty-preview-card{border:1px solid var(--line,#d7ddd8);border-radius:10px;padding:10px 12px;background:var(--surface,#fff)}'
+        + '.zf-empty-preview-card strong{display:block;font-size:12px;color:var(--text-2,#2f3833)}'
+        + '.zf-empty-preview-card small{display:block;font-size:10.5px;color:var(--muted,#6b7770);margin:3px 0 5px}'
+        + '.zf-empty-preview-card p{margin:0;font-size:10.5px;line-height:1.6;color:var(--muted,#6b7770)}';
       document.head.appendChild(st);
     }
     var hero = q('#heroQuickInput');
@@ -4692,6 +4903,7 @@
     try { zoRichEnsure(); } catch (e) { console.error(e); }
     try { zoModFilterStyle(); } catch (e) { console.error(e); }
     try { renderBatches(); } catch (e) { console.error(e); }
+    try { zoMatWholeEnsure(); } catch (e) { console.error(e); }
     try { renderData(); } catch (e) { console.error(e); }
     try { renderRecycle(); } catch (e) { console.error(e); }
     try { renderGaps(); } catch (e) { console.error(e); }
@@ -6326,6 +6538,8 @@
       zoActionsBuild(area);
       var host = q('.block-content', sec) || q('.compare-wrap', sec);
       var bid = host && host.dataset ? (host.dataset.blockId || '') : '';
+      /* BUG-110：区块详情显示来源页码（blocks.source_page，SQL #15 后由 v_blocks 暴露） */
+      try { zoBlockPagePaint(sec, h2, bid); } catch (e) { console.error(e); }
       /* 没有区块标识（空态区块）就没有可操作的引用 / 排序 / 删除 —— 不摆可点的假按钮 */
       qa('[data-zf-action]', area).forEach(function (b) {
         var key = b.getAttribute('data-zf-action');
@@ -6344,6 +6558,24 @@
       });
     });
     try { zoBlockAddEnsure(); } catch (e) { console.error(e); }
+  }
+
+  function zoBlockPagePaint(sec, h2, bid) {
+    var old = q('.zf-block-page', sec);
+    var page = '';
+    if (bid && current.nodeId) {
+      var rows = (D.blocks && D.blocks[current.nodeId]) || [];
+      var row = rows.filter(function (b) { return String(b.id) === String(bid); })[0];
+      page = row && row.source_page ? String(row.source_page) : '';
+    }
+    if (!page) { if (old && old.parentNode) old.parentNode.removeChild(old); return; }
+    if (!old) {
+      old = document.createElement('span');
+      old.className = 'badge outline zf-block-page';
+      if (h2 && h2.parentNode) h2.parentNode.insertBefore(old, h2.nextSibling);
+      else return;
+    }
+    old.textContent = '来源页码：' + page;
   }
 
   function zoBlockCopyClick(el) {
@@ -6403,6 +6635,7 @@
         '<select id="zfNewBlockType">' + opts + '</select>' +
         '<input id="zfNewBlockTypeFree" type="text" placeholder="手填类型（选「自定义」时生效）" />' +
         '<input id="zfNewBlockTitle" type="text" placeholder="区块标题（可留空）" />' +
+        '<input id="zfNewBlockPage" type="text" placeholder="来源页码（如 p.12 / 第 3 节）" />' +
         '</div>' +
         '<textarea id="zfNewBlockContent" rows="3" placeholder="区块正文（必填）"></textarea>' +
         '<div class="zf-new-block-foot">' +
@@ -6416,7 +6649,7 @@
   function zoBlockAddSubmit() {
     var n = nodeById(current.nodeId);
     var typeSel = q('#zfNewBlockType'), freeEl = q('#zfNewBlockTypeFree');
-    var titleEl = q('#zfNewBlockTitle'), contentEl = q('#zfNewBlockContent');
+    var titleEl = q('#zfNewBlockTitle'), contentEl = q('#zfNewBlockContent'), pageEl = q('#zfNewBlockPage');
     var type = typeSel ? (typeSel.value || '').trim() : '';
     if (type === '自定义' && freeEl) {
       var free = (freeEl.value || '').trim();
@@ -6428,12 +6661,26 @@
     if (!n) { toast('先选中一个节点再新增区块'); return; }
     var btn = q('#zfNewBlockSave');
     if (btn) setBusy(btn, true);
+    var pageVal = pageEl ? (pageEl.value || '').trim() : '';
     API.createBlock(n.id, { type: type, title: (titleEl && (titleEl.value || '').trim()) || null, content: content })
+      .then(function (r) {
+        /* BUG-110：来源页码随区块落库（blocks.source_page）。接口未就绪时如实提示，区块本身已保存。 */
+        if (!pageVal) return null;
+        var bid = (r && (r.id || r.blockId)) || null;
+        if (!bid) { toast('区块已保存；来源页码未写入（没拿到区块标识）'); return null; }
+        return API.blockSourcePageSet(bid, pageVal).catch(function (e) {
+          toast((/fn_block_source_page_set/.test((e && e.message) || '') || (e && e.code === 'PGRST202'))
+            ? '区块已保存；来源页码要等 SQL #15 执行后才能写入'
+            : ('区块已保存；来源页码未写入（' + ((e && e.message) || e) + '）'));
+          return null;
+        });
+      })
       .then(function () {
         toast('已新增区块：' + type);
         if (titleEl) titleEl.value = '';
         if (contentEl) contentEl.value = '';
         if (freeEl) freeEl.value = '';
+        if (pageEl) pageEl.value = '';
         return loadAll().then(renderAll);
       }).catch(function (e) {
         var why = (e && e.message) || '接口未就绪';
@@ -6441,6 +6688,18 @@
           ? '区块新增接口暂不可用（数据库脚本未执行），本次未写入'
           : '区块未新增（' + why + '）');
       }).then(function () { if (btn) setBusy(btn, false); });
+  }
+
+  /* QA #418-1：navigate() 不重渲染，进关联页时按当前节点重算一次（同一钩子只注册一次） */
+  function zoRelHookInit() {
+    if (zoRelHookInit._on) return;
+    zoRelHookInit._on = true;
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      var hit = t && t.closest ? t.closest('[data-route="relations"]') : null;
+      if (!hit) return;
+      setTimeout(function () { try { renderRelations(); } catch (er) { console.error(er); } }, 30);
+    }, true);
   }
 
   function zoB23Init() {
@@ -6470,6 +6729,8 @@
     DELEGATED.unshift(['[data-zf-snap-open]', function (el) { zoVersionView(el.getAttribute('data-zf-snap-open')); }]);
     DELEGATED.unshift(['#zfExportReader', zoExportReaderClick]);
     DELEGATED.unshift(['#zfNewBlockSave', zoBlockAddSubmit]);
+    /* 批次三十五（BUG-085）：整篇进资料库入口 */
+    DELEGATED.unshift(['#zfMatWholeSave', function () { zoMatWholeSubmit(); }]);
     try {
       if (!q('#zfBlockAddStyle')) {
         var ast = document.createElement('style');
@@ -7503,6 +7764,7 @@
     try { zoB22Init(); } catch (e) { console.error(e); }
     /* 批次二十三：BUG-077 后半 区块常驻动作区 + 复制引用真复制（M3-F25） */
     try { zoB23Init(); } catch (e) { console.error(e); }
+    try { zoRelHookInit(); } catch (e) { console.error(e); }
     /* 批次二十五：BUG-115 树搜索高亮/祖先展开 + BUG-116 计数为 0 隐藏 */
     try { zoB25Init(); } catch (e) { console.error(e); }
     /* 批次二十六：BUG-079 版本模块过滤/打标 + BUG-080/081 资料血缘（全部运行时注入） */
