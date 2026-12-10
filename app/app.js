@@ -2373,8 +2373,23 @@
       var btns = qa('.btn', el);
       if (btns[0]) { btns[0].textContent = '跳回出处'; btns[0].dataset.jumpNode = p.nodeId || ''; }
       if (btns[1]) { btns[1].textContent = '标记已确认'; btns[1].dataset.resolvePending = p.id; }
+      /* 批次三十（BUG-121）：待确认条目删除入口，与收件箱共用同一支 fn_pending_delete */
+      if (btns[1]) {
+        var delp = btns[1].cloneNode(true);
+        delp.textContent = '删除';
+        delete delp.dataset.resolvePending;
+        delete delp.dataset.route;
+        delp.dataset.deletePending = p.id;
+        delp.setAttribute('aria-label', '删除该待确认条目');
+        btns[1].parentNode.appendChild(delp);
+      }
+      if (p.sourceNote) {
+        var sn = q('.full-list-copy p', el);
+        if (sn) sn.textContent += ' ｜ 来源备注：' + p.sourceNote;
+      }
       host.appendChild(el);
     });
+    try { zoRenderDeleted(); } catch (e) { console.error(e); }
     qa('#pendingFilters .chip').forEach(function (chip) {
       var f = chip.dataset.pendingFilter || 'all';
       if (f === 'all') chip.textContent = '全部 ' + D.pending.length;
@@ -2535,6 +2550,18 @@
         if (meta) meta.innerHTML = '<span><svg><use href="#i-clock"/></svg>' + when(p.createdAt) + '</span><span><svg><use href="#i-note"/></svg>收件箱</span>';
         var btn = q('.inbox-actions .btn', el);
         if (btn) btn.dataset.resolvePending = p.id;
+        /* 批次三十（BUG-120）：收件箱条目删除——接管 index.html 里的 data-toast 占位按钮 */
+        var del = q('.inbox-actions .icon-btn', el);
+        if (del) {
+          del.removeAttribute('data-toast');
+          del.dataset.deletePending = p.id;
+          del.setAttribute('aria-label', '删除该收件箱条目');
+        }
+        if (p.sourceNote && meta) {
+          var nsp = document.createElement('span');
+          nsp.textContent = '来源备注：' + p.sourceNote;
+          meta.appendChild(nsp);
+        }
         box.appendChild(el);
       });
     }
@@ -3076,7 +3103,7 @@
       box.appendChild(list);
     }
     var items = [
-      ['更新当前位置（书签）', sw.bookmark, '服务端 fn_apply_import 无书签写入口：本项当前不会改写任何节点的 bookmark_note（待 SQL #11 接线）'],
+      ['更新当前位置（书签）', sw.bookmark, sw.bookmark ? '已开启：SQL #11 起 fn_apply_import(p_bookmark=true) 真写本次导入最后命中节点的 bookmark_note' : '已关闭：不写任何节点的 bookmark_note（服务端 p_bookmark=false 分支）'],
       ['替换模板涉及的区块', sw.replaceBlocks, sw.replaceBlocks ? '策略可为 填补 / 替换（会改写既有正文）' : '已关闭：强制 append，只追加、不改写既有正文'],
       ['自动生成进度快照', sw.snapshot, sw.snapshot ? '导入成功后自动保存一次进度快照' : '已关闭：导入后不保存快照']
     ];
@@ -3991,7 +4018,7 @@
       subs.forEach(function (sb) {
         chain = chain.then(function () {
           sb.plan.strategy = sb.strategy;
-          return API.applyImport(sb.plan).then(function (r) {
+          return API.applyImport(sb.plan, sw.bookmark).then(function (r) {
             batchIds.push(r && (r.batchId || r.batch));
             skippedN += (r && r.skipped) || 0;
             conflictN += (r && r.conflicts && r.conflicts.length) || 0;
@@ -4101,6 +4128,85 @@
     return bc === 'P0001' && /模块不存在/.test(String((e.body || {}).message || ''));
   }
 
+  /* ---------- 批次三十：删除确认弹窗 + 已删除留痕面板（BUG-120/121 验收「删除留痕可见」） ---------- */
+  function zoConfirmDelete(label, onOk) {
+    var old = q('#zfConfirmDlg');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var mask = document.createElement('div');
+    mask.id = 'zfConfirmDlg';
+    mask.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9000;display:grid;place-items:center;padding:20px';
+    mask.innerHTML = '<div class="panel" style="max-width:440px;width:100%;padding:20px;background:#fff;border-radius:14px;box-shadow:0 18px 40px rgba(15,23,42,.18)">' +
+      '<h3 style="margin:0 0 8px;font-size:15px">确认删除这条内容？</h3>' +
+      '<p style="margin:0 0 10px;color:var(--muted);font-size:12px;line-height:1.7">『' + (label || '这条内容') + '』将从收件箱与待确认清单同时摘下，<strong>原文与来源节点内容不受影响</strong>，删除记录保留在「已删除」面板，可随时恢复。</p>' +
+      '<label style="display:block;margin-bottom:14px;font-size:12px">删除原因（可留空，写入留痕）' +
+      '<input id="zfDelReason" maxlength="60" placeholder="如：重复条目 / 已过期 / 归错位置" style="display:block;width:100%;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px"></label>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+      '<button type="button" class="btn btn-sm" data-zf-confirm-cancel>取消</button>' +
+      '<button type="button" class="btn btn-sm" data-zf-confirm-ok style="background:#dc2626;color:#fff;border-color:#dc2626">确认删除</button></div></div>';
+    document.body.appendChild(mask);
+    var close = function () { if (mask.parentNode) mask.parentNode.removeChild(mask); };
+    q('[data-zf-confirm-cancel]', mask).addEventListener('click', close);
+    mask.addEventListener('click', function (e) { if (e.target === mask) close(); });
+    q('[data-zf-confirm-ok]', mask).addEventListener('click', function () {
+      var r = q('#zfDelReason', mask);
+      var reason = r ? String(r.value || '').trim() : '';
+      close();
+      onOk(reason);
+    });
+    var inp = q('#zfDelReason', mask); if (inp) inp.focus();
+    return mask;
+  }
+  function zoRenderDeleted() {
+    var host = q('#zfDeletedList');
+    if (!host) {
+      var pl = q('#pendingFullList');
+      if (!pl || !pl.parentNode) return;
+      host = document.createElement('section');
+      host.id = 'zfDeletedList';
+      host.className = 'panel';
+      host.style.cssText = 'margin-top:14px;padding:16px';
+      pl.parentNode.insertBefore(host, pl.nextSibling);
+    }
+    API.pendingDeleted(50).then(function (r) {
+      var items = (r && r.items) || [];
+      var total = r && r.total != null ? r.total : items.length;
+      host.innerHTML = '';
+      var h = document.createElement('h3');
+      h.style.cssText = 'margin:0 0 4px;font-size:13px';
+      h.textContent = '已删除 ' + total + ' 条（软删留痕，可恢复）';
+      host.appendChild(h);
+      var sub = document.createElement('p');
+      sub.style.cssText = 'margin:0 0 10px;font-size:11px;color:var(--muted)';
+      sub.textContent = total ? '删除不会动来源节点内容；恢复后回到待确认清单。' : '暂无删除记录。';
+      host.appendChild(sub);
+      items.forEach(function (d) {
+        var row = document.createElement('div');
+        row.className = 'zf-deleted-row';
+        row.style.cssText = 'display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:12px';
+        var copy = document.createElement('div');
+        copy.style.cssText = 'flex:1;min-width:0';
+        var t = document.createElement('div');
+        t.textContent = d.text || '（无正文）';
+        copy.appendChild(t);
+        var m = document.createElement('div');
+        m.style.cssText = 'color:var(--muted);font-size:10px;margin-top:3px';
+        m.textContent = '来源：' + (d.nodeTitle || SRC_LABEL[d.sourceType] || '收件箱') +
+          (d.note ? ' ｜ 备注：' + d.note : '') +
+          ' ｜ 原因：' + (d.deleteReason || '未填写') +
+          ' ｜ ' + when(d.deletedAt);
+        copy.appendChild(m);
+        row.appendChild(copy);
+        var rb = document.createElement('button');
+        rb.type = 'button';
+        rb.className = 'btn btn-sm';
+        rb.textContent = '恢复';
+        rb.dataset.restorePending = d.id;
+        row.appendChild(rb);
+        host.appendChild(row);
+      });
+    }).catch(function (e) { console.error(e); });
+  }
+
   var DELEGATED = [
     /* BUG-052：AI 模板指令复制——先于 index.html 的 data-toast 假提示接管，真写剪贴板 */
     ['#aiImportOptions .btn', function () { zfCopyAiTemplate(false); }],
@@ -4136,6 +4242,18 @@
     }],
     ['[data-resolve-pending]', function (el) {
       API.resolvePending({ id: el.dataset.resolvePending }).then(afterWrite('问题已确认，清单计数同步减少')).catch(fail);
+    }],
+    ['[data-delete-pending]', function (el) {
+      var id = el.dataset.deletePending;
+      if (!id) return;
+      var item = null;
+      D.pending.forEach(function (p) { if (p.id === id) item = p; });
+      zoConfirmDelete(item ? item.text : '这条内容', function (reason) {
+        API.deletePending(id, reason).then(afterWrite('已删除并留痕：收件箱与待确认清单已同步刷新')).catch(fail);
+      });
+    }],
+    ['[data-restore-pending]', function (el) {
+      API.restorePending(el.dataset.restorePending).then(afterWrite('条目已恢复为待确认')).catch(fail);
     }],
     ['[data-jump-node]', function (el) {
       var id = el.dataset.jumpNode;

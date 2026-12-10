@@ -167,19 +167,25 @@
     reorderModules: function (ids) { return call('fn_module_reorder', { p_ids: ids }); },
 
     inboxAdd: function (text, sourceNote) {
-      var note = String(sourceNote == null ? '' : sourceNote).trim();
-      if (!note) return call('fn_inbox_add', { p_text: text });
-      /* 批次二十八（BUG-114）：来源备注优先走独立参数 p_source_note。
-         后端 fn_inbox_add 目前只收 p_text（SQL #10 未加参），PostgREST 会报 PGRST202
-         「找不到函数」——此时退回「拼入正文尾部并标注」，不静默丢弃；SQL #10 加参后自动升级为独立字段。 */
-      return call('fn_inbox_add', { p_text: text, p_source_note: note }).catch(function (e) {
-        var msg = String((e && e.message) || '');
-        var noParam = (e && e.code === 'PGRST202') ||
-          (e && e.body && e.body.code === 'PGRST202') ||
-          /Could not find the function/i.test(msg) || /p_source_note/i.test(msg);
-        if (!noParam) throw e;
-        return call('fn_inbox_add', { p_text: text + '\n\n来源备注：' + note });
+      /* 批次三十（BUG-114）：SQL #11 已给 fn_inbox_add 真加 p_source_note，独立字段落库，
+         不再把备注拼进正文（旧 PGRST202 回退路径已随 SQL #11 接线删除）。 */
+      return call('fn_inbox_add', {
+        p_text: text,
+        p_source_note: String(sourceNote == null ? '' : sourceNote).trim()
       });
+    },
+    /* 批次三十（BUG-120/121）：删除 = 软删 + 原因，行不物理消失；收件箱与待确认共用同一函数 */
+    deletePending: function (id, reason) {
+      return call('fn_pending_delete', { p_id: id, p_reason: reason == null ? '' : String(reason) });
+    },
+    restorePending: function (id) { return call('fn_pending_restore', { p_id: id }); },
+    pendingDeleted: function (limit) {
+      var n = Number(limit); if (!isFinite(n) || n <= 0) n = 100;
+      return call('fn_pending_deleted_list', { p_limit: Math.min(Math.floor(n), 500) });
+    },
+    pendingHandled: function (limit) {
+      var n = Number(limit); if (!isFinite(n) || n <= 0) n = 100;
+      return call('fn_pending_handled_list', { p_limit: Math.min(Math.floor(n), 500) });
     },
     resolvePending: function (o) {
       if (o.id) return call('fn_pending_resolve', { p_item: o.id });
@@ -188,7 +194,10 @@
     },
     revealMaterial: function (id) { return call('fn_material_reveal', { p_id: id }); },
 
-    applyImport: function (plan) { return call('fn_apply_import', { p_plan: plan }); },
+    /* 批次三十（BUG-089）：书签开关真接线——p_bookmark 为真才写 bookmark_note */
+    applyImport: function (plan, bookmark) {
+      return call('fn_apply_import', { p_plan: plan, p_bookmark: !!bookmark });
+    },
     undoBatch: function (id) { return call('fn_batch_undo', { p_batch: id }); },
 
     createVersion: function (label, milestone) {
