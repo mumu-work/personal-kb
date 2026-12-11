@@ -3642,12 +3642,82 @@
     var l = b && (b.label || '');
     return l || ('批次 ' + String(zoUndoBatchId(b) || '').slice(0, 8));
   }
+  /* QA #434：撤销态的唯一读取口径 —— 顶层 undone_at 优先，其次回执 json 的 undoneAt/undone_at，
+     再其次本次会话内的成功标记（避免撤销后重载把行又拉回可撤销列表）。 */
+  var zoUndoneSession = {};
+  function zoBatchReceipt(b) {
+    var rc = b && b.receipt;
+    if (typeof rc === 'string') { try { rc = JSON.parse(rc); } catch (e) { rc = {}; } }
+    var out = {};
+    if (rc && typeof rc === 'object') { for (var k in rc) { if (Object.prototype.hasOwnProperty.call(rc, k)) out[k] = rc[k]; } }
+    return out;
+  }
+  function zoBatchUndoneAt(b) {
+    if (!b) return null;
+    var id = zoUndoBatchId(b);
+    if (id && zoUndoneSession[id]) return zoUndoneSession[id];
+    if (b.undone_at) return b.undone_at;
+    var rc = zoBatchReceipt(b);
+    return rc.undoneAt || rc.undone_at || null;
+  }
+  function zoBatchUndoneSince(b) {
+    var at = zoBatchUndoneAt(b);
+    if (!at || at === true) return '';
+    var d = new Date(at);
+    if (isNaN(d.getTime())) return '';
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function zoBatchMarkUndone(id) {
+    var at = new Date().toISOString();
+    if (id) zoUndoneSession[id] = at;
+    D.batches = (D.batches || []).map(function (b) {
+      if (zoUndoBatchId(b) !== id) return b;
+      var copy = {};
+      for (var k in b) { if (Object.prototype.hasOwnProperty.call(b, k)) copy[k] = b[k]; }
+      copy.receipt = zoBatchReceipt(b);
+      copy.receipt.undoneAt = copy.receipt.undoneAt || at;
+      copy.undone_at = copy.undone_at || at;
+      return copy;
+    });
+    return at;
+  }
+  function zoBatchUndoneStyle() {
+    if (q('#zfBatchUndoneStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'zfBatchUndoneStyle';
+    st.textContent = '.zf-batch-undone{opacity:.6;background:var(--surface-2,#f6f8f6)}'
+      + '.zf-batch-undone .version-copy strong{color:var(--muted,#7b8781)}'
+      + '.zf-batch-undone [data-undo-batch]{cursor:not-allowed}';
+    document.head.appendChild(st);
+  }
+  /* 已撤销的批次行就地置灰：徽标改「已撤销」、撤销按钮禁用，不留可点入口 */
+  function zoBatchUndoneRow(el, b) {
+    if (!el) return;
+    el.classList.add('zf-batch-undone');
+    el.setAttribute('data-zf-batch-undone', '1');
+    var bdg = q('.badge', el);
+    if (bdg) { bdg.textContent = '已撤销'; bdg.className = 'badge outline'; }
+    var copy = q('.version-copy', el);
+    if (copy && !q('.zf-undo-msg', copy)) {
+      var at = zoBatchUndoneSince(b);
+      var m = document.createElement('small');
+      m.className = 'zf-undo-msg';
+      m.style.cssText = 'display:block;margin-top:4px;color:var(--muted,#7b8781)';
+      m.textContent = (at ? ('已于 ' + at + ' 撤销') : '已撤销') + '，不可再次撤销';
+      copy.appendChild(m);
+    }
+    var btn = q('[data-undo-batch]', el);
+    if (btn) { btn.disabled = true; btn.textContent = '已撤销'; btn.dataset.undoDone = '1'; btn.dataset.undoBusy = ''; }
+  }
   function renderBatches() {
     var host = q('#importBatchList');
     var tpl = tmpl(host);
     if (!host || !tpl) return;
-    /* 已撤销的批次不再占列表（撤销成功即消失），历史以回执行呈现 */
-    var live = (D.batches || []).filter(function (b) { return !(b && b.undone_at); });
+    zoBatchUndoneStyle();
+    /* QA #434：已撤销的批次不再进入可撤销列表（无按钮、不可再点），
+       另留一行置灰「已撤销」痕迹——刷新后仍能判断该批已撤销，不再显示「成功」。 */
+    var live = (D.batches || []).filter(function (b) { return !zoBatchUndoneAt(b); });
+    var undone = (D.batches || []).filter(function (b) { return !!zoBatchUndoneAt(b); });
     host.innerHTML = '';
     zoUndoNotes.slice(0, 5).forEach(function (n) {
       var note = document.createElement('div');
@@ -3661,7 +3731,25 @@
         '（后续手写内容未受影响）';
       host.appendChild(note);
     });
+    var notedIds = zoUndoNotes.map(function (n) { return n.id; });
+    undone.slice(0, 5).forEach(function (b) {
+      var bid = zoUndoBatchId(b);
+      if (notedIds.indexOf(bid) >= 0) return;   /* 本次会话已有回执行，不重复展示 */
+      var line = document.createElement('div');
+      line.className = 'position-note zf-batch-receipt';
+      line.setAttribute('data-zf-batch-undone', bid);
+      line.style.cssText = 'margin:0 0 8px;color:var(--muted,#7b8781)';
+      var badge = document.createElement('span');
+      badge.className = 'badge outline';
+      badge.textContent = '已撤销';
+      line.appendChild(badge);
+      var at = zoBatchUndoneSince(b);
+      line.appendChild(document.createTextNode(
+        ' 批次「' + zoBatchLabel(b) + '」' + (at ? (' 已于 ' + at + ' 撤销') : ' 已撤销') + '，不可再次撤销（后续手写内容未受影响）'));
+      host.appendChild(line);
+    });
     if (!live.length) {
+      if (undone.length) return;   /* 有已撤销留痕就不再顶「暂无导入批次」 */
       var empt = document.createElement('div');
       empt.className = 'position-note';
       empt.innerHTML = '<span><svg><use href="#i-check"/></svg></span><span><strong>暂无导入批次</strong> 每次确认写入都会生成批次与回执，可按批次精确撤销。</span>';
@@ -3672,8 +3760,7 @@
       var el = tpl.cloneNode(true);
       var bid = zoUndoBatchId(b);
       set(el, '.version-copy strong', zoBatchLabel(b));
-      var rc = b.receipt || {};
-      if (typeof rc === 'string') { try { rc = JSON.parse(rc); } catch (e) { rc = {}; } }
+      var rc = zoBatchReceipt(b);
       /* BUG-087：回执必须带模板版本号 —— 顶层列（SQL #15 由 fn_batch_list 带出）优先，
          其次回执 json 里的 templateVersion；都没有就如实写「未记录」 */
       var tv = b.template_version || rc.template_version || rc.templateVersion || '';
@@ -4760,7 +4847,15 @@
         toast('撤销失败：批次标识缺失，请刷新后重试');
         return;
       }
-      if (el.dataset.undoDone === '1') { receipt('该批次已撤销，无需重复操作'); toast('该批次已撤销，无需重复操作'); return; }
+      var zfBatch = null;
+      (D.batches || []).forEach(function (b) { if (zoUndoBatchId(b) === id) zfBatch = b; });
+      /* QA #434：回执/顶层列/session 任一标出已撤销，就不再发第二次撤销请求 */
+      if (el.dataset.undoDone === '1' || zoBatchUndoneAt(zfBatch)) {
+        zoBatchUndoneRow(el.closest ? el.closest('.version-row') : null, zfBatch);
+        receipt('该批次已撤销，无需重复操作');
+        toast('该批次已撤销，无需重复操作');
+        return;
+      }
       if (el.dataset.undoBusy === '1') { receipt('正在撤销，请稍候…'); return; }
       el.dataset.undoBusy = '1';
       el.disabled = true;
@@ -4770,7 +4865,7 @@
         if (r && r.ok === false) throw new Error(r.message || r.error || '服务端拒绝撤销');
         var nodes = r && (r.nodesRemoved != null ? r.nodesRemoved : (r.nodes != null ? r.nodes : null));
         var blocks = r && (r.blocksRemoved != null ? r.blocksRemoved : (r.blocks != null ? r.blocks : null));
-        D.batches = (D.batches || []).filter(function (b) { return zoUndoBatchId(b) !== id; });
+        zoBatchMarkUndone(id);
         zoUndoNotes.unshift({ id: id, label: (q('.version-copy strong', el.closest('.version-row') || el) || {}).textContent || id, nodes: nodes, blocks: blocks, at: new Date() });
         toast('批次已撤销：' + (nodes != null ? ('回滚 ' + nodes + ' 个节点') : '该批写入已回滚') +
           (blocks != null ? ('、' + blocks + ' 个区块') : '') + '，后续手写内容未受影响');
@@ -4778,6 +4873,16 @@
         loadAll().then(renderAll).catch(function (e) { console.warn('撤销后重载失败：' + ((e && e.message) || e)); });
       }).catch(function (e) {
         var msg = (e && e.message) || String(e || '未知错误');
+        /* QA #434：服务端「该批次已于 … 撤销」是幂等拒绝，不是可重试失败——
+           置灰该批、给中性回执，不提示重试、不触发第二次回滚 */
+        if (/已于.{0,40}撤销|批次已撤销|already undone/i.test(msg)) {
+          el.dataset.undoBusy = '';
+          zoBatchMarkUndone(id);
+          zoBatchUndoneRow(el.closest ? el.closest('.version-row') : null, zfBatch);
+          receipt('该批次已撤销，无需重复操作');
+          toast('该批次已撤销，无需重复操作');
+          return;
+        }
         el.dataset.undoBusy = '';
         el.disabled = false;
         el.textContent = '按批次撤销';
