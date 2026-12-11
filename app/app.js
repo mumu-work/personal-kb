@@ -4406,7 +4406,8 @@
       var md = zoExportTemplate(val('#exportScope'));
       if (!md) { toast('导出为空'); return; }
       download('知返-导入模板导出.md', md, 'text/markdown;charset=utf-8');
-      toast('已按标准导入模板导出（含 [字段] 与 ｜关联，可回灌）');
+      toast('已按标准导入模板导出（含 [字段] 与 ｜关联，可回灌）'
+        + (window.ZF_QA452 && window.ZF_QA452.skipped() ? '；已隐藏 ' + window.ZF_QA452.skipped() + ' 条敏感区块' : ''));
     },
     '#backupNowBtn': function () {
       API.backup().then(function (b) {
@@ -6764,6 +6765,7 @@
     var relOf = {};
     (D.relations || []).forEach(function (r) { (relOf[r.from_node] = relOf[r.from_node] || []).push(r); });
     var out = [];
+    var sensSkip = 0;   /* QA #452：模板格式导出同样不得带出敏感区块的标题与正文 */
     order.forEach(function (mid) {
       var mod = (D.modules || []).filter(function (m) { return m.module_id === mid; })[0] || { name: String(mid).slice(0, 8) };
       out.push('# ' + (mod.name || '未命名模块'));
@@ -6776,6 +6778,7 @@
         if (n.number) out.push('[编号] ' + n.number);
         if ((n.tags || []).length) out.push('[标签] ' + n.tags.join('、'));
         (D.blocks[n.id] || []).forEach(function (b) {
+          if (b.is_sensitive && window.ZF_QA452 && window.ZF_QA452.sensExcluded()) { sensSkip++; return; }
           var t = normBlockType ? normBlockType(b.type) : b.type;
           var name = zoExportField(b.type === '来源' ? '来源' : t);
           if (name === '来源') { out.push('[来源] ' + zoExportSource(b)); return; }
@@ -6790,6 +6793,7 @@
         out.push('');
       });
     });
+    if (window.ZF_QA452 && window.ZF_QA452.setSkipped) window.ZF_QA452.setSkipped(sensSkip);
     return out.join('\n');
   }
   /* ---------- QA #428：阅读版导出必须把「敏感区块」的标题同步屏蔽 ----------
@@ -10376,3 +10380,148 @@ window.ZF_M7 = {
     next();
   })();
 })();
+
+/* ===== 批次四十二 · QA #452 模块（源文件 artifacts/qa452_module.js） ===== */
+/* ===== 批次四十二（QA #452）前端模块 =====
+   ① 导出「排除敏感内容」开关真接线：开关状态透传给 fn_export 的 placeholder（关闭时导出含敏感内容）
+   ② 导出提示计数改读服务端 maskedBlocks（不再本地按 D.blocks 猜），文案统一「已隐藏 N 条」
+   ③ 模板格式导出通道同步屏蔽敏感区块标题与正文（与阅读版口径一致）
+   ④ 403 文案不再冒充「请先登录」（改在 sb.js，本模块只保证预览计数与开关）
+   全部运行时注入，index.html 冻结不动。 */
+(function (root) {
+  'use strict';
+  var doc = root.document;
+  function q(s, r) { return (r || doc).querySelector(s); }
+  function qa(s, r) { return Array.prototype.slice.call((r || doc).querySelectorAll(s)); }
+
+  var state = { skipped: 0, lastText: '', lastKey: '', busy: false, timer: null };
+
+  function exportPanel() { return q('[data-tab-panel-id="export"]'); }
+
+  /* 冻结页「排除敏感内容」开关没有 id，按 switch-row 文案定位，并补上稳定 id */
+  function switchInput() {
+    var p = exportPanel();
+    if (!p) return null;
+    var hit = qa('.switch-row', p).filter(function (row) {
+      var s = q('span', row);
+      return s && s.textContent.replace(/\s/g, '').indexOf('排除敏感内容') === 0;
+    })[0];
+    if (!hit) return null;
+    var inp = q('input[type="checkbox"]', hit);
+    if (inp && !inp.id) inp.id = 'zfExportSensSwitch';
+    return inp;
+  }
+  function sensExcluded() { var i = switchInput(); return i ? !!i.checked : true; }
+  function scopeVal() { var s = q('#exportScope'); return (s && s.value) || ''; }
+
+  function paint(text) {
+    var h = q('#exportHint');
+    if (!h) return;
+    h.innerHTML = '<strong>导出提示</strong>' + text;
+    state.lastText = h.textContent;
+  }
+
+  /* 预览计数：直接问服务端同一导出接口，读 maskedBlocks（与真实导出同口径） */
+  function refresh(force) {
+    var h = q('#exportHint');
+    if (!h || state.busy) return;
+    var A = root.ZF_API;
+    if (!A || !A.exportMarkdown) return;
+    try { if (!A.session || !A.session()) return; } catch (e) { return; }
+    var excluded = sensExcluded();
+    var key = scopeVal() + '|' + (excluded ? '1' : '0');
+    if (!force && key === state.lastKey && state.lastText) { if (h.textContent !== state.lastText) paint(state.lastText.replace(/^导出提示/, '')); return; }
+    state.busy = true;
+    Promise.resolve(A.exportMarkdown({ moduleId: scopeVal(), placeholder: excluded })).then(function (r) {
+      var n = Number((r && r.maskedBlocks) || 0);
+      state.lastKey = key;
+      paint(excluded
+        ? ('已隐藏 ' + n + ' 条敏感区块' + (n ? '（标题与正文均不出现在包内）' : ''))
+        : '已包含全部区块（敏感内容随包导出，不做屏蔽）');
+    }).catch(function (e) {
+      state.lastKey = key;
+      paint('预览计数取不到（' + ((e && e.message) || '接口异常') + '）');
+    }).then(function () { state.busy = false; });
+  }
+
+  /* 导出接口包一层：调用方没显式给 placeholder 时，按开关当前状态透传（阅读版 / 模板 / 其它通道同一口径） */
+  function wrapApi() {
+    var A = root.ZF_API;
+    if (!A || typeof A.exportMarkdown !== 'function' || A.__zfQa452Wrapped) return false;
+    var orig = A.exportMarkdown;
+    A.exportMarkdown = function (opts) {
+      opts = opts || {};
+      if (opts.placeholder === undefined) opts.placeholder = sensExcluded();
+      return orig(opts);
+    };
+    A.__zfQa452Wrapped = true;
+    return true;
+  }
+
+  /* 模板格式导出（本地组装）跳过敏感区块并记账；开关关闭时不跳过 */
+  root.ZF_QA452 = {
+    sensExcluded: sensExcluded,
+    setSkipped: function (n) { state.skipped = Number(n) || 0; },
+    skipped: function () { return state.skipped; }
+  };
+
+  function bindSwitch() {
+    var inp = switchInput();
+    if (!inp || inp.getAttribute('data-zf-qa452') === '1') return;
+    inp.setAttribute('data-zf-qa452', '1');
+    inp.addEventListener('change', function () { state.lastKey = ''; refresh(true); });
+  }
+
+  function bindMisc() {
+    var sel = q('#exportScope');
+    if (sel && sel.getAttribute('data-zf-qa452') !== '1') {
+      sel.setAttribute('data-zf-qa452', '1');
+      sel.addEventListener('change', function () { state.lastKey = ''; refresh(true); });
+    }
+    var h = q('#exportHint');
+    if (h && !h.getAttribute('data-zf-qa452-observer')) {
+      h.setAttribute('data-zf-qa452-observer', '1');
+      if (root.MutationObserver) {
+        new MutationObserver(function () {
+          /* renderAll 每轮会用旧口径重写提示；这里以服务端口径覆盖回去 */
+          if (state.lastText && h.textContent !== state.lastText) {
+            h.innerHTML = state.lastText;
+          } else if (!state.lastText) {
+            refresh(false);
+          }
+        }).observe(h, { childList: true, characterData: true, subtree: true });
+      }
+    }
+  }
+
+  function tick() {
+    wrapApi();
+    bindSwitch();
+    bindMisc();
+    if (!state.lastKey) refresh(false);
+  }
+
+  /* 导航到「数据 / 导出」页时重算一次计数（切范围、切开关、切导出通道都会走这里） */
+  function wireNavigate() {
+    var U = root.ZF_UI;
+    if (!U || typeof U.navigate !== 'function' || U.__zfQa452Wrapped) return;
+    var orig = U.navigate;
+    U.navigate = function (route) {
+      var r = orig.apply(U, arguments);
+      if (String(route) === 'data') setTimeout(tick, 60);
+      return r;
+    };
+    U.__zfQa452Wrapped = true;
+  }
+
+  function boot() {
+    wireNavigate();
+    tick();
+    /* boot() 里 renderAll 晚于模块执行，给三次补算（幂等，text 相同不会重复请求） */
+    [400, 1200, 2600].forEach(function (ms) { state.timer = setTimeout(tick, ms); });
+  }
+
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot);
+  else boot();
+  root.addEventListener('zf:unauth', function () { state.lastText = ''; state.lastKey = ''; });
+})(window);

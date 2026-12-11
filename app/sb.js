@@ -61,7 +61,8 @@
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
     if (!res.ok) {
       var msg = (data && (data.message || data.error_description || data.error)) || ('HTTP ' + res.status);
-      if (res.status === 401 || res.status === 403) msg = '未通过访问校验（' + msg + '）。请先登录。';
+      if (res.status === 401) msg = '未通过访问校验（' + msg + '）。请先登录。';
+      else if (res.status === 403) msg = '接口拒绝访问（' + msg + '）：账号权限不足，需管理员执行对应 SQL 补丁开通。';
       var err = new Error(msg);
       err.status = res.status; err.body = data;
       throw err;
