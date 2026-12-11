@@ -871,6 +871,12 @@
     }
   }
 
+  /* BUG-141（PM-24）：总览模块卡片统计行补分子/分母——「已整理 X/Y · Z%」，不再只有百分比 */
+  function zoDoneRatio(done, total) {
+    done = Number(done) || 0; total = Number(total) || 0;
+    return '已整理 ' + done + '/' + total + ' · ' + pct(done, total) + '%';
+  }
+
   /* ---------- 首页 ---------- */
   function renderDashboard() {
     var st = D.stats || {};
@@ -896,7 +902,7 @@
         var el = card.cloneNode(true);
         set(el, '.module-name h3', mod.name);
         var small = q('.module-name small', el);
-        if (small) small.textContent = mod.node_count + ' 个节点 · 已整理 ' + pct(mod.done_count, mod.node_count) + '%';
+        if (small) small.textContent = mod.node_count + ' 个节点 · ' + zoDoneRatio(mod.done_count, mod.node_count);
         set(el, '.module-desc', mod.intro || '尚未填写模块说明。');
         /* BUG-023：卡片补渲染备注与最近更新；空值显式写「未填写」「无记录」，不留白也不编造 */
         var cmeta = q('.zf-card-meta', el);
@@ -911,7 +917,7 @@
           cmeta.appendChild(s);
         });
         var bar = q('.module-foot .progress span', el); if (bar) bar.style.width = pct(mod.done_count, mod.node_count) + '%';
-        set(el, '.module-foot small', '已整理 ' + pct(mod.done_count, mod.node_count) + '%');
+        set(el, '.module-foot small', zoDoneRatio(mod.done_count, mod.node_count));
         el.dataset.route = 'module'; el.dataset.moduleId = mod.module_id;
         el.addEventListener('click', function () { current.moduleId = mod.module_id; renderModule(); renderKnowledge(); nav('module'); });
         grid.appendChild(el);
@@ -984,9 +990,22 @@
       }
     }
   }
-  function evLabel(ev) {
-    var d = ev.detail || {};
+  /* BUG-156（ARCH-24）：状态流水只保留状态事件——判定与 evLabel 的状态分支同源，
+     detail 键名兼容 from/to 与 old/new 两套写法（SQL #15 尚未冻结键名） */
+  function zoEvDetail(ev) {
+    var d = (ev && ev.detail) || {};
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = {}; } }
+    return d || {};
+  }
+  function zoIsStatusEvent(ev) {
+    if (!ev) return false;
+    var d = zoEvDetail(ev);
+    return ev.action === 'status'
+      || !!(d.status || d.to || d.newStatus || d.toStatus || d.new_status || d.to_status || d.statusTo
+        || d.from || d.oldStatus || d.fromStatus || d.old_status || d.from_status || d.statusFrom);
+  }
+  function evLabel(ev) {
+    var d = zoEvDetail(ev);
     /* M5-F10（QA #424-3）：状态流水展示「旧→新 · 节点名」。
        SQL #15 的 detail_json 键名尚未冻结，这里兼容 from/to 与 old/new 两套写法，
        缺哪半边就退回单值，不编造旧状态。 */
@@ -2736,7 +2755,17 @@
       var t = first.cloneNode(true);
       var wrap = first.parentNode;
       flow.forEach(function (x) { x.remove(); });
-      D.events.slice(0, 12).forEach(function (ev) {
+      /* BUG-156（ARCH-24）：流水只保留状态事件——relation_create / node_open 等非状态事件
+         不再混入（完整审计仍在事件表与首页最近动态），不再回落成原始 UUID+英文动作码 */
+      var svs = (D.events || []).filter(zoIsStatusEvent).slice(0, 12);
+      if (!svs.length) {
+        var noFlow = document.createElement('div');
+        noFlow.className = 'position-note';
+        noFlow.id = 'zfFlowEmpty';
+        noFlow.innerHTML = '<span><svg><use href="#i-clock"/></svg></span><span><strong>暂无状态变更记录</strong> 节点整理状态的每次变更（含旧值 → 新值）都会记入本流水；写入、打开等其它事件不在此展示。</span>';
+        wrap.appendChild(noFlow);
+      }
+      svs.forEach(function (ev) {
         var el = t.cloneNode(true);
         set(el, '.event-time', when(ev.created_at));
         set(el, '.event-copy strong', evLabel(ev));
@@ -3066,6 +3095,8 @@
   /* BUG-042：搜索页模块筛选——选中值（模块 id，空 = 全部）+ 上次检索原始返回（本地重绘，不再发第二次请求） */
   var searchModuleSel = '';
   var searchRaw = null;
+  /* BUG-155（ARCH-17）：搜索页整理状态筛选选中值（'' = 全部） */
+  var searchStatusSel = '';
   /* BUG-044：本轮刚建成功、还没被 loadAll 收进 modulesActive 的模块 id（守卫只对它放行一次） */
   var justCreatedModuleId = '';
   var SEARCH_GROUPS = [
@@ -3074,6 +3105,59 @@
     ['blocks', '区块'],
     ['others', '项目 / 问答 / 关联说明 / 资料']
   ];
+  /* BUG-145（PM-42）：others 组内按条目类型拆桶——fn_search 仍返回单一 others 数组（服务端不动），
+     展示侧按 type / route 分桶成独立分组；判定互斥、依次认领，未来新类型落「其它」不静默丢 */
+  var SEARCH_OTHER_BUCKETS = [
+    { label: '项目案例', match: function (it) { return it && (it.type === '项目' || it.type === '项目案例' || it.route === 'projects'); } },
+    { label: '面试问答', match: function (it) { return it && (it.type === '问答' || it.type === '面试问题' || it.route === 'interviews' || !!it.questionId); } },
+    { label: '关联说明', match: function (it) { return it && it.type === '关联说明'; } },
+    { label: '原始资料', match: function (it) { return it && (it.type === '原始资料' || it.route === 'inbox'); } }
+  ];
+  /* BUG-155（ARCH-17）：搜索页「整理状态」下拉在冻结的 index.html 里是静态选项（缺 未整理/待补充 两档）
+     且无 id 未接线。启动时由 JS 认领该下拉（按首选项文案识别，不改 index.html）、补齐五档，
+     并在 paintSearch 里真实过滤——只对能定位到节点的命中（节点/区块/关联说明）按整理状态筛。 */
+  var SEARCH_STATUS_OPTIONS = ['未整理', '整理中', '已整理', '待补充', '待确认'];
+  function zoSearchStatusEnsure() {
+    var box = q('#page-search .search-filters');
+    if (!box) return null;
+    var sel = q('#searchStatusFilter');
+    if (!sel) {
+      qa('select', box).forEach(function (s) {
+        if (sel) return;
+        var o0 = s.options && s.options[0];
+        if (o0 && /全部整理状态/.test(o0.textContent || '')) sel = s;
+      });
+      if (!sel) return null;
+      sel.id = 'searchStatusFilter';
+    }
+    /* 已是五档版本就只同步值，避免每次搜索重绘把展开中的下拉刷掉 */
+    if (sel.options.length === SEARCH_STATUS_OPTIONS.length + 1
+      && sel.options[1] && sel.options[1].value === '未整理'
+      && sel.options[sel.options.length - 1].value === '待确认') {
+      searchStatusSel = sel.value || '';
+      return sel;
+    }
+    var cur = sel.value || '';
+    sel.innerHTML = '';
+    var opAll = document.createElement('option');
+    opAll.value = ''; opAll.textContent = '全部整理状态';
+    sel.appendChild(opAll);
+    SEARCH_STATUS_OPTIONS.forEach(function (s) {
+      var op = document.createElement('option');
+      op.value = s; op.textContent = s;
+      sel.appendChild(op);
+    });
+    sel.value = SEARCH_STATUS_OPTIONS.indexOf(cur) >= 0 ? cur : '';
+    searchStatusSel = sel.value || '';
+    return sel;
+  }
+  /* 命中条目 → 节点（能定位才有整理状态口径）；与 searchItemModule 的归属判定同源 */
+  function searchItemNode(it) {
+    if (!it) return null;
+    if (it.nodeId) return nodeById(it.nodeId);
+    if (it.type === '知识节点' && it.id) return nodeById(it.id);
+    return null;
+  }
   function ensureSearchStyle() {
     if (q('#zfSearchStyle')) return;
     var st = document.createElement('style');
@@ -3200,19 +3284,27 @@
     var tpl = tmpl(host);
     if (!tpl) return;
     ensureSearchStyle();
+    try { zoSearchStatusEnsure(); } catch (e) { console.error(e); }
     var cnt = q('#searchResultCount');
     var groups = searchRaw && searchRaw.groups;
     var legacy = (searchRaw && (searchRaw.items || searchRaw)) || [];
     var capable = searchFilterState();
     var fid = capable ? searchModuleSel : '';
     host.innerHTML = '';
-    var total = 0, unattributed = 0;
+    var total = 0, unattributed = 0, statusHidden = 0;
     function push(list) {
       (list || []).forEach(function (it) { host.appendChild(searchRow(tpl, it)); });
       total += (list || []).length;
     }
     function filtered(list) {
       if (zoPendingOnly) list = (list || []).filter(function (it) { var n = it && it.nodeId ? nodeById(it.nodeId) : null; return !!(n && n.status === '待确认'); });
+      /* BUG-155（ARCH-17）：整理状态筛选真实生效——只对能定位到节点的命中按整理状态过滤，
+         无状态口径的命中（模块/项目/问答/资料）隐藏并计数明示，不留假控件 */
+      if (searchStatusSel) {
+        var kept = (list || []).filter(function (it) { var n = searchItemNode(it); return !!(n && (n.status || '未整理') === searchStatusSel); });
+        statusHidden += (list || []).length - kept.length;
+        list = kept;
+      }
       if (!fid) return list || [];
       return (list || []).filter(function (it) { return searchItemModule(it) === fid; });
     }
@@ -3221,8 +3313,26 @@
         var raw = groups[g[0]] || [];
         var list = filtered(raw);
         if (fid && g[0] === 'others') unattributed += raw.length - list.length;
-        host.appendChild(searchGroupHeader(g[1], list.length));
-        push(list);
+        if (g[0] !== 'others') {
+          host.appendChild(searchGroupHeader(g[1], list.length));
+          push(list);
+          return;
+        }
+        /* BUG-145（PM-42）：「项目 / 问答 / 关联说明 / 资料」合并组拆成独立分组（服务端 others 不动） */
+        var rest = list.slice();
+        SEARCH_OTHER_BUCKETS.forEach(function (bk) {
+          var mine = [];
+          rest = rest.filter(function (it) {
+            if (bk.match(it)) { mine.push(it); return false; }
+            return true;
+          });
+          host.appendChild(searchGroupHeader(bk.label, mine.length));
+          push(mine);
+        });
+        if (rest.length) {   /* 防御：未来新增类型不静默丢 */
+          host.appendChild(searchGroupHeader('其它', rest.length));
+          push(rest);
+        }
       });
     } else {
       /* BUG-045：旧版 items（无 groups）同样要把判不出归属的命中计出来，不能静默丢；
@@ -3230,13 +3340,16 @@
       if (fid) (legacy || []).forEach(function (it) { if (!searchItemModule(it)) unattributed += 1; });
       push(filtered(legacy));
     }
-    if (cnt) cnt.textContent = String(total) + (zoPendingOnly ? '（仅待确认）' : '');
+    var cntSuffix = (zoPendingOnly ? '（仅待确认）' : '') + (searchStatusSel ? '（整理状态：' + searchStatusSel + '）' : '');
+    if (cnt) cnt.textContent = String(total) + cntSuffix;
     if (!total) {
       var note = document.createElement('div');
       note.className = 'position-note';
       note.innerHTML = fid
         ? '<span><svg><use href="#i-search"/></svg></span><span><strong>该模块下没有匹配结果</strong> 把上方模块筛选切回「全部模块」即可看到其它模块的命中。</span>'
-        : '<span><svg><use href="#i-search"/></svg></span><span><strong>没有匹配结果</strong> 换一个关键词，或在上方按模块筛选。</span>';
+        : (searchStatusSel
+          ? '<span><svg><use href="#i-search"/></svg></span><span><strong>「' + searchStatusSel + '」状态下没有匹配结果</strong> 把整理状态切回「全部整理状态」即可看到其它状态的命中。</span>'
+          : '<span><svg><use href="#i-search"/></svg></span><span><strong>没有匹配结果</strong> 换一个关键词，或在上方按模块筛选。</span>');
       host.appendChild(note);
     }
     if (fid && unattributed) {
@@ -3246,6 +3359,13 @@
         ? '<span><svg><use href="#i-search"/></svg></span><span>已按模块筛选：另有 ' + unattributed + ' 条项目 / 问答 / 资料命中不属于任何模块，已隐藏。</span>'
         : '<span><svg><use href="#i-search"/></svg></span><span>已按模块筛选：另有 ' + unattributed + ' 条命中无法判定所属模块，已隐藏。</span>';
       host.appendChild(tip);
+    }
+    /* BUG-155（ARCH-17）：状态筛选隐藏计数明示 */
+    if (searchStatusSel && statusHidden) {
+      var tipS = document.createElement('div');
+      tipS.className = 'position-note';
+      tipS.innerHTML = '<span><svg><use href="#i-search"/></svg></span><span>已按整理状态「' + searchStatusSel + '」筛选：另有 ' + statusHidden + ' 条不符合该状态的命中（模块 / 项目 / 问答 / 资料没有整理状态口径）已隐藏。</span>';
+      host.appendChild(tipS);
     }
   }
   /* ---------- 导入中心 ---------- */
@@ -5105,6 +5225,11 @@
       e.stopPropagation();
       searchModuleSel = t.value || '';
       paintSearch();
+    } else if (t.id === 'searchStatusFilter') {
+      /* BUG-155（ARCH-17）：整理状态筛选接通——改选即本地重绘（不发第二次检索） */
+      e.stopPropagation();
+      searchStatusSel = t.value || '';
+      paintSearch();
     } else if (t.classList && t.classList.contains('mastery')) {
       e.stopPropagation();
       API.updateNode(current.nodeId, { mastery: t.value }).then(afterWrite('掌握状态已标记为「' + t.value + '」')).catch(fail);
@@ -5334,6 +5459,7 @@
     try { renderData(); } catch (e) { console.error(e); }
     try { renderRecycle(); } catch (e) { console.error(e); }
     try { renderGaps(); } catch (e) { console.error(e); }
+    try { zoSearchStatusEnsure(); } catch (e) { console.error(e); }
     /* BUG-116：原先这里对不存在的 #inboxCount 做空操作（写不进去也查不到），口径已由 renderInbox → zoInboxCountPaint 接管 */
     var nr = q('#navRelCount'); if (nr) nr.textContent = String(D.relations.length);
     var np = q('#navPendingCount'); if (np) np.textContent = String((D.stats && D.stats.pendingItems) || D.pending.length);
