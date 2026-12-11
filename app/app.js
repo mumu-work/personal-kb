@@ -10806,7 +10806,10 @@ window.ZF_M7 = {
   function q(s, r) { return (r || doc).querySelector(s); }
   function qa(s, r) { return Array.prototype.slice.call((r || doc).querySelectorAll(s)); }
 
-  var state = { skipped: 0, lastText: '', lastKey: '', busy: false, timer: null };
+  var state = { skipped: 0, lastText: '', lastKey: '', busy: false, timer: null, lastN: null, lastScope: null, pendingSwitch: null };
+
+  /* BUG-170（批次五十八）：开关切换乐观渲染——本地即时更新提示，服务端回包校准，失败回滚开关态并 toast 明示 */
+  function note(msg) { var U = root.ZF_UI; if (U && typeof U.toast === 'function') U.toast(msg); }
 
   function exportPanel() { return q('[data-tab-panel-id="export"]'); }
 
@@ -10833,6 +10836,19 @@ window.ZF_M7 = {
     state.lastText = h.textContent;
   }
 
+  /* 提示文案统一出口：excluded=true 带计数，false 为固定文案（乐观渲染与服务端校准共用同一口径） */
+  function hintText(excluded, n) {
+    return excluded
+      ? ('已隐藏 ' + n + ' 条敏感区块' + (n ? '（标题与正文均不出现在包内）' : ''))
+      : '已包含全部区块（敏感内容随包导出，不做屏蔽）';
+  }
+  /* 乐观文案：关闭时口径固定可立即给全；开启时沿用同范围最近一次服务端计数，无基线则明示校准中 */
+  function optimisticText() {
+    if (!sensExcluded()) return hintText(false);
+    if (state.lastScope === scopeVal() && state.lastN !== null) return hintText(true, state.lastN);
+    return '已隐藏敏感区块（计数校准中…）';
+  }
+
   /* 预览计数：直接问服务端同一导出接口，读 maskedBlocks（与真实导出同口径） */
   function refresh(force) {
     var h = q('#exportHint');
@@ -10847,12 +10863,24 @@ window.ZF_M7 = {
     Promise.resolve(A.exportMarkdown({ moduleId: scopeVal(), placeholder: excluded })).then(function (r) {
       var n = Number((r && r.maskedBlocks) || 0);
       state.lastKey = key;
-      paint(excluded
-        ? ('已隐藏 ' + n + ' 条敏感区块' + (n ? '（标题与正文均不出现在包内）' : ''))
-        : '已包含全部区块（敏感内容随包导出，不做屏蔽）');
+      state.lastN = n;
+      state.lastScope = scopeVal();
+      state.pendingSwitch = null;
+      paint(hintText(excluded, n));
     }).catch(function (e) {
-      state.lastKey = key;
-      paint('预览计数取不到（' + ((e && e.message) || '接口异常') + '）');
+      var reason = (e && e.message) || '接口异常';
+      /* BUG-170：开关触发的校准失败 → 回滚开关态、按回滚后状态重画提示、toast 明示 */
+      var sw = state.pendingSwitch;
+      state.pendingSwitch = null;
+      if (sw) {
+        sw.checked = !sw.checked;
+        state.lastKey = '';
+        paint(optimisticText());
+        note('「排除敏感内容」开关切换未生效（' + reason + '），已恢复原状态');
+      } else {
+        state.lastKey = key;
+        paint('预览计数取不到（' + reason + '）');
+      }
     }).then(function () { state.busy = false; });
   }
 
@@ -10881,7 +10909,13 @@ window.ZF_M7 = {
     var inp = switchInput();
     if (!inp || inp.getAttribute('data-zf-qa452') === '1') return;
     inp.setAttribute('data-zf-qa452', '1');
-    inp.addEventListener('change', function () { state.lastKey = ''; refresh(true); });
+    inp.addEventListener('change', function () {
+      /* BUG-170：乐观渲染——先本地即时更新提示（不等服务端回包），再发起校准；失败由 refresh 回滚 */
+      state.lastKey = '';
+      paint(optimisticText());
+      state.pendingSwitch = inp;
+      refresh(true);
+    });
   }
 
   function bindMisc() {
