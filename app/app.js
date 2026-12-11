@@ -3616,7 +3616,7 @@
     set(q('#page-data'), '#bkRow2', '整理与关联：待确认 ' + (st.pendingItems || 0) + ' · 待连接 ' + (st.pendingLinks || 0));
     var sens = Object.keys(D.blocks).reduce(function (a, k) { return a + D.blocks[k].filter(function (b) { return b.is_sensitive; }).length; }, 0);
     set(q('#page-data'), '#bkRow4', '敏感区块：' + sens + ' 条（导出按占位过滤）');
-    set(q('#page-data'), '#exportHint', '本次导出将按占位过滤 ' + sens + ' 条敏感区块；正文不出现在包内。');
+    set(q('#page-data'), '#exportHint', '本次导出将按占位过滤 ' + sens + ' 条敏感区块；标题与正文均不出现在包内。');
     set(q('#page-data'), '#schemaVersionNote', '模型版本 v' + (st.schemaVersion || '—'));
     var vbytes = D.versions.reduce(function (a, v) { return a + (v.bytes || 0); }, 0);
     set(q('#page-data'), '#verSizeText', (vbytes ? Math.round(vbytes / 1024) + ' KB' : '0 KB') + ' / 500 MB');
@@ -6457,12 +6457,42 @@
     });
     return out.join('\n');
   }
+  /* ---------- QA #428：阅读版导出必须把「敏感区块」的标题同步屏蔽 ----------
+     阅读版由服务端 fn_export 组装：已标记敏感的区块只剩占位行「[标题] （敏感段落正文已由服务端屏蔽）」，
+     正文挡住了、标题却原样出包——标题本身含敏感词时等于把敏感信息带出包。
+     这里在导出组装侧（下载之前）把该占位行的标题段一并替换为「（敏感标题已屏蔽）」：
+     · 只处理带服务端敏感后缀的整行，非敏感区块的行一个字符都不动；
+     · 仅在「区块被标记敏感」时标题+正文一起屏蔽；仅正文命中词而无标记的区块不受影响；
+     · 阅读视图走 v_blocks 渲染、不经过这里，界面仍显示原标题（导出才屏蔽）。 */
+  var ZO_EXPORT_BODY_MASK = '（敏感段落正文已由服务端屏蔽）';
+  var ZO_EXPORT_TITLE_MASK = '（敏感标题已屏蔽）';
+  function zoExportReaderMaskTitles(md) {
+    /* 用已加载的区块清单认回类型：标题被屏蔽后仍能看出这是个什么区块 */
+    var typeOfLabel = {};
+    Object.keys(D.blocks || {}).forEach(function (k) {
+      (D.blocks[k] || []).forEach(function (b) {
+        if (!b || !b.is_sensitive) return;
+        var t = String(b.title == null ? '' : b.title).trim();
+        if (t) typeOfLabel[t] = String(b.type || '');
+      });
+    });
+    var masked = 0;
+    var out = String(md == null ? '' : md).split('\n').map(function (line) {
+      var m = line.match(/^\[(.+)\]\s*（敏感段落正文已由服务端屏蔽）\s*$/);
+      if (!m) return line;
+      masked++;
+      var type = typeOfLabel[m[1].trim()];
+      return '[' + (type ? type + ' · ' : '') + ZO_EXPORT_TITLE_MASK + '] ' + ZO_EXPORT_BODY_MASK;
+    });
+    return { content: out.join('\n'), maskedTitles: masked };
+  }
   function zoExportReaderClick() {
     API.exportMarkdown({ moduleId: val('#exportScope') }).then(function (r) {
       var md = (r && (r.markdown || r.content)) || '';
       if (!md) { toast('导出为空'); return; }
-      download('知返-阅读版导出.md', md, 'text/markdown;charset=utf-8');
-      toast('阅读版 Markdown 已导出（仅阅读，不可回灌）');
+      var res = zoExportReaderMaskTitles(md);
+      download('知返-阅读版导出.md', res.content, 'text/markdown;charset=utf-8');
+      toast('阅读版 Markdown 已导出（仅阅读，不可回灌）' + (res.maskedTitles ? '；敏感标题已屏蔽 ' + res.maskedTitles + ' 条' : ''));
     }).catch(fail);
   }
   var ZO_EXPORT_MODE = 'template';
