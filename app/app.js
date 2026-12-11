@@ -1991,6 +1991,7 @@
           delete staleHost.dataset.newType;
           delete staleHost.dataset.newTitle;
         }
+        delete sec.dataset.blockId;  /* 批次四十九：section 上的标识同步解绑 */
         return;
       }
       sec.hidden = false;
@@ -2001,9 +2002,13 @@
         emptyHost.dataset.newType = (opts && opts.type) || '';
         emptyHost.dataset.newTitle = (opts && opts.title) || '';
       }
+      delete sec.dataset.blockId;  /* 批次四十九：空态区块 section 不留旧标识 */
       return;
     }
     sec.hidden = false;
+    /* 批次四十九（Batch B / IT-02~12）：区块标识同步绑到 section 上——
+       模块层选择器是 .knowledge-block[data-block-id]，此前只绑 .block-content 导致五个 B 模块全部空转 */
+    sec.dataset.blockId = block.id;
     var content = q('#understandingContent', sec) || q('.block-content', sec) || q('.compare-wrap', sec);
     if (!content) return;
     var sensitive = !!block.is_sensitive;
@@ -5303,14 +5308,21 @@
     await loadProfile();
     renderAll();
     zfTagCopyBtn();
-    nav('dashboard');
-    if (location.hash && location.hash.length > 1) {
-      /* 批次四十一（M7）：面试库深链由 ZF_M7 解析（冻结路由没有子视图，直接 nav 会被兜回首页） */
-      if (location.hash.indexOf('#interviews') === 0) {
-        try { if (window.ZF_M7 && window.ZF_M7.bootHash()) return; } catch (e) { console.error(e); }
-        nav('interviews');
-      } else nav(location.hash.slice(1));
+    /* QA 批次48（Medium·路由回退）：nav('dashboard') 内部 pushState 会把 location.hash 改写成 #dashboard，
+       深链必须在它之前解析；且此刻鉴权水合已完成，路由解析失败给明确提示而非静默回退 */
+    var bootDeep = (location.hash && location.hash.length > 1) ? location.hash : '';
+    /* 批次四十一（M7）：面试库深链由 ZF_M7 解析（冻结路由没有子视图，直接 nav 会被兜回首页）——
+       必须先于 nav('dashboard')，否则其 pushState 已把 hash 改写成 #dashboard，bootHash 读不到原深链 */
+    if (bootDeep && bootDeep.indexOf('#interviews') === 0) {
+      var m7DeepOk = false;
+      try { m7DeepOk = window.ZF_M7 && window.ZF_M7.bootHash(); } catch (e) { console.error(e); }
+      if (m7DeepOk) return;
+      toast('面试库深链解析失败，已回到面试库列表');
+      nav('interviews');
+      return;
     }
+    nav('dashboard');
+    if (bootDeep) nav(bootDeep.slice(1));
   }
 
   window.addEventListener('popstate', function () { if (GATE.on) lockRouteOnly(); });
@@ -7978,6 +7990,8 @@
       var parsed = zoSrcParse(b.content);
       var st = zoSrcVal(b, 'source_type') || parsed.type;
       var item = document.createElement('div'); item.className = 'zf-src-item';
+      /* 批次四十九（Batch B）：来源分区行补 block 身份 —— IT-11/IT-03 模块层选择器需要它 */
+      item.setAttribute('data-block-id', b.id);
       var top = document.createElement('div'); top.className = 'zf-src-top';
       var badge = document.createElement('span'); badge.className = 'zf-src-badge';
       badge.setAttribute('data-zf-src-type', st || '来源');
@@ -8939,6 +8953,12 @@ function m7TagChips(tags) {
 function m7RenderList() {
   var host = m7Shell('interviews');
   if (!host) return;
+  /* QA 批次48（Medium·假空态）：m7Load 未完成时先拉取再渲染，避免数据未就绪被画成「还没有面试记录」假空态 */
+  if (!ZO_M7.loaded) {
+    host.innerHTML = '<div class="zf-iv-empty">正在读取面试库…</div>';
+    m7Load(true).then(function () { m7RenderList(); }).catch(function () { m7RenderList(); });
+    return;
+  }
   var f = ZO_M7.filters;
   var list = m7Filtered();
   var companies = [];
@@ -9290,7 +9310,7 @@ function m7PaintQuestion(qq, rels, siblings) {
     '</select></label></div>' +
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">' +
     '<button type="button" class="zf-iv-chip on" data-m7-act="save-thread">保存串题</button>' +
-    '<span class="zf-iv-badge">' + (prev ? ('上一问：' + m7e(prev.seq) + ' ' + m7e(String(prev.question || '').slice(0, 20))) : '未设串题主题') + '</span></div></div>';
+    '<span class="zf-iv-badge">' + (prev ? ('上一问：' + m7e(prev.seq) + ' ' + m7e(String(prev.question || '').slice(0, 20))) : (qq.thread_topic ? '已设主题·暂无上一问' : '未设串题主题')) + '</span></div></div>';
   /* ⑥ 关联区（六组只读 + 仅开面试考察记录写入） */
   html += '<div class="zf-iv-sec"><h3>关联知识节点<span class="zf-iv-badge">' + rels.length + ' 条</span>' +
     '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="new-rel">+ 关联</button>' +
@@ -10046,7 +10066,8 @@ function zoM7NodeGroupPaint() {
   API.ivRelationsByNode(nodeId).then(function (rs) {
     var list = rs || [];
     var html = '<h3>★ 项目与面试<span class="zf-iv-badge">' + list.length + ' 条面试考察记录</span>' +
-      '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="open-list">去面试库</button></h3>';
+      /* QA 批次48 观察项：有考察记录时「去面试库」直达该题 V3（第一条记录），无记录时才落到列表 V1 */
+      '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="' + (list.length ? 'open-question' : 'open-list') + '"' + (list.length ? ' data-m7-id="' + m7e(list[0].question_id) + '"' : '') + '>去面试库</button></h3>';
     if (!list.length) {
       html += '<div class="zf-iv-empty"><strong>这个节点还没有被面试考察过</strong>在面试库的问题页把题挂到本节点，这里会出现「面试考察记录」。</div>';
     } else {
@@ -10336,7 +10357,8 @@ window.ZF_M7 = {
      加载器不承载任何业务逻辑：只提供宿主 API 与 ready / render 两条广播。 */
   var ZF_MOD_FILES = [
     'core',
-    'it04', 'it05', 'it13'                     /* A：零 SQL */
+    'it04', 'it05', 'it13',                     /* A：零 SQL */
+    'it02', 'it03', 'it10', 'it11', 'it12'      /* B：SQL #19 配套，缺 SQL 时模块内优雅降级提示 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

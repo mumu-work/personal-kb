@@ -138,6 +138,23 @@
     }, true);
   };
 
+  /* 扩展视图（SQL #19）：v_block_ext / v_node_ext 只放新增字段，按 id 合并；缺失即优雅降级 */
+  var EXT = { ready: false, missing: false, block: {}, node: {}, busy: null };
+  U.ext = function () { return EXT; };
+  U.extLoad = function (force) {
+    if (EXT.busy) return EXT.busy;
+    if (EXT.ready && !force) return Promise.resolve(EXT);
+    function one(view, bucket) {
+      return ZM.api.API.read(view).then(function (r) {
+        var rows = Array.isArray(r) ? r : ((ZM.api.API.list && ZM.api.API.list(r)) || []);
+        for (var i = 0; i < rows.length; i++) if (rows[i] && rows[i].id) bucket[rows[i].id] = rows[i];
+      }).catch(function () { EXT.missing = true; });
+    }
+    EXT.busy = Promise.all([one('v_block_ext', EXT.block), one('v_node_ext', EXT.node)])
+      .then(function () { EXT.ready = true; EXT.busy = null; return EXT; });
+    return EXT.busy;
+  };
+
   /* 页面可见性：冻结页用 .page / [data-route] 切换，模块只在对应页可见时渲染 */
   U.activeRoute = function () {
     var cur = q('.page.active') || q('.page:not([hidden])');

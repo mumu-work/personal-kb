@@ -448,5 +448,10 @@
     projectStats: function () { return call('fn_project_stats', {}); }
   });
 
+  /* 批次四十九（Batch B / IT-02~12）：把底层 read/call/list 暴露给模块层 ——
+     mod-core 的 U.extLoad（读 v_block_ext / v_node_ext）与 mod-it* 直调 RPC（fn_block_items_set 等）都走这三个口 */
+  API.read = read;
+  API.call = call;
+  API.list = list;
   root.ZF_API = API;
 })(window);
