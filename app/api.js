@@ -282,7 +282,7 @@
 
     exportMarkdown: function (opts) {
       return call('fn_export', {
-        p_opts: { moduleId: (opts && opts.moduleId) || '', includeMaterials: !!(opts && opts.includeMaterials), placeholder: (opts && opts.placeholder !== undefined) ? !!opts.placeholder : true }
+        p_opts: { moduleId: (opts && opts.moduleId) || '', includeMaterials: !!(opts && opts.includeMaterials), placeholder: true }
       });
     },
     backup: function () {
@@ -358,6 +358,94 @@
     ivPurge: function (object, id, confirm) {
       return call('fn_interview_purge', { p_object: object, p_id: id, p_confirm: String(confirm || '') });
     }
+  });
+
+  /* ================= 批次四十二（M6 项目库）：数据层 =================
+     读：v_projects（列表六字段 + 派生计数/性质数组/落地变更时间）、v_interview_relations（问题→项目）
+     写：SQL #17 交付的 12 个项目 RPC；浏览器侧永不直连 projects 表，所有写只经 fn_project_*。
+     两处 SQL #17 没有交付读视图，按「视图优先 → 只读回落」兜底（详细说明见各方法注释）：
+       ① 量化结果条目：无 v_project_results（计划在 SQL #18）；
+       ② 项目→节点关联：无项目端点视图。两处都只 select，不写表。 */
+  function pjq(v) { return encodeURIComponent(String(v == null ? '' : v)); }
+  Object.assign(API, {
+    /* ---------- 只读 ---------- */
+    projects: function () {
+      return read('v_projects', 'select=*&order=updated_at.desc');
+    },
+    project: function (id) {
+      return read('v_projects', 'select=*&id=eq.' + pjq(id) + '&limit=1')
+        .then(function (r) { return (r && r[0]) || null; });
+    },
+    /* 量化结果条目。SQL #17 只给 v_projects.result_count / result_natures（去重数组，只供筛选），
+       没有逐条视图；先探 v_project_results（SQL #18 落地后本方法自动切换、无需再改代码），
+       取不到再回落 project_results 的只读 select（§9 已 grant select、RLS owner_all；本前端零写该表）。 */
+    projectResults: function (projectId) {
+      var q = 'select=*&project_id=eq.' + pjq(projectId) + '&order=sort_index.asc,created_at.asc';
+      return read('v_project_results', q).catch(function () { return read('project_results', q); })
+        .then(function (r) { return r || []; });
+    },
+    /* 项目 → 节点（F01 关联知识数 / F08 第一分区）。SQL #17 的 v_interview_relations 只覆盖
+       subject_type='interview_question'，项目端点没有官方视图；v_relations 的端点连接方式未知
+       （若按 nodes 内连接会把项目行整行滤掉），故读 relations 只读表（§9 grant select，零写入）。 */
+    projectNodeLinks: function (projectId) {
+      return read('relations', 'select=*&subject_type=eq.project&from_node=eq.' + pjq(projectId) +
+        '&invalidated_at=is.null&order=created_at.asc').then(function (r) { return r || []; });
+    },
+    /* 节点页反查：哪些项目把本节点作为关联目标（F08 双向一致里的「节点页也能看到项目」） */
+    nodeProjectLinks: function (nodeId) {
+      return read('relations', 'select=*&subject_type=eq.project&to_node=eq.' + pjq(nodeId) +
+        '&invalidated_at=is.null&order=created_at.asc').then(function (r) { return r || []; });
+    },
+    /* 问题 → 项目（F08 第二分区）：官方视图，按 project_id 过滤即项目页「被引用的面试问题」 */
+    projectQuestionLinks: function (projectId) {
+      return read('v_interview_relations', 'select=*&project_id=eq.' + pjq(projectId) +
+        '&invalidated_at=is.null&order=created_at.desc').then(function (r) { return r || []; });
+    },
+    /* 反推入口（F11）：还没挂到任何项目的面试问题 = 在用问题 减去 已有项目端点的题。
+       PostgREST 不支持跨视图差集，这里两读在浏览器侧做集合差，ids 取自同一张 relations 表。 */
+    projectOrphanQuestions: function (limit) {
+      var cap = limit || 200;
+      return Promise.all([
+        read('v_interview_questions', 'select=id,seq,question,company,position,round,happened_at,session_id' +
+          '&deleted_at=is.null&session_deleted_at=is.null&order=created_at.desc&limit=' + cap),
+        read('v_interview_relations', 'select=question_id,project_id&project_id=not.is.null&limit=500')
+      ]).then(function (r) {
+        var qs = r[0] || [], rels = r[1] || [];
+        var taken = {};
+        rels.forEach(function (x) { if (x.question_id) taken[x.question_id] = 1; });
+        return qs.filter(function (x) { return !taken[x.id]; });
+      });
+    },
+    /* ---------- 写（全部走 SQL #17 RPC） ---------- */
+    projectUpsert: function (p) { return call('fn_project_upsert', { p: p || {} }); },
+    projectDelete: function (id) { return call('fn_project_delete', { p_project: id }); },
+    projectRestore: function (id) { return call('fn_project_restore', { p_project: id }); },
+    projectArchive: function (id, archived) {
+      return call('fn_project_archive', { p_project: id, p_archived: archived !== false });
+    },
+    projectPurge: function (id, confirm) {
+      return call('fn_project_purge', { p_project: id, p_confirm: String(confirm == null ? '' : confirm) });
+    },
+    projectResultUpsert: function (p) { return call('fn_project_result_upsert', { p: p || {} }); },
+    projectResultDelete: function (id) { return call('fn_project_result_delete', { p_result: id }); },
+    projectLinkNode: function (projectId, nodeId, type, note) {
+      return call('fn_project_link_node', {
+        p_project: projectId, p_node: nodeId, p_type: type, p_note: String(note == null ? '' : note)
+      });
+    },
+    projectLinkRemove: function (relationId) { return call('fn_project_link_remove', { p_relation: relationId }); },
+    projectLinkQuestion: function (questionId, projectId, type, note) {
+      return call('fn_relation_create_to_project', {
+        p_question: questionId, p_project: projectId, p_type: type || '实战案例应用',
+        p_note: String(note == null ? '' : note)
+      });
+    },
+    projectSearch: function (q, limit, offset) {
+      return call('fn_project_search', {
+        p_query: String(q == null ? '' : q), p_limit: limit || 20, p_offset: offset || 0
+      });
+    },
+    projectStats: function () { return call('fn_project_stats', {}); }
   });
 
   root.ZF_API = API;
