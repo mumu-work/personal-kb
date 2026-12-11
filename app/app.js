@@ -5288,6 +5288,8 @@
       if (!keepSel) searchModuleSel = '';
       sf.value = searchModuleSel;
     }
+    /* 批次四十二（模块化基座）：整轮渲染收尾后广播一次，模块只挂 hook、不改主体 */
+    try { if (window.ZF_MOD && window.ZF_MOD.emit) window.ZF_MOD.emit('render'); } catch (e) { console.error(e); }
   }
 
   async function boot() {
@@ -10322,5 +10324,55 @@ window.ZF_M7 = {
     } else {
       showLock();
     }
+  })();
+
+  /* ================= 批次四十二（模块化基座）：极薄动态加载器 =================
+     约定：app/mod-*.js 各自独立 IIFE，用 window.ZF_MOD.define(name, def) 注册；
+     本文件此后只允许改「下面这张注册表加一行」，功能代码一律写进模块文件。
+     加载器不承载任何业务逻辑：只提供宿主 API 与 ready / render 两条广播。 */
+  var ZF_MOD_FILES = [
+    'core',
+    'it04', 'it05', 'it13'                     /* A：零 SQL */
+  ];
+  var MF = window.ZF_MOD = window.ZF_MOD || {};
+  MF.version = 'b42';
+  MF.modules = MF.modules || {};
+  MF.hooks = MF.hooks || {};
+  MF.api = {
+    q: q, qa: qa, D: D, current: current, API: API,
+    toast: toast, nav: nav, when: when,
+    nodeById: nodeById, nodeLabel: nodeLabel, moduleNodes: moduleNodes,
+    blockByType: blockByType,
+    blocksOf: function (id) { return (D.blocks[id] || []); },
+    openNode: openNode,
+    refresh: function () { return loadAll().then(function () { renderAll(); }); },
+    render: function () { renderAll(); }
+  };
+  MF.define = function (name, def) {
+    MF.modules[name] = def || {};
+    if (MF.modules[name].init) {
+      try { MF.modules[name].init(MF.api); }
+      catch (e) { console.error('[mod:' + name + '] init 失败', e); }
+    }
+  };
+  MF.on = function (ev, fn) { (MF.hooks[ev] = MF.hooks[ev] || []).push(fn); };
+  MF.emit = function (ev, arg) {
+    var list = (MF.hooks[ev] || []).slice();
+    for (var i = 0; i < list.length; i++) {
+      try { list[i](arg, MF.api); } catch (e) { console.error('[mod] ' + ev + ' 处理失败', e); }
+    }
+  };
+  (function loadMods() {
+    var i = 0;
+    function next() {
+      if (i >= ZF_MOD_FILES.length) { MF.ready = true; MF.emit('ready'); MF.emit('render'); return; }
+      var s = document.createElement('script');
+      s.src = 'app/mod-' + ZF_MOD_FILES[i++] + '.js';
+      s.async = false;
+      s.onload = next;
+      s.onerror = function () { console.error('[mod] 加载失败：' + s.src); next(); };
+      (document.head || document.documentElement).appendChild(s);
+    }
+    next();
   })();
 })();
