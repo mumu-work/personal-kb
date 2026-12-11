@@ -208,7 +208,21 @@
     },
     deleteRelation: function (id) { return call('fn_relation_delete', { p_relation: id }); },
 
-    createModule: function (name, intro) { return call('fn_module_create', { p_name: name, p_intro: intro || '' }); },
+    /* BUG-142（PM-26）：fn_module_create 只收 p_name/p_intro（全部 SQL 留档均无 p_note，不擅自改库）；
+       备注经既有 fn_module_update(uuid,jsonb)（patch 白名单含 note，模块编辑链路同款）补写落库 —— 零 SQL。
+       备注写失败不拖垮建模块本身：r.noteSaved=false + r.noteError 如实回给用户。 */
+    createModule: function (name, intro, note) {
+      return call('fn_module_create', { p_name: name, p_intro: intro || '' }).then(function (r) {
+        var id = r && r.id;
+        var nt = String(note || '').trim();
+        if (!id || !nt) return r;
+        return call('fn_module_update', { p_module: id, p_patch: { note: nt } }).then(function () {
+          r.noteSaved = true; return r;
+        }).catch(function (e) {
+          r.noteSaved = false; r.noteError = (e && e.message) || String(e || '备注写入失败'); return r;
+        });
+      });
+    },
     updateModule: function (id, patch) { return call('fn_module_update', { p_module: id, p_patch: patch }); },
     archiveModule: function (id, flag) { return call('fn_module_archive', { p_module: id, p_flag: !!flag }); },
     moduleImpact: function (id) { return call('fn_module_impact', { p_module: id }); },

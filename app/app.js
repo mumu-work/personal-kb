@@ -291,6 +291,10 @@
     D.relations = r[3] || []; D.pending = r[4] || []; D.materials = r[5] || [];
     D.events = r[6] || []; D.stats = r[7] || {}; D.versions = r[8] || [];
     D.batches = r[9] || []; D.links = r[10] || [];
+    /* BUG-144（PM-36）：存量「标题=编号+空格+正文」的行在显示层剥离前缀（不写库；各处渲染同源生效） */
+    D.nodes.forEach(function (n) {
+      if (n && n.number && n.title) n.title = zoStripNumPrefix(n.number, n.title);
+    });
     D.active = D.nodes.filter(function (n) { return !n.deleted_at; });
     /* BUG-034：archived_at 非空的模块不再进入任何用户可见列表；名称解析仍走 D.modules 全量 */
     D.modulesActive = D.modules.filter(function (m) { return !m.archived_at; });
@@ -1186,8 +1190,8 @@
     var noRel = allNodes.filter(function (n) { return !D.relations.some(function (r) { return r.from_node === n.id || r.to_node === n.id; }); }).length;
     if (hg[0]) hg[0].textContent = noRel;
     if (hg[1]) hg[1].textContent = allNodes.filter(function (n) { return !(D.blocks[n.id] || []).length; }).length;
-    // 批次十九：与首页同一口径——只认书签节点，两处显示同一书签与同一备忘
-    var top = zfBookmarkNode();
+    /* BUG-143（PM-35）：模块页「当前位置」按模块隔离——只读本模块书签 */
+    var top = zfBookmarkNode(current.moduleId);
     var bc = q('#page-module .bookmark-card');
     if (bc) {
       var bcp = q('#moduleBookmarkPath', bc);
@@ -1201,8 +1205,8 @@
         zfBookmarkBindOpen(bcb, top.id);
       } else {
         set(bc, '#moduleBookmarkPath', '—');
-        set(bc, '#moduleBookmarkTitle', '暂无书签节点');
-        set(bc, '#moduleBookmarkNote', '还没有标记当前位置；标记后这里与首页会显示同一条书签。');
+        set(bc, '#moduleBookmarkTitle', '本模块暂无书签节点');
+        set(bc, '#moduleBookmarkNote', '本模块还没有标记当前位置；在本模块的节点页点「标记当前位置」，这里就会显示。');
         zfBookmarkBindOpen(bcp, null);
         if (bcp) bcp.title = '';
         zfBookmarkBindOpen(bcb, null);
@@ -2788,9 +2792,11 @@
 
   /* ---------- 收件箱与资料 ---------- */
   /* ---------- 批次十九：当前位置统一口径 = 书签节点 ---------- */
-  /* 首页与模块页都取「bookmark_note 非空」的节点中最近更新的一条；没有则返回 null（两处各自如实空态） */
-  function zfBookmarkNode() {
+  /* 首页取「bookmark_note 非空」的节点中最近更新的一条（全局口径）；没有则返回 null。
+     BUG-143（PM-35）：传入 moduleId 时只认本模块的书签（模块页隔离，空模块不再显示别模块的书签） */
+  function zfBookmarkNode(moduleId) {
     var list = (D.active || []).filter(function (n) { return n && String(n.bookmark_note || '').trim(); });
+    if (moduleId) list = list.filter(function (n) { return n.module_id === moduleId; });
     if (!list.length) return null;
     list.sort(function (a, b) { return String(b.updated_at || '').localeCompare(String(a.updated_at || '')); });
     return list[0];
@@ -3393,6 +3399,14 @@
     if (bd) { bd.textContent = badgeText || ''; bd.className = 'badge outline'; }
     tree.appendChild(row);
   }
+  /* BUG-166（DEV-17）：步进器唯一激活点此前只有「预览 -> 第2步」，第 4 步「完成回执」永不点亮。
+     统一推进口：1 粘贴内容 / 2 导入预览 / 3 写入策略 / 4 完成回执 */
+  function zoImportStep(n) {
+    qa('#importStepper .step').forEach(function (s, i) {
+      s.classList.toggle('active', i === n - 1);
+      s.classList.toggle('done', i < n - 1);
+    });
+  }
   function zoPreviewStampEnsure() {
     var pv = q('#importPreview'); if (!pv) return null;
     var el = q('#zfPreviewStamp', pv);
@@ -3462,7 +3476,17 @@
     if (importStale) return;
     importStale = true;
     zoPreviewStamp('stale');
+    zoImportStep(1); /* BUG-166：预览过期即退回「粘贴内容」，步进器不撒谎 */
   }
+  /* BUG-165（DEV-16）：策略区点击与行内策略切换都重算「已存在，跳过（预估）」 */
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target.closest('#strategyOptions .strategy-option') : null;
+    if (t) setTimeout(zoSkipMetricPaint, 0);
+  });
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t && t.getAttribute && t.hasAttribute('data-zf-plan-strategy')) setTimeout(zoSkipMetricPaint, 0);
+  });
   /* 冲突清单：逐条列出导入行 + 候选落点，用户自己选，系统不猜（M2-F04 保守口径） */
   function renderImportConflicts(list) {
     var pv = q('#importPreview'); if (!pv) return;
@@ -3673,6 +3697,67 @@
     });
   }
 
+  /* BUG-165（DEV-16）：导入预览「已存在，跳过 N 条」预估——镜像服务端 fn_apply_import 的跳过口径：
+     ① update 行逐区块按「单字段类型认类型（易混淆两写法互通）、其余认 类型+标题」找既有区块；
+     ② 找到后：replace 覆盖不算跳过；fill 且既有正文非空 → 跳过；append 按 fn_block_import_is_duplicate
+        同口径判重（指纹一致 / 正文整段相同 / 片段 >=8 字符且已被正文包含）；
+     ③ create 行在预览口径下不会跳过（编号冲突行进 conflictOps，不走这里）。
+     敏感区块正文在视图里为 null，只对得上指纹才计跳过（保守，宁少估不多估）。预估以写入回执为准。 */
+  var ZO_IMPORT_SINGLE_TYPES = ['原大纲', '我的理解', '易混淆', '易混淆 / 对比', '例子与案例', '回答结论'];
+  function zoImportSkipEstimate(plan, globalStrategy) {
+    var skip = 0, checked = 0;
+    ((plan && plan.nodeOps) || []).forEach(function (o) {
+      if (o.mode !== 'update' || !o.targetId) return;
+      var st = o.strategy || globalStrategy || plan.strategy || 'append';
+      if (st === 'replace') return; /* 替换语义下匹配行被覆盖，无跳过 */
+      var existing = D.blocks[o.targetId] || [];
+      (o.blocks || []).forEach(function (b) {
+        checked++;
+        var single = ZO_IMPORT_SINGLE_TYPES.indexOf(b.type) > -1;
+        var eb = existing.filter(function (x) {
+          if (single && (b.type === '易混淆' || b.type === '易混淆 / 对比'))
+            return x.type === '易混淆' || x.type === '易混淆 / 对比';
+          if (single) return x.type === b.type;
+          return x.type === b.type && String(x.title || '') === String(b.title || '');
+        })[0];
+        if (!eb) return;
+        if (st === 'fill') { if (String(eb.content || '').trim()) skip++; return; }
+        var frag = String(b.content || '').trim();
+        if (!frag) return;
+        if (eb.content_hash && b.hash && eb.content_hash === b.hash) { skip++; return; }
+        var body = String(eb.content || '').trim();
+        if (!body) return; /* 敏感区块正文不可见：只对指纹，不拿空正文误判 */
+        if (body === frag) { skip++; return; }
+        if (frag.length >= 8 && body.indexOf(frag) > -1) skip++;
+      });
+    });
+    return { skip: skip, checked: checked };
+  }
+  function zoImportStrategyNow() {
+    var active = q('#strategyOptions .strategy-option.active');
+    var st = active && /填补/.test(active.textContent) ? 'fill' : active && /替换/.test(active.textContent) ? 'replace' : 'append';
+    var sw = zoImportSwitches();
+    if (sw.found && !sw.replaceBlocks) st = 'append';
+    return st;
+  }
+  /* 预估指标卡：与冲突指标同款运行时注入（index.html 冻结） */
+  function zoSkipMetricPaint() {
+    var mBox = q('#importPreview .preview-metrics'); if (!mBox) return;
+    var el = q('#zfSkipMetric');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'preview-metric';
+      el.id = 'zfSkipMetric';
+      el.innerHTML = '<strong>—</strong><span>已存在，跳过（预估）</span>';
+      mBox.appendChild(el);
+    }
+    var strong = q('strong', el);
+    if (!lastPlan) { if (strong) strong.textContent = '—'; return; }
+    var est = zoImportSkipEstimate(lastPlan, zoImportStrategyNow());
+    lastReport.skipEstimate = est.skip;
+    if (strong) strong.textContent = String(est.skip);
+    el.title = '按当前写入策略预估：与服务端跳过同口径（指纹/正文判重、填补只补空），实际以写入回执为准';
+  }
   async function buildPreview(strategy) {
     var text = (q('#importText') || {}).value || '';
     var P = window.TemplateParser || window.Parser;
@@ -3769,6 +3854,8 @@
     var cStrong = cMet ? q('strong', cMet) : null;
     if (cStrong) cStrong.textContent = String(conflictOps.length);
     renderImportConflicts(conflictOps);
+    /* BUG-165（DEV-16）：预览阶段即给出「已存在，跳过 N 条」预估（不等写入回执） */
+    try { zoSkipMetricPaint(); } catch (e) { console.error(e); }
     var tree = q('#importPreview .preview-tree');
     var rowT = tmpl(tree);
     if (tree && rowT) {
@@ -4046,6 +4133,8 @@
     }
     /* BUG-086：导出页渲染时挂载阅读版入口并给三张卡接线（旧实现只有定义、0 个调用点） */
     try { zoExportButtonsEnsure(); } catch (e) { console.error(e); }
+    /* BUG-167（QA-38）：导出「预览」按钮去桩接线 */
+    try { zoExportPreviewBtnEnsure(); } catch (e) { console.error(e); }
   }
 
   /* ---------- 未接入页面的诚实说明 ---------- */
@@ -4182,6 +4271,17 @@
     })('__root', 0);
     return out;
   }
+  /* BUG-142（PM-26）：新建模块弹窗「备注」输入框（无 id）按 label 文本认领，补稳定 id 供读取 */
+  function zoModuleNoteInput() {
+    var m = q('#moduleModal'); if (!m) return null;
+    var hit = qa('label.field', m).filter(function (lb) {
+      var sp = q('span', lb);
+      return sp && sp.textContent.replace(/\s/g, '') === '备注';
+    })[0];
+    var inp = hit ? q('input,textarea', hit) : null;
+    if (inp && !inp.id) inp.id = 'newModuleNote';
+    return inp;
+  }
   function extractNodeNumber(title) {
     var m = String(title || '').trim().match(/^((?:[A-Za-z]{2,}-)?\d+(?:\.\d+)*)\s+/);
     if (!m) return '';
@@ -4190,13 +4290,22 @@
     if (tok.indexOf('.') < 0 && tok.replace(/[^0-9]/g, '').length > 2) return '';
     return tok;
   }
+  /* BUG-144（PM-36）：标题自带的前缀编号与编号字段同值时剥离，「1.1 1.1 标题」不再复现；
+     仅在剩余文本非空时剥（防止标题被剥空），编号里的点号按字面转义 */
+  function zoStripNumPrefix(number, title) {
+    var num = String(number || '').trim(), t = String(title || '').trim();
+    if (!num || !t) return t;
+    var esc = num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var m = t.match(new RegExp('^' + esc + '\\s+(.+)$'));
+    return m ? m[1].trim() : t;
+  }
   function refreshNodeNumberHint() {
     var hint = q('#newNodeNumberHint');
     if (!hint) return;
     if (val('#newNodeNumber')) { hint.textContent = ''; return; }
     var n = extractNodeNumber(val('#newNodeTitle'));
     /* 只在真的提取到编号时提示，默认态保持安静 */
-    hint.textContent = n ? ('将从标题提取编号：' + n) : '';
+    hint.textContent = n ? ('将从标题提取编号：' + n + '（保存时标题去掉这段前缀）') : '';
   }
   function ensureNodeForm() {
     var modal = q('#nodeModal');
@@ -4421,12 +4530,21 @@
     },
     '#saveModuleBtn': function () {
       var name = val('#newModuleName'); if (!name) { toast('请填写模块名称'); return; }
+      /* BUG-142（PM-26）：冻结弹窗「备注」输入框无 id 未接线、备注静默丢失 —— 运行时按 label 文本认领并补 id */
+      var noteEl = zoModuleNoteInput();
+      var note = noteEl ? noteEl.value.trim() : '';
       /* BUG-043：建模块成功后直接用 RPC 返回的真实 id 切到该模块，消掉「建完模块立刻建节点」时 current.moduleId 还指向旧模块的竞态 */
-      API.createModule(name, val('#newModuleDesc')).then(function (r) {
+      API.createModule(name, val('#newModuleDesc'), note).then(function (r) {
         q('#newModuleName').value = ''; var d = q('#newModuleDesc'); if (d) d.value = '';
+        if (noteEl) noteEl.value = '';
         if (r && r.id) { current.moduleId = r.id; justCreatedModuleId = r.id; }
         var m = ui().closeModals; if (m) m();
-      }).then(afterWrite('模块已创建')).catch(fail);
+        return r;
+      }).then(function (r) {
+        var msg = '模块已创建';
+        if (note) msg += (r && r.noteSaved) ? '，备注已写入' : ('；备注未落库（' + ((r && r.noteError) || '接口异常') + '）');
+        return afterWrite(msg)(r);
+      }).catch(fail);
     },
     /* ---------- 批次三：模块治理（全部运行时注入，index.html 未改） ---------- */
     '#zfModEdit': function () { openModEdit(); },
@@ -4470,6 +4588,8 @@
       nodeSaving = true; setBusy(btn, true);
       /* 编号：手填优先，否则从标题提取 */
       var number = val('#newNodeNumber') || extractNodeNumber(title) || null;
+      /* BUG-144（PM-36）：保存时剥离标题里与编号同源的前缀（「1.1 标题」+ 编号 1.1 → 标题「标题」） */
+      if (number) title = zoStripNumPrefix(number, title) || title;
       /* BUG-090：这个输入框的标签是「位置说明」（M3-F02），不是结构路径 —— 不写进 nodes.path；
          path 只由后端按祖先链派生（M3-F01「路径层级与目录树一致」），这段话改落成「位置说明」区块 */
       var posText = val('#newNodePath');
@@ -4671,10 +4791,11 @@
         if (!plan) { zoPreviewFail('解析器未返回可用结构'); return; }
         importStale = false;
         zoPreviewStamp('ok', plan);
-        qa('#importStepper .step').forEach(function (s, i) { s.classList.toggle('active', i === 1); s.classList.toggle('done', i === 0); });
+        zoImportStep(2);
         toast('解析完成：新建 ' + lastReport.newNodes + '、更新 ' + lastReport.updateNodes +
               (lastReport.conflicts ? '、匹配键冲突 ' + lastReport.conflicts + '（需逐条指定落点）' : '') +
-              '、未识别 ' + lastReport.unrecognized);
+              '、未识别 ' + lastReport.unrecognized +
+              (lastReport.skipEstimate ? '、预计跳过（已存在）' + lastReport.skipEstimate + ' 条' : ''));
       }).catch(function (e) {
         zoPreviewFail((e && e.message) || String(e || '解析异常'));
         fail(e);
@@ -4730,6 +4851,7 @@
       });
       lastPlan.conflictOps = unresolved;
       importBusy = true;
+      zoImportStep(3); /* BUG-166：写入策略确认、开始写库 -> 点亮第 3 步 */
       if (cbtn) { cbtn.disabled = true; cbtn.setAttribute('aria-busy', 'true'); }
       var releaseImport = function () {
         importBusy = false;
@@ -4757,6 +4879,7 @@
       });
       chain.then(function () {
         lastPlan = null;
+        zoImportStep(4); /* BUG-166：写入回执返回 -> 点亮第 4 步「完成回执」 */
         var extra = [];
         if (conflictN) extra.push('服务端拦下 ' + conflictN + ' 条冲突行（未写入）');
         if (skippedN) extra.push('跳过 ' + skippedN);
@@ -4768,7 +4891,7 @@
             toast('已按开关生成导入后进度快照');
           }).catch(function () { toast('导入后进度快照未生成（接口未就绪）'); });
         }
-      }).then(afterWrite('')).catch(fail).then(releaseImport, releaseImport);
+      }).then(afterWrite('')).catch(function (e) { zoImportStep(2); fail(e); }).then(releaseImport, releaseImport);
     },
     '#standardAnswerBtn': function () { toast('标准答案版本能力待接入（缺口清单）'); },
     '#saveNewProjectBtn': function () { toast('项目案例接口待接入（缺口清单），未做假写入'); },
@@ -7020,6 +7143,81 @@
     });
     return { content: out.join('\n'), maskedTitles: masked };
   }
+  /* BUG-167（QA-38）：导出面板「预览」按钮此前是 data-toast 静态桩（点了只有假提示）。
+     接真实预览：按当前导出模式取真实内容（阅读版走 fn_export 只读调用，与下载同管道同脱敏；
+     模板/速查包本地组装，原本就只读不落库），弹层展示前 60 行 + 统计口径。 */
+  var ZO_EXPORT_PREVIEW_LINES = 60;
+  function zoExportPreviewEnsure() {
+    var bd = q('#zfExportPreviewModal');
+    if (bd) return bd;
+    bd = document.createElement('div');
+    bd.className = 'modal-backdrop';
+    bd.id = 'zfExportPreviewModal';
+    bd.hidden = true;
+    bd.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="max-width:760px;width:92vw">'
+      + '<div class="modal-head"><h2>导出预览</h2><button class="icon-btn small" id="zfExportPreviewClose" type="button"><svg><use href="#i-x"/></svg></button></div>'
+      + '<div class="modal-body">'
+      + '<p class="form-hint" id="zfExportPreviewMeta" style="margin:0 0 8px"></p>'
+      + '<pre id="zfExportPreviewBody" style="max-height:52vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;margin:0;padding:10px;border:1px solid var(--line);border-radius:8px"></pre>'
+      + '</div></div>';
+    document.body.appendChild(bd);
+    q('#zfExportPreviewClose', bd).addEventListener('click', function () { bd.hidden = true; });
+    bd.addEventListener('click', function (e) { if (e.target === bd) bd.hidden = true; });
+    return bd;
+  }
+  function zoExportPreviewShow(meta, content) {
+    var bd = zoExportPreviewEnsure();
+    var lines = String(content || '').split('\n');
+    var cut = lines.slice(0, ZO_EXPORT_PREVIEW_LINES).join('\n');
+    q('#zfExportPreviewMeta', bd).textContent = meta + ' · 预览前 ' + Math.min(lines.length, ZO_EXPORT_PREVIEW_LINES) + ' 行'
+      + (lines.length > ZO_EXPORT_PREVIEW_LINES ? '（全文共 ' + lines.length + ' 行，其余随完整导出下载）' : '（全文共 ' + lines.length + ' 行）');
+    q('#zfExportPreviewBody', bd).textContent = cut;
+    bd.hidden = false;
+  }
+  function zoExportPreviewClick() {
+    var scope = val('#exportScope');
+    if (ZO_EXPORT_MODE === 'reader') {
+      /* 与「导出阅读版」同一 RPC、同一脱敏管道：预览到什么，下载就是什么 */
+      API.exportMarkdown({ moduleId: scope }).then(function (r) {
+        var md = (r && (r.markdown || r.content)) || '';
+        if (!md) { toast('导出为空，没有可预览的内容'); return; }
+        var res = zoExportReaderMaskTitles(md);
+        zoExportPreviewShow(
+          '阅读版导出（' + ((r && r.filename) || '知返-阅读版导出.md') + '）'
+          + ' · 敏感区块屏蔽 ' + Number((r && r.maskedBlocks) || 0) + ' 条'
+          + (res.maskedTitles ? '（含标题屏蔽 ' + res.maskedTitles + ' 条）' : '')
+          + ' · 只读预览，未落库',
+          res.content);
+      }).catch(fail);
+      return;
+    }
+    if (ZO_EXPORT_MODE === 'flash') {
+      var md2 = zoFlashcardsBuild();
+      if (!md2) { toast('没有可纳入速查包的区块'); return; }
+      zoExportPreviewShow('主题速查包 · 本地组装（只读预览，不落库）', md2);
+      return;
+    }
+    var md3 = zoExportTemplate(scope);
+    if (!md3) { toast('导出为空，没有可预览的内容'); return; }
+    zoExportPreviewShow('模板格式导出 · 本地组装（可回灌，只读预览不落库）', md3);
+  }
+  /* 冻结页「预览」按钮是 data-toast 静态桩：运行时认领（去桩、补 id），点击走真实预览（捕获相位先截） */
+  function zoExportPreviewBtnEnsure() {
+    var panel = q('[data-tab-panel-id="export"]'); if (!panel) return null;
+    var btn = qa('button[data-toast]', panel).filter(function (b) {
+      return b.textContent.replace(/\s/g, '').indexOf('预览') === 0;
+    })[0];
+    if (!btn) return null;
+    btn.removeAttribute('data-toast');
+    if (!btn.id) btn.id = 'zfExportPreviewBtn';
+    if (btn.getAttribute('data-zf-preview-wired')) return btn;
+    btn.setAttribute('data-zf-preview-wired', '1');
+    btn.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      zoExportPreviewClick();
+    }, true);
+    return btn;
+  }
   function zoExportReaderClick() {
     API.exportMarkdown({ moduleId: val('#exportScope') }).then(function (r) {
       var md = (r && (r.markdown || r.content)) || '';
@@ -7041,8 +7239,9 @@
     var hint = q('#exportHint');
     if (hint) hint.setAttribute('data-zf-export-mode', mode);
   }
-  /* 主题速查包：本地按「理解 / 结论 / 案例」区块生成，只读、不写库；敏感区块按导出纪律剔除并注明条数 */
-  function zoExportFlashcards() {
+  /* 主题速查包：本地按「理解 / 结论 / 案例」区块生成，只读、不写库；敏感区块按导出纪律剔除并注明条数。
+     BUG-167（QA-38）：组装与下载拆开——预览与下载共用同一组装（zoFlashcardsBuild），口径一致 */
+  function zoFlashcardsBuild() {
     var mods = (D.modulesActive && D.modulesActive.length) ? D.modulesActive : (D.modules || []);
     var lines = ['# 知返 · 主题速查包', '', '> 本地生成，仅供阅读，不可回灌。', ''];
     var seen = 0, masked = 0;
@@ -7063,9 +7262,14 @@
         lines.push('');
       });
     });
-    if (seen + masked === 0) { toast('没有可纳入速查包的区块'); return; }
-    download('知返-主题速查包.md', lines.join('\n'), 'text/markdown;charset=utf-8');
-    toast('主题速查包已导出（' + seen + ' 条要点' + (masked ? '，过滤敏感 ' + masked + ' 条' : '') + '，仅阅读）');
+    if (seen + masked === 0) return '';
+    return lines.join('\n');
+  }
+  function zoExportFlashcards() {
+    var md = zoFlashcardsBuild();
+    if (!md) { toast('没有可纳入速查包的区块'); return; }
+    download('知返-主题速查包.md', md, 'text/markdown;charset=utf-8');
+    toast('主题速查包已导出（仅阅读）');
   }
   function zoExportButtonsEnsure() {
     var main = q('#exportMarkdownBtn');
