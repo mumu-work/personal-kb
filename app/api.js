@@ -296,5 +296,69 @@
     }
   };
 
+  /* ---------- M7 面试库（SQL #14）：读 3 个视图 + 13 个 fn_interview_* ----------
+     红线不变：读只走 v_interview_sessions / v_interview_questions / v_interview_relations，
+     写只走 fn_interview_*（security definer），浏览器侧一条都不直连 interview_* 表。 */
+  Object.assign(API, {
+    ivSessions: function () {
+      return read('v_interview_sessions', 'select=*&deleted_at=is.null&order=happened_at.desc,created_at.desc');
+    },
+    ivSessionsTrash: function () {
+      return read('v_interview_sessions', 'select=*&deleted_at=not.is.null&order=deleted_at.desc');
+    },
+    ivSession: function (id) {
+      return read('v_interview_sessions', 'select=*&id=eq.' + id + '&limit=1').then(function (r) { return (r && r[0]) || null; });
+    },
+    ivQuestions: function (sessionId) {
+      return read('v_interview_questions',
+        'select=*&session_id=eq.' + sessionId + '&deleted_at=is.null&order=seq.asc,created_at.asc');
+    },
+    ivQuestion: function (id) {
+      return read('v_interview_questions', 'select=*&id=eq.' + id + '&limit=1').then(function (r) { return (r && r[0]) || null; });
+    },
+    /* 节点侧「★项目与面试」组：按 node_id 过滤就是该节点的面试考察记录 */
+    ivRelationsByNode: function (nodeId) {
+      return read('v_interview_relations',
+        'select=*&node_id=eq.' + nodeId + '&invalidated_at=is.null&order=created_at.desc');
+    },
+    ivRelationsByQuestion: function (questionId) {
+      return read('v_interview_relations',
+        'select=*&question_id=eq.' + questionId + '&invalidated_at=is.null&order=created_at.desc');
+    },
+    ivSearch: function (q) {
+      return call('fn_interview_search', { p_query: String(q == null ? '' : q), p_limit: 30, p_offset: 0 });
+    },
+    ivCompare: function (tag, cols, max) {
+      return call('fn_interview_compare', { p_tag: String(tag || ''), p_cols: cols || 3, p_max: max || 4 });
+    },
+    /* 三个 upsert 的形参名就是 p（jsonb），部分更新语义由函数内部按 p ? key 判定 */
+    ivUpsertSession: function (p) { return call('fn_interview_upsert_session', { p: p || {} }); },
+    ivUpsertQuestion: function (p) { return call('fn_interview_upsert_question', { p: p || {} }); },
+    ivUpsertAnswer: function (p) { return call('fn_interview_upsert_answer', { p: p || {} }); },
+    ivSetStandard: function (questionId, answerId) {
+      return call('fn_interview_set_standard', { p_question: questionId, p_answer: answerId });
+    },
+    ivTagAdd: function (objectType, objectId, tag) {
+      return call('fn_interview_tag_add', { p_object_type: objectType, p_object_id: objectId, p_tag: String(tag || '') });
+    },
+    ivTagDetach: function (objectType, objectId, tag) {
+      return call('fn_interview_tag_detach', { p_object_type: objectType, p_object_id: objectId, p_tag: String(tag || '') });
+    },
+    ivRelCreate: function (questionId, nodeId, type, note) {
+      return call('fn_interview_relation_create', {
+        p_question: questionId, p_node: nodeId,
+        p_type: type || '面试考察记录', p_note: String(note == null ? '' : note)
+      });
+    },
+    ivRelRemove: function (relationId) {
+      return call('fn_interview_relation_remove', { p_relation: relationId });
+    },
+    ivDelete: function (object, id) { return call('fn_interview_delete', { p_object: object, p_id: id }); },
+    ivRestore: function (object, id) { return call('fn_interview_restore', { p_object: object, p_id: id }); },
+    ivPurge: function (object, id, confirm) {
+      return call('fn_interview_purge', { p_object: object, p_id: id, p_confirm: String(confirm || '') });
+    }
+  });
+
   root.ZF_API = API;
 })(window);

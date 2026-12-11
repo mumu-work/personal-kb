@@ -1602,6 +1602,8 @@
     renderKnowledge();
     try { renderRelations(); } catch (e) { console.error(e); }
     nav('knowledge');
+    /* 批次四十一（M7）：节点页「★ 项目与面试」——重渲染走 renderKnowledge 尾钩，切节点走这里 */
+    try { document.dispatchEvent(new CustomEvent('zf:node-open', { detail: { id: id } })); } catch (e) { console.error(e); }
     /* BUG-110：打开节点留痕 —— events 里 action=node_open。只在节点真的换了才写，
        避免同一节点反复重渲染刷出多条；失败不阻断进入节点。 */
     if (id && String(id) !== String(prev || '')) {
@@ -1972,6 +1974,8 @@
   function fillBlock(sectionSel, block, opts) {
     var sec = typeof sectionSel === 'string' ? q(sectionSel) : sectionSel;
     if (!sec) return;
+    /* 批次四十一（BUG-135）：每次重绘先清掉上轮的来源页码标记/输入行 */
+    try { zoB135Clear(sec); } catch (e) { console.error(e); }
     var titleEl = q('.knowledge-block .block-head h2', sec) || q('h2', q('.block-head', sec));
     if (opts && opts.title && titleEl) titleEl.textContent = opts.title;
     if (!block) {
@@ -2019,6 +2023,7 @@
         '<p>默认隐藏，揭示会记录审计并自动重新遮罩。</p>' +
         '<button class="btn btn-sm btn-primary" data-zf-reveal="' + block.id + '"><span>本次揭示</span></button>';
       content.appendChild(mask);
+      try { zoB135Paint(sec, block); } catch (e) { console.error(e); }
       return;
     }
     /* BUG-031 前置：区块标识必须绑到内容容器上，编辑保存才能定位到具体区块
@@ -2040,6 +2045,8 @@
       content.appendChild(tag);
       armMask(block.id, content, block);
     }
+    /* 批次四十一（BUG-135）：阅读态挂只读「来源页码 P.x」标记（在 .block-content 之外） */
+    try { zoB135Paint(sec, block); } catch (e) { console.error(e); }
   }
   function armMask(blockId, contentEl, block) {
     if (maskTimers[blockId]) clearTimeout(maskTimers[blockId]);
@@ -2331,6 +2338,8 @@
     try { zoNodeMaterialsRender(n.id); } catch (e) { console.error(e); }
     /* 批次三十六（IT-01 / IT-07）：复习面板随节点重渲染（档位/到期/记录只读展示 + 复习动作） */
     try { zoB36NodePanel(n.id); } catch (e) { console.error(e); }
+    /* 批次四十一（M7）：节点页「★ 项目与面试」组随节点重渲染 */
+    try { zoM7NodeGroupPaint(); } catch (e) { console.error(e); }
   }
 
 
@@ -3034,6 +3043,11 @@
     if (!it) return;
     if (it.type === '模块' || it.moduleId) { gotoModule(it.moduleId || it.id); return; }
     if (it.nodeId) { openNode(it.nodeId); return; }
+    /* 批次四十一（BUG-061 欠账）：面试问题命中必须落到 V3 具体题，不能只回列表页 */
+    if (it.type === '面试问题' || it.route === 'interview-question' || it.questionId) {
+      var qid = it.questionId || it.id;
+      if (qid && window.ZF_M7) { try { window.ZF_M7.openQuestion(qid); return; } catch (e) { console.error(e); } }
+    }
     nav(it.route || 'search');
   }
   function searchGroupHeader(label, count) {
@@ -4602,9 +4616,14 @@
           }
         } else if (hint && hint.parentNode) { hint.parentNode.removeChild(hint); }
       });
+      /* 批次四十一（BUG-135）：进入编辑态才挂「来源页码」输入；退出时先收值再清行（见保存分支） */
+      if (editing) { try { zoB135EditMode(true); } catch (e) { console.error(e); } }
       var span = q('span', btn); if (span) span.textContent = editing ? '保存' : '编辑';
       if (!editing) {
-        var saves = [], skipped = [], maskedSkips = [];
+        var saves = [], skipped = [], maskedSkips = [], pageSaves = [];
+        /* 批次四十一（BUG-135）：先读页码输入再清行（zoB135EditMode(false) 会移除这些行） */
+        try { zoB135Collect(current.nodeId, pageSaves); } catch (e) { console.error(e); }
+        try { zoB135EditMode(false); } catch (e) { console.error(e); }
         qa('#page-knowledge .knowledge-block .block-content.editable').forEach(function (el) {
           var id = el.dataset.blockId;
           var newType = el.dataset.newType;
@@ -4624,17 +4643,25 @@
             saves.push(API.createBlock(current.nodeId, { type: newType, title: el.dataset.newTitle || null, content: text }));
           }
         });
+
         var maskedNote = maskedSkips.length ? (maskedSkips.join('、') + ' 处于遮罩态、未改动，已保留原文') : '';
-        if (!saves.length) {
+        if (!saves.length && !pageSaves.length) {
           renderKnowledge();   /* 没落库就把页面回滚成数据状态：遮罩占位重新挂上，不留在空白编辑区 */
           /* BUG-091：界面没有「删除区块」入口（只有后端 fn_block_delete），文案不能指向不存在的动作 */
           toast([skipped.length ? ('空内容不入库：' + skipped.join('、') + ' 未保存，请补内容后再保存') : (!maskedSkips.length ? '暂无可保存的个人沉淀区块' : ''), maskedNote].filter(Boolean).join('；'));
           return;
         }
-        Promise.all(saves).then(function () { return loadAll().then(renderAll); }).then(function () {
-          toast(['已保存 ' + saves.length + ' 个区块',
-            skipped.length ? (skipped.length + ' 个空区块未保存（' + skipped.join('、') + '）') : '',
-            maskedNote].filter(Boolean).join('；'));
+        Promise.all(saves.concat(pageSaves)).then(function (rs) {
+          var pFail = (rs || []).filter(function (x) { return x && x.ok === false; });
+          return loadAll().then(renderAll).then(function () {
+            var pgOk = pageSaves.length - pFail.length, parts = [];
+            if (saves.length) parts.push('已保存 ' + saves.length + ' 个区块');
+            if (pgOk > 0) parts.push('已更新 ' + pgOk + ' 条来源页码');
+            if (skipped.length) parts.push(skipped.length + ' 个空区块未保存（' + skipped.join('、') + '）');
+            if (maskedNote) parts.push(maskedNote);
+            if (pFail.length) parts.push(pFail.length + ' 条来源页码未写入：' + m7ServerMsg(pFail[0].err));
+            toast(parts.filter(Boolean).join('；') || '已保存');
+          });
         }).catch(fail);
       } else toast('编辑模式已开启');
     },
@@ -5274,7 +5301,13 @@
     renderAll();
     zfTagCopyBtn();
     nav('dashboard');
-    if (location.hash && location.hash.length > 1) nav(location.hash.slice(1));
+    if (location.hash && location.hash.length > 1) {
+      /* 批次四十一（M7）：面试库深链由 ZF_M7 解析（冻结路由没有子视图，直接 nav 会被兜回首页） */
+      if (location.hash.indexOf('#interviews') === 0) {
+        try { if (window.ZF_M7 && window.ZF_M7.bootHash()) return; } catch (e) { console.error(e); }
+        nav('interviews');
+      } else nav(location.hash.slice(1));
+    }
   }
 
   window.addEventListener('popstate', function () { if (GATE.on) lockRouteOnly(); });
@@ -8609,6 +8642,1600 @@
     }
     setTimeout(function () { try { zoB36DueRefresh(true); } catch (e) { console.error(e); } }, 1200);
   }
+
+  /* ================= 批次四十一：M7 面试库（V1~V4 + 五弹窗 + BUG-135） ================= */
+/* ================= 模块七（M7）面试复盘与问答库 · 前端（运行时注入）
+   红线：index.html 字节冻结（289,862 B / d61e0c21…），全部界面由本段代码注入；
+        读只走 v_interview_* 视图与 fn_interview_search / fn_interview_compare；
+        写只走 fn_interview_*；不写 blocks、不占 A1 编号、场次与问题都不进 nodes。
+   F02：页面与导出不出现评分 / 评级 / 通过率 / 得分 / 练习计划 一类口径。 */
+var ZO_M7 = {
+  loaded: false, err: null, sessions: [], trash: [], session: null, questions: [],
+  question: null, rels: [], view: { kind: 'list', id: null, tag: null },
+  intent: null, filters: { company: '', time: 'all', from: '', to: '', result: [], kw: '' },
+  cmp: null, search: null, expanded: {}, busy: false, confirmDel: null
+};
+
+function m7e(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function m7pad(n) { return n < 10 ? '0' + n : '' + n; }
+function m7date(iso) {
+  if (!iso) return '';
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).slice(0, 10);
+  return d.getFullYear() + '-' + m7pad(d.getMonth() + 1) + '-' + m7pad(d.getDate());
+}
+function m7dt(iso) {
+  if (!iso) return '';
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).slice(0, 16);
+  return m7date(iso) + ' ' + m7pad(d.getHours()) + ':' + m7pad(d.getMinutes());
+}
+function m7nowLocal() {
+  var d = new Date();
+  return d.getFullYear() + '-' + m7pad(d.getMonth() + 1) + '-' + m7pad(d.getDate()) + 'T' + m7pad(d.getHours()) + ':' + m7pad(d.getMinutes());
+}
+function m7month(iso) { var s = m7date(iso); return s ? s.slice(0, 7) : '未填时间'; }
+function m7left(deletedAt) {
+  if (!deletedAt) return 0;
+  var ms = Date.now() - new Date(deletedAt).getTime();
+  if (isNaN(ms)) return 0;
+  var left = 30 - Math.floor(ms / 86400000);
+  return left > 0 ? left : 0;
+}
+function m7el(tag, cls, text) {
+  var el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  return el;
+}
+function m7host(sel) { return typeof sel === 'string' ? q(sel) : sel; }
+
+/* ---------- 样式（仅注入，不改静态页） ---------- */
+function m7Style() {
+  if (q('#zfM7Style')) return;
+  var st = document.createElement('style');
+  st.id = 'zfM7Style';
+  st.textContent = [
+    /* 首页卡片 */
+    'body #zoIvHomeCard{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:14px 0 0;padding:14px 16px;border:1px solid var(--line,#e3e6df);border-radius:14px;background:var(--surface,#fffefa);cursor:pointer}',
+    'body #zoIvHomeCard:hover{border-color:var(--green,#1f6b4f)}',
+    'body #zoIvHomeCard .zf-iv-hc-head{flex:1 1 240px;min-width:0}',
+    'body #zoIvHomeCard .zf-iv-hc-head h3{margin:2px 0 0;font-size:14px;color:var(--text,#20302a)}',
+    'body #zoIvHomeCard .zf-iv-hc-head small{display:block;margin-top:4px;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.5}',
+    'body #zoIvHomeCard .zf-iv-hc-nums{display:flex;gap:10px;flex-wrap:wrap}',
+    'body #zoIvHomeCard .zf-iv-hc-num{min-width:76px;padding:6px 10px;border-radius:10px;background:var(--surface-2,#f8f8f3);text-align:center}',
+    'body #zoIvHomeCard .zf-iv-hc-num b{display:block;font-size:19px;line-height:1.2;color:var(--text,#20302a);font-variant-numeric:tabular-nums}',
+    'body #zoIvHomeCard .zf-iv-hc-num span{font-size:11px;color:var(--muted,#7b8781)}',
+    /* 通用 */
+    'body .zf-iv-wrap{display:flex;flex-direction:column;gap:16px}',
+    'body .zf-iv-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
+    'body .zf-iv-toolbar select,body .zf-iv-toolbar input[type="date"]{height:34px;padding:0 8px;border:1px solid var(--line,#e3e6df);border-radius:9px;background:var(--surface,#fffefa);color:var(--text,#20302a);font:inherit;font-size:12px}',
+    'body .zf-iv-search{display:flex;gap:6px;flex:1 1 220px;min-width:0}',
+    'body .zf-iv-search input{flex:1 1 auto;min-width:0;height:34px;padding:0 10px;border:1px solid var(--line,#e3e6df);border-radius:9px;background:var(--surface,#fffefa);color:var(--text,#20302a);font:inherit;font-size:12.5px}',
+    'body .zf-iv-chip{display:inline-flex;align-items:center;min-height:34px;padding:0 11px;border:1px solid var(--line,#e3e6df);border-radius:999px;background:var(--surface,#fffefa);color:var(--text-2,#42524c);font:inherit;font-size:12px;cursor:pointer}',
+    'body .zf-iv-chip.on{border-color:var(--green,#1f6b4f);background:var(--green-soft,#e8f0eb);color:var(--green,#1f6b4f)}',
+    'body .zf-iv-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--surface-2,#f8f8f3);border:1px solid var(--line,#e3e6df);color:var(--text-2,#42524c);font-size:11px;line-height:1.7;white-space:nowrap}',
+    'body .zf-iv-badge.green{background:var(--green-soft,#e8f0eb);border-color:var(--green,#1f6b4f);color:var(--green,#1f6b4f)}',
+    'body .zf-iv-badge.amber{background:rgba(214,158,46,.12);border-color:rgba(214,158,46,.35);color:#8a5b00}',
+    'body .zf-iv-badge.blue{background:rgba(46,110,190,.1);border-color:rgba(46,110,190,.3);color:#215a9c}',
+    'body .zf-iv-badge.red{background:rgba(180,35,24,.08);border-color:rgba(180,35,24,.25);color:#a4221a}',
+    'body .zf-iv-empty{padding:22px;border:1px dashed var(--line,#e3e6df);border-radius:12px;text-align:center;color:var(--muted,#7b8781);font-size:12.5px;line-height:1.9}',
+    'body .zf-iv-empty strong{display:block;color:var(--text,#20302a);font-size:13.5px;margin-bottom:4px}',
+    'body .zf-iv-empty .zf-iv-link{display:inline-block;margin-top:6px;color:var(--green,#1f6b4f);text-decoration:underline;cursor:pointer;font-size:12.5px}',
+    /* V1 列表：桌面六列 */
+    'body .zf-iv-group{margin-top:6px}',
+    'body .zf-iv-grouphead{display:flex;align-items:center;gap:8px;padding:6px 2px;color:var(--muted,#7b8781);font-size:11.5px}',
+    'body .zf-iv-grouphead b{color:var(--text-2,#42524c);font-size:12px}',
+    'body .zf-iv-listhead{display:grid;grid-template-columns:minmax(0,1.5fr) .6fr .9fr .7fr .8fr minmax(0,1.1fr);gap:10px;padding:8px 12px;border-bottom:1px solid var(--line,#e3e6df);color:var(--muted,#7b8781);font-size:11px}',
+    'body .zf-iv-row{display:grid;grid-template-columns:minmax(0,1.5fr) .6fr .9fr .7fr .8fr minmax(0,1.1fr);gap:10px;align-items:center;padding:11px 12px;border:1px solid var(--line,#e3e6df);border-radius:12px;background:var(--surface,#fffefa);margin-top:8px;cursor:pointer;min-height:52px}',
+    'body .zf-iv-row:hover{border-color:var(--green,#1f6b4f)}',
+    'body .zf-iv-row .zf-iv-main{min-width:0}',
+    'body .zf-iv-row .zf-iv-main strong{display:block;font-size:13.5px;color:var(--text,#20302a);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    'body .zf-iv-row .zf-iv-main small{display:block;margin-top:2px;color:var(--muted,#7b8781);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    'body .zf-iv-row .zf-iv-cell{font-size:12px;color:var(--text-2,#42524c);min-width:0}',
+    'body .zf-iv-row .zf-iv-cell small{display:block;color:var(--muted,#7b8781);font-size:10.5px}',
+    'body .zf-iv-row .zf-iv-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}',
+    'body .zf-iv-row .zf-iv-tags .zf-iv-badge{font-size:10px;padding:0 6px}',
+    /* V2 / V3 通用块 */
+    'body .zf-iv-detail{display:flex;flex-direction:column;gap:14px}',
+    'body .zf-iv-crumb{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--muted,#7b8781);font-size:12px}',
+    'body .zf-iv-crumb .zf-iv-link{color:var(--green,#1f6b4f);cursor:pointer;text-decoration:underline}',
+    'body .zf-iv-sec{border:1px solid var(--line,#e3e6df);border-radius:14px;background:var(--surface,#fffefa);padding:14px 16px}',
+    'body .zf-iv-sec h3{margin:0 0 10px;font-size:13px;color:var(--text,#20302a);display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+    'body .zf-iv-sec h3 .zf-iv-badge{font-weight:400}',
+    'body .zf-iv-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}',
+    'body .zf-iv-kv > div{min-width:0}',
+    'body .zf-iv-kv span{display:block;color:var(--muted,#7b8781);font-size:11px}',
+    'body .zf-iv-kv b{display:block;margin-top:2px;font-size:12.5px;color:var(--text,#20302a);font-weight:600;overflow-wrap:anywhere}',
+    'body .zf-iv-kv b.muted{color:var(--muted,#9aa39d);font-weight:400}',
+    'body .zf-iv-review{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}',
+    'body .zf-iv-review .zf-iv-card{border:1px solid var(--line,#e3e6df);border-radius:11px;padding:10px 12px;background:var(--surface-2,#f8f8f3)}',
+    'body .zf-iv-review .zf-iv-card span{display:block;color:var(--muted,#7b8781);font-size:11px;margin-bottom:4px}',
+    'body .zf-iv-review .zf-iv-card p{margin:0;font-size:12.5px;line-height:1.75;color:var(--text-2,#42524c);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
+    'body .zf-iv-review .zf-iv-card p.open{-webkit-line-clamp:unset;display:block}',
+    'body .zf-iv-review .zf-iv-card .zf-iv-more{margin-top:6px;font-size:11px;color:var(--green,#1f6b4f);cursor:pointer}',
+    'body .zf-iv-qlist{display:flex;flex-direction:column;gap:8px}',
+    'body .zf-iv-qrow{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line,#e3e6df);border-radius:11px;background:var(--surface,#fffefa);min-height:48px}',
+    'body .zf-iv-qrow .zf-iv-seq{flex:0 0 34px;height:34px;border-radius:9px;background:var(--surface-2,#f8f8f3);display:grid;place-items:center;font-size:12px;color:var(--text-2,#42524c);cursor:pointer}',
+    'body .zf-iv-qrow .zf-iv-qmain{flex:1 1 auto;min-width:0}',
+    'body .zf-iv-qrow .zf-iv-qmain p{margin:0;font-size:12.5px;line-height:1.7;color:var(--text,#20302a);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;cursor:pointer}',
+    'body .zf-iv-qrow .zf-iv-qmain .zf-iv-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}',
+    'body .zf-iv-qrow .zf-iv-qacts{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}',
+    'body .zf-iv-ans{border:1px solid var(--line,#e3e6df);border-radius:11px;padding:10px 12px;background:var(--surface-2,#f8f8f3);margin-bottom:8px}',
+    'body .zf-iv-ans .zf-iv-anshead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}',
+    'body .zf-iv-ans .zf-iv-anshead b{font-size:12.5px;color:var(--text,#20302a)}',
+    'body .zf-iv-ans .zf-iv-anshead .zf-iv-star{color:#b8860b;font-weight:700}',
+    'body .zf-iv-ans .zf-iv-ansbody{font-size:12.5px;line-height:1.8;color:var(--text-2,#42524c);white-space:pre-wrap;overflow-wrap:anywhere}',
+    'body .zf-iv-ans .zf-iv-ansbody.muted{color:var(--muted,#9aa39d)}',
+    'body .zf-iv-seg{display:inline-flex;border:1px solid var(--line,#e3e6df);border-radius:999px;overflow:hidden}',
+    'body .zf-iv-seg button{min-height:36px;padding:0 14px;border:0;background:transparent;color:var(--text-2,#42524c);font:inherit;font-size:12px;cursor:pointer}',
+    'body .zf-iv-seg button.on{background:var(--green,#1f6b4f);color:#fff}',
+    'body .zf-iv-relgroup{border:1px dashed var(--line,#e3e6df);border-radius:11px;padding:9px 11px;margin-top:8px}',
+    'body .zf-iv-relgroup .zf-iv-relhead{display:flex;align-items:center;gap:8px;color:var(--muted,#7b8781);font-size:11.5px}',
+    'body .zf-iv-relgroup .zf-iv-rellist{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}',
+    'body .zf-iv-relitem{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1px solid var(--line,#e3e6df);border-radius:999px;background:var(--surface,#fffefa);font-size:11.5px;color:var(--text-2,#42524c)}',
+    /* V4 对比 */
+    'body .zf-iv-cols{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}',
+    'body .zf-iv-col{flex:0 0 min(280px,33vw);min-width:220px;border:1px solid var(--line,#e3e6df);border-radius:12px;background:var(--surface,#fffefa);padding:10px}',
+    'body .zf-iv-col h4{margin:0;font-size:12.5px;color:var(--text,#20302a)}',
+    'body .zf-iv-col small{display:block;color:var(--muted,#7b8781);font-size:10.5px;margin-top:2px}',
+    'body .zf-iv-col .zf-iv-citem{border-top:1px solid var(--line,#e3e6df);margin-top:8px;padding-top:8px}',
+    'body .zf-iv-col .zf-iv-citem .zf-iv-badge{font-size:10px}',
+    'body .zf-iv-col .zf-iv-citem p{margin:3px 0 0;font-size:11.5px;line-height:1.7;color:var(--text-2,#42524c);white-space:pre-wrap;overflow-wrap:anywhere}',
+    'body .zf-iv-tl{display:flex;flex-direction:column;gap:10px}',
+    'body .zf-iv-tl .zf-iv-tlitem{border-left:3px solid var(--green,#1f6b4f);padding-left:12px}',
+    /* 弹窗 */
+    'body .zf-iv-modal .modal{width:min(560px,calc(100vw - 24px))}',
+    'body .zf-iv-modal .zf-iv-field{margin-bottom:10px}',
+    'body .zf-iv-modal .zf-iv-field > span{display:block;font-size:11.5px;color:var(--muted,#7b8781);margin-bottom:4px}',
+    'body .zf-iv-modal .zf-iv-field input,body .zf-iv-modal .zf-iv-field select,body .zf-iv-modal .zf-iv-field textarea{width:100%;border:1px solid var(--line,#e3e6df);border-radius:9px;background:var(--surface,#fffefa);color:var(--text,#20302a);font:inherit;font-size:12.5px;padding:8px 10px}',
+    'body .zf-iv-modal .zf-iv-field textarea{min-height:72px;resize:vertical}',
+    'body .zf-iv-modal .zf-iv-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}',
+    'body .zf-iv-modal .zf-iv-err{display:block;min-height:16px;color:var(--red,#b42318);font-size:11.5px;margin-top:2px}',
+    'body .zf-iv-modal .zf-iv-formhint{margin:0;color:var(--muted,#7b8781);font-size:11px;line-height:1.6}',
+    /* ≤390px：列表两行堆叠、详情单列、页面级不横滚 */
+    '@media (max-width:430px){',
+    'body .zf-iv-listhead{display:none}',
+    'body .zf-iv-row{grid-template-columns:1fr auto;grid-template-areas:"main badge" "meta meta";gap:6px 8px}',
+    'body .zf-iv-row .zf-iv-main{grid-area:main}',
+    'body .zf-iv-row .zf-iv-tags{grid-area:badge;justify-content:flex-end;margin-top:0}',
+    'body .zf-iv-row .zf-iv-cell{display:none}',
+    'body .zf-iv-row .zf-iv-meta{grid-area:meta;display:flex;gap:6px;flex-wrap:wrap;align-items:center}',
+    'body .zf-iv-row .zf-iv-desk{display:none}',
+    'body .zf-iv-kv{grid-template-columns:1fr 1fr}',
+    'body .zf-iv-col{flex-basis:82vw;min-width:0}',
+    'body .zf-iv-modal .zf-iv-grid2{grid-template-columns:1fr}',
+    'body .zf-iv-sec{padding:12px}',
+    '}',
+    '@media (min-width:431px){',
+    'body .zf-iv-row .zf-iv-meta{display:none}',
+    '}'
+  ].join('\n');
+  (document.head || document.documentElement).appendChild(st);
+}
+
+/* ---------- 数据装载（只读视图） ---------- */
+function m7Load(force) {
+  if (ZO_M7.loaded && !force) return Promise.resolve();
+  return Promise.all([API.ivSessions(), API.ivSessionsTrash()]).then(function (r) {
+    ZO_M7.sessions = r[0] || [];
+    ZO_M7.trash = r[1] || [];
+    ZO_M7.loaded = true;
+    ZO_M7.err = null;
+    m7HomePaint();
+  }).catch(function (e) {
+    ZO_M7.err = (e && e.message) ? e.message : String(e || '面试库读取失败');
+    ZO_M7.sessions = []; ZO_M7.trash = []; ZO_M7.loaded = true;
+    m7HomePaint();
+    throw e;
+  });
+}
+
+function m7HomePaint() {
+  var s = ZO_M7.sessions || [];
+  var qn = 0, ln = 0;
+  s.forEach(function (x) { qn += Number(x.question_count || 0); ln += Number(x.linked_question_count || 0); });
+  set(q('#zoIvHomeCard'), '#zoIvNumSessions', String(s.length));
+  set(q('#zoIvHomeCard'), '#zoIvNumQuestions', String(qn));
+  set(q('#zoIvHomeCard'), '#zoIvNumLinked', String(ln));
+  var note = q('#zoIvHomeCard .zf-iv-hc-head small');
+  if (note && ZO_M7.err) note.textContent = '面试库数据暂不可读：' + ZO_M7.err;
+}
+
+function m7HomeCard() {
+  if (q('#zoIvHomeCard')) return;
+  var grid = q('#page-dashboard .stats-grid');
+  if (!grid || !grid.parentNode) return;
+  var card = document.createElement('article');
+  card.id = 'zoIvHomeCard';
+  card.setAttribute('data-m7-act', 'open-list');
+  card.innerHTML =
+    '<div class="zf-iv-hc-head"><span class="eyebrow">INTERVIEW LIBRARY</span>' +
+    '<h3>面试复盘与问答库</h3><small>已关联问题数 = 已关联知识节点的题数</small></div>' +
+    '<div class="zf-iv-hc-nums">' +
+    '<div class="zf-iv-hc-num"><b id="zoIvNumSessions">—</b><span>场次数</span></div>' +
+    '<div class="zf-iv-hc-num"><b id="zoIvNumQuestions">—</b><span>问题数</span></div>' +
+    '<div class="zf-iv-hc-num"><b id="zoIvNumLinked">—</b><span>已关联问题数</span></div>' +
+    '</div>';
+  grid.parentNode.insertBefore(card, grid.nextSibling);
+  m7HomePaint();
+}
+
+
+/* ---------- 页面壳：显示/隐藏冻结页占位 ---------- */
+function m7Shell(which) {
+  var page = q(which === 'q' ? '#page-question-detail' : '#page-interviews');
+  if (!page) return null;
+  var note = q('.position-note', page);
+  if (note) note.hidden = true;
+  page.classList.add('zf-iv-on');
+  if (which === 'q') {
+    var wrapQ = q('#zoIvQWrap');
+    if (!wrapQ) {
+      wrapQ = document.createElement('div');
+      wrapQ.id = 'zoIvQWrap';
+      wrapQ.className = 'zf-iv-detail';
+      page.appendChild(wrapQ);
+    }
+    wrapQ.hidden = false;
+    /* 静态页头的两个按钮语义由 V3 自己的分段控件承担，避免出现两套互相不联动的「设为标准答案」 */
+    var acts = q('#page-question-detail .page-actions');
+    if (acts) acts.hidden = true;
+    return wrapQ;
+  }
+  var main = q('#interviewMain');
+  if (main) main.hidden = false;
+  var cmp = q('#answerComparePanel');
+  if (cmp) cmp.hidden = true;
+  return main;
+}
+
+/* ---------- V1 场次列表 ---------- */
+function m7Filtered() {
+  var f = ZO_M7.filters;
+  var now = new Date();
+  var from = null, to = null;
+  if (f.time === 'month') { from = new Date(now.getFullYear(), now.getMonth(), 1); }
+  else if (f.time === 'quarter') { from = new Date(now.getFullYear(), now.getMonth() - 2, 1); }
+  else if (f.time === 'year') { from = new Date(now.getFullYear(), 0, 1); }
+  else if (f.time === 'custom') {
+    if (f.from) from = new Date(f.from + 'T00:00:00');
+    if (f.to) to = new Date(f.to + 'T23:59:59');
+  }
+  return (ZO_M7.sessions || []).filter(function (s) {
+    if (f.company && s.company !== f.company) return false;
+    var at = s.happened_at ? new Date(s.happened_at) : null;
+    if (from && (!at || at < from)) return false;
+    if (to && (!at || at > to)) return false;
+    if (f.result && f.result.length) {
+      var key = String(s.result || '');
+      if (f.result.indexOf(key || '(未填)') < 0) return false;
+    }
+    return true;
+  });
+}
+
+function m7ProgressBadge(p) {
+  var cls = p === '已关联' ? 'green' : (p === '已复盘' ? 'blue' : (p === '已删除' ? 'red' : 'amber'));
+  return '<span class="zf-iv-badge ' + cls + '">' + m7e(p || '已记录') + '</span>';
+}
+
+function m7TagChips(tags) {
+  if (!tags || !tags.length) return '';
+  return '<div class="zf-iv-tags">' + tags.map(function (t) {
+    return '<span class="zf-iv-badge">' + m7e(t && t.name != null ? t.name : t) + '</span>';
+  }).join('') + '</div>';
+}
+
+function m7RenderList() {
+  var host = m7Shell('interviews');
+  if (!host) return;
+  var f = ZO_M7.filters;
+  var list = m7Filtered();
+  var companies = [];
+  (ZO_M7.sessions || []).forEach(function (s) { if (s.company && companies.indexOf(s.company) < 0) companies.push(s.company); });
+
+  var html = '<div class="zf-iv-wrap">';
+  /* 筛选 + 搜索 */
+  html += '<div class="zf-iv-toolbar">';
+  html += '<select data-m7-filter="company" aria-label="按公司筛选"><option value="">全部公司</option>' +
+    companies.map(function (c) { return '<option value="' + m7e(c) + '"' + (f.company === c ? ' selected' : '') + '>' + m7e(c) + '</option>'; }).join('') + '</select>';
+  html += '<select data-m7-filter="time" aria-label="按时间筛选">' +
+    [['all', '全部时间'], ['month', '本月'], ['quarter', '近三月'], ['year', '今年'], ['custom', '自定义区间']]
+      .map(function (o) { return '<option value="' + o[0] + '"' + (f.time === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
+  if (f.time === 'custom') {
+    html += '<input type="date" data-m7-filter="from" value="' + m7e(f.from) + '" aria-label="起始日期">' +
+      '<input type="date" data-m7-filter="to" value="' + m7e(f.to) + '" aria-label="结束日期">';
+  }
+  ['通过', '未通过', '待定', '无回应', '(未填)'].forEach(function (r) {
+    var on = (f.result || []).indexOf(r) >= 0;
+    html += '<button type="button" class="zf-iv-chip' + (on ? ' on' : '') + '" data-m7-act="toggle-result" data-m7-val="' + m7e(r) + '">' + m7e(r === '(未填)' ? '未填' : r) + '</button>';
+  });
+  html += '<button type="button" class="zf-iv-chip" data-m7-act="clear-filter">清空筛选</button>';
+  html += '<div class="zf-iv-search"><input id="zoIvSearchInput" placeholder="搜问题正文 / 考察意图 / 公司 / 回答…" value="' + m7e(f.kw) + '"><button type="button" class="zf-iv-chip" data-m7-act="search">搜索</button></div>';
+  html += '</div>';
+
+  /* 搜索结果 */
+  if (ZO_M7.search) html += m7SearchResult();
+  else html += '<div id="zoIvListBody"></div>';
+
+  /* 已删除折叠区 */
+  html += '<div id="zoIvTrash"></div>';
+  html += '</div>';
+  host.innerHTML = html;
+  if (!ZO_M7.search) m7PaintList(list);
+  m7PaintTrash();
+}
+
+function m7PaintList(list) {
+  var host = q('#zoIvListBody');
+  if (!host) return;
+  if (ZO_M7.err) {
+    host.innerHTML = '<div class="zf-iv-empty"><strong>面试库数据暂不可读</strong>' + m7e(ZO_M7.err) +
+      '<div>（需要先执行 SQL #14 的视图与函数授权）</div></div>';
+    return;
+  }
+  if (!(ZO_M7.sessions || []).length) {
+    host.innerHTML = '<div class="zf-iv-empty"><strong>还没有面试记录</strong>' +
+      '记一场面试，原始回答与事后升级版都留在这里。<div style="margin-top:8px">' +
+      '<button type="button" class="zf-iv-chip" data-m7-act="new-session">新建第一场</button> ' +
+      '<span class="zf-iv-link" data-m7-act="go-knowledge">先看知识节点</span></div></div>';
+    return;
+  }
+  if (!list.length) {
+    host.innerHTML = '<div class="zf-iv-empty"><strong>当前筛选没有场次</strong>' +
+      '<div style="margin-top:8px"><button type="button" class="zf-iv-chip" data-m7-act="clear-filter">清空筛选</button></div></div>';
+    return;
+  }
+  /* 按年月分组 */
+  var groups = {};
+  var order = [];
+  list.forEach(function (s) {
+    var m = m7month(s.happened_at);
+    if (!groups[m]) { groups[m] = []; order.push(m); }
+    groups[m].push(s);
+  });
+  order.sort(function (a, b) { return a < b ? 1 : (a > b ? -1 : 0); });
+  var html = '<div class="zf-iv-listhead"><span>公司 · 岗位</span><span>轮次</span><span>面试时间</span><span>结果</span><span>个人去向</span><span>问题 / 关联 · 进度</span></div>';
+  order.forEach(function (m) {
+    html += '<div class="zf-iv-group"><div class="zf-iv-grouphead"><b>' + m7e(m) + '</b><span>共 ' + groups[m].length + ' 场</span></div>';
+    groups[m].forEach(function (s) {
+      html += '<div class="zf-iv-row" data-m7-act="open-session" data-m7-id="' + m7e(s.id) + '" role="button" tabindex="0">' +
+        '<div class="zf-iv-main"><strong>' + m7e(s.company || '未填公司') + '</strong><small>' + m7e(s.position || '未填岗位') + '</small></div>' +
+        '<div class="zf-iv-cell zf-iv-desk">' + m7e(s.round || '—') + '</div>' +
+        '<div class="zf-iv-cell zf-iv-desk">' + m7e(m7date(s.happened_at) || '—') + '<small>' + m7e(s.happened_at ? m7dt(s.happened_at).slice(11) : '') + '</small></div>' +
+        '<div class="zf-iv-cell zf-iv-desk">' + m7e(s.result || '未填') + '</div>' +
+        '<div class="zf-iv-cell zf-iv-desk">' + m7e(s.my_choice || '未填') + '</div>' +
+        '<div class="zf-iv-cell zf-iv-desk">' + Number(s.question_count || 0) + ' 题 · 已关联 ' + Number(s.linked_question_count || 0) + m7ProgressBadge(s.progress) + '</div>' +
+        '<div class="zf-iv-meta">' +
+        '<span class="zf-iv-badge">' + m7e(s.round || '轮次未填') + '</span>' +
+        '<span class="zf-iv-badge">' + m7e(m7date(s.happened_at) || '时间未填') + '</span>' +
+        '<span class="zf-iv-badge">' + m7e(s.result || '结果未填') + '</span>' +
+        '<span class="zf-iv-badge">' + Number(s.question_count || 0) + ' 题 · 关联 ' + Number(s.linked_question_count || 0) + '</span>' +
+        m7ProgressBadge(s.progress) + '</div>' +
+        '<div class="zf-iv-tags">' + (s.tags || []).map(function (t) { return '<span class="zf-iv-badge">' + m7e(t && t.name != null ? t.name : t) + '</span>'; }).join('') + '</div>' +
+        '</div>';
+    });
+    html += '</div>';
+  });
+  host.innerHTML = html;
+}
+
+function m7PaintTrash() {
+  var host = q('#zoIvTrash');
+  if (!host) return;
+  var tr = ZO_M7.trash || [];
+  if (!tr.length) { host.innerHTML = ''; return; }
+  var open = !!ZO_M7.expanded.__trash;
+  var html = '<div class="zf-iv-sec" style="margin-top:10px"><h3>' +
+    '<button type="button" class="zf-iv-chip" data-m7-act="toggle-trash">已删除（' + tr.length + '）' + (open ? ' 收起' : ' 展开') + '</button></h3>';
+  if (open) {
+    tr.forEach(function (s) {
+      html += '<div class="zf-iv-qrow"><div class="zf-iv-qmain"><p>' + m7e(s.company || '未填公司') + ' · ' + m7e(s.position || '') + ' · ' + m7e(m7date(s.happened_at)) + '</p>' +
+        '<div class="zf-iv-tags"><span class="zf-iv-badge red">剩余可恢复 ' + m7left(s.deleted_at) + ' 天</span></div></div>' +
+        '<div class="zf-iv-qacts"><button type="button" class="zf-iv-chip" data-m7-act="restore-session" data-m7-id="' + m7e(s.id) + '">恢复</button></div></div>';
+    });
+  }
+  html += '</div>';
+  host.innerHTML = html;
+}
+
+/* ---------- 搜索结果（命中落到具体问题 V3） ---------- */
+function m7SearchResult() {
+  var r = ZO_M7.search;
+  var items = (r && r.items) || [];
+  var html = '<div class="zf-iv-sec"><h3>搜索「' + m7e(r.query || '') + '」<span class="zf-iv-badge">' + Number(r.total || 0) + ' 条命中</span>' +
+    '<button type="button" class="zf-iv-chip" data-m7-act="clear-search">返回场次列表</button></h3>';
+  if (!items.length) {
+    html += '<div class="zf-iv-empty"><strong>没有匹配的面试问题</strong>换个词试试（公司、岗位、问题正文、考察意图或回答正文都能搜）。</div>';
+  } else {
+    html += '<div class="zf-iv-qlist">';
+    items.forEach(function (it) {
+      html += '<div class="zf-iv-qrow" role="button" tabindex="0" data-m7-act="open-question" data-m7-id="' + m7e(it.id) + '">' +
+        '<div class="zf-iv-seq">' + m7e(it.seq) + '</div>' +
+        '<div class="zf-iv-qmain"><p>' + m7e(it.question) + '</p>' +
+        '<div class="zf-iv-tags"><span class="zf-iv-badge">' + m7e(it.company || '') + (it.position ? ' · ' + m7e(it.position) : '') + '</span>' +
+        '<span class="zf-iv-badge">' + m7e(m7date(it.happenedAt)) + '</span>' +
+        '<span class="zf-iv-badge blue">命中：' + m7e(it.field || '') + '</span></div>' +
+        '<div class="zf-iv-tags"><span style="font-size:11.5px;color:var(--muted,#7b8781)">' + m7e(it.snippet || '') + '</span></div></div></div>';
+    });
+    html += '</div>';
+  }
+  html += '</div>';
+  return html;
+}
+
+
+/* ---------- 导航与深链 ---------- */
+function m7Go(route, fn, hash) {
+  ZO_M7.intent = { route: route, fn: fn };
+  nav(route);
+  /* nav 被拦（脏状态 / 锁屏）时不渲染，避免把 M7 画到别的页上 */
+  if (ZO_M7.intent) { ZO_M7.intent = null; return; }
+  if (hash) { try { history.replaceState(null, '', hash); } catch (e) {} }
+}
+function m7OpenSession(id) {
+  ZO_M7.view = { kind: 'session', id: id, tag: null };
+  ZO_M7.search = null;
+  m7Go('interviews', function () { m7RenderSession(id); }, '#interviews/' + id);
+}
+function m7OpenQuestion(id, sessionId) {
+  ZO_M7.view = { kind: 'question', id: id, tag: null };
+  ZO_M7.search = null;
+  m7Go('question-detail', function () { m7RenderQuestion(id, sessionId); }, '#interviews/q/' + id);
+}
+function m7OpenList() {
+  ZO_M7.view = { kind: 'list', id: null, tag: null };
+  ZO_M7.search = null;
+  m7Go('interviews', function () { m7RenderList(); }, '#interviews');
+}
+function m7OpenCompare(tag) {
+  ZO_M7.view = { kind: 'compare', id: null, tag: tag };
+  m7Go('interviews', function () { m7RenderCompare(tag); }, '#interviews/compare/' + encodeURIComponent(tag || ''));
+}
+
+/* ---------- V2 场次详情 ---------- */
+function m7Ask() { return ZO_M7.questions || []; }
+
+function m7RenderSession(id) {
+  var host = m7Shell('interviews');
+  if (!host) return;
+  host.innerHTML = '<div class="zf-iv-empty">正在读取场次…</div>';
+  Promise.all([API.ivSession(id), API.ivQuestions(id)]).then(function (r) {
+    var s = r[0], qs = r[1] || [];
+    if (!s) { host.innerHTML = '<div class="zf-iv-empty"><strong>场次不存在或已删除</strong><div class="zf-iv-link" data-m7-act="open-list">返回场次列表</div></div>'; return; }
+    ZO_M7.session = s; ZO_M7.questions = qs;
+    m7PaintSession(s, qs);
+    m7Load(true).catch(function () {});
+  }).catch(function (e) {
+    host.innerHTML = '<div class="zf-iv-empty"><strong>场次读取失败</strong>' + m7e((e && e.message) || e) + '</div>';
+  });
+}
+
+function m7PaintSession(s, qs) {
+  var host = q('#interviewMain');
+  if (!host) return;
+  var linked = qs.filter(function (x) { return Number(x.relation_count || 0) > 0; }).length;
+  var html = '<div class="zf-iv-detail">';
+  html += '<div class="zf-iv-crumb"><span class="zf-iv-link" data-m7-act="open-list">← 返回面试场次</span><span>/</span><span>' + m7e(s.company) + ' · ' + m7e(s.position) + '</span></div>';
+  html += '<div class="zf-iv-sec"><h3><span>' + m7e(s.company || '未填公司') + ' · ' + m7e(s.position || '未填岗位') + (s.round ? ' · ' + m7e(s.round) : '') + '</span>' +
+    m7ProgressBadge(s.progress) +
+    '<span style="margin-left:auto;display:inline-flex;gap:6px">' +
+    '<button type="button" class="zf-iv-chip" data-m7-act="edit-session" data-m7-id="' + m7e(s.id) + '">编辑</button>' +
+    (ZO_M7.confirmDel === s.id
+      ? '<button type="button" class="zf-iv-chip on" data-m7-act="confirm-del-session" data-m7-id="' + m7e(s.id) + '">确认删除</button><button type="button" class="zf-iv-chip" data-m7-act="cancel-del">取消</button>'
+      : '<button type="button" class="zf-iv-chip" data-m7-act="ask-del-session" data-m7-id="' + m7e(s.id) + '">删除</button>') +
+    '<button type="button" class="zf-iv-chip" data-m7-act="export-session" data-m7-id="' + m7e(s.id) + '">归档导出</button>' +
+    '</span></h3>';
+  html += '</div>';
+  /* ② 档案七项 */
+  html += '<div class="zf-iv-sec"><h3>面试档案<span class="zf-iv-badge">7 项</span></h3>';
+  var fields = [['公司', s.company], ['行业', s.industry], ['岗位', s.position], ['轮次', s.round],
+    ['面试时间', s.happened_at ? m7dt(s.happened_at) : ''], ['结果', s.result], ['个人去向', s.my_choice]];
+  html += '<div class="zf-iv-kv">' + fields.map(function (f) {
+    return '<div><span>' + f[0] + '</span><b' + (f[1] ? '' : ' class="muted"') + '>' + m7e(f[1] || '未填') + '</b></div>';
+  }).join('') + '</div>';
+  html += '<div class="zf-iv-tags" style="margin-top:10px">' + (s.tags || []).map(function (t) {
+    return '<span class="zf-iv-badge">' + m7e(t && t.name != null ? t.name : t) + '</span>';
+  }).join('') + '<button type="button" class="zf-iv-chip" data-m7-act="add-tag" data-m7-obj="session" data-m7-id="' + m7e(s.id) + '">+ 标签</button></div>';
+  html += '</div>';
+  /* ③ 复盘四卡 */
+  var rv = [['关注点', s.review_focus], ['亮点', s.review_highlight], ['薄弱点', s.review_weak], ['匹配度', s.review_fit]];
+  var anyRv = rv.some(function (x) { return (x[1] || '').trim(); });
+  html += '<div class="zf-iv-sec"><h3>复盘<button type="button" class="zf-iv-chip" data-m7-act="edit-session" data-m7-id="' + m7e(s.id) + '">去补复盘</button></h3>';
+  if (!anyRv) {
+    html += '<div class="zf-iv-empty"><strong>四项复盘都还没填</strong>关注点、亮点、薄弱点、匹配度都可以稍后补，也可以只填一项。</div>';
+  } else {
+    html += '<div class="zf-iv-review">' + rv.map(function (x) {
+      return '<div class="zf-iv-card"><span>' + x[0] + '</span><p data-m7-fold="review">' + m7e(x[1] || '未填') + '</p><div class="zf-iv-more" data-m7-act="fold">展开</div></div>';
+    }).join('') + '</div>';
+  }
+  html += '</div>';
+  /* ④ 问题清单 */
+  html += '<div class="zf-iv-sec"><h3>问题清单<span class="zf-iv-badge">' + qs.length + ' 题</span>' +
+    '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="new-question" data-m7-id="' + m7e(s.id) + '">+ 加一个问题</button></h3>';
+  if (!qs.length) {
+    html += '<div class="zf-iv-empty"><strong>这一场还没录问题</strong>原始回答先记下来，升级版答案可以之后补。' +
+      '<div style="margin-top:8px"><button type="button" class="zf-iv-chip" data-m7-act="new-question" data-m7-id="' + m7e(s.id) + '">+ 加一个问题</button></div></div>';
+  } else {
+    html += '<div class="zf-iv-qlist">';
+    qs.forEach(function (q2) {
+      var speak = q2.speakable === '能讲且有例子' ? '讲得顺' : (q2.speakable || '未练');
+      html += '<div class="zf-iv-qrow">' +
+        '<button type="button" class="zf-iv-seq" data-m7-act="open-question" data-m7-id="' + m7e(q2.id) + '">' + m7e(q2.seq) + '</button>' +
+        '<div class="zf-iv-qmain"><p data-m7-act="open-question" data-m7-id="' + m7e(q2.id) + '">' + m7e(q2.question) + '</p>' +
+        '<div class="zf-iv-tags"><span class="zf-iv-badge">' + m7e(speak) + '</span>' +
+        '<span class="zf-iv-badge">关联 ' + Number(q2.relation_count || 0) + '</span>' +
+        (q2.standard_answer_id ? '<span class="zf-iv-badge amber">★ 标准答案</span>' : '') +
+        (q2.tags || []).map(function (t) { return '<span class="zf-iv-badge">' + m7e(t && t.name != null ? t.name : t) + '</span>'; }).join('') +
+        '</div></div>' +
+        '<div class="zf-iv-qacts">' +
+        '<button type="button" class="zf-iv-chip" data-m7-act="edit-question" data-m7-id="' + m7e(q2.id) + '">编辑</button>' +
+        '<button type="button" class="zf-iv-chip" data-m7-act="ask-del-question" data-m7-id="' + m7e(q2.id) + '">删除</button>' +
+        '</div></div>';
+    });
+    html += '</div>';
+  }
+  html += '</div>';
+  /* ⑤ 关联小结 + 追问链 */
+  var threads = {};
+  qs.forEach(function (q2) { if (q2.thread_topic) { (threads[q2.thread_topic] = threads[q2.thread_topic] || []).push(q2); } });
+  html += '<div class="zf-iv-sec"><h3>关联小结<span class="zf-iv-badge green">' + linked + ' 题已关联</span><span class="zf-iv-badge">' + (qs.length - linked) + ' 题未关联</span></h3>';
+  var tkeys = Object.keys(threads);
+  if (!tkeys.length) {
+    html += '<div class="zf-iv-empty"><strong>未设串题主题</strong>同一主题的追问会自动聚成一条链。</div>';
+  } else {
+    tkeys.forEach(function (t) {
+      html += '<div class="zf-iv-relgroup"><div class="zf-iv-relhead"><span>追问链 · ' + m7e(t) + '</span><span class="zf-iv-badge">' + threads[t].length + ' 条</span></div><div class="zf-iv-rellist">';
+      threads[t].sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); }).forEach(function (q2) {
+        html += '<span class="zf-iv-relitem" data-m7-act="open-question" data-m7-id="' + m7e(q2.id) + '" style="cursor:pointer">' + m7e(q2.seq) + ' · ' + m7e(String(q2.question || '').slice(0, 20)) + '</span>';
+      });
+      html += '</div></div>';
+    });
+  }
+  html += '</div>';
+  html += '</div>';
+  host.innerHTML = html;
+}
+
+/* ---------- V3 问题详情 ---------- */
+var M7_SPEAK = [['未练', '未练'], ['能讲', '能讲'], ['能讲且有例子', '讲得顺']];
+var M7_SPEAK_DB = { '未练': '未练', '能讲': '能讲', '讲得顺': '能讲且有例子' };
+
+function m7RenderQuestion(id, sessionId) {
+  var host = m7Shell('q');
+  if (!host) return;
+  host.innerHTML = '<div class="zf-iv-empty">正在读取问题…</div>';
+  Promise.all([API.ivQuestion(id), API.ivRelationsByQuestion(id)]).then(function (r) {
+    var qq = r[0], rels = r[1] || [];
+    if (!qq) { host.innerHTML = '<div class="zf-iv-empty"><strong>问题不存在或已删除</strong><div class="zf-iv-link" data-m7-act="open-list">返回场次列表</div></div>'; return; }
+    ZO_M7.question = qq; ZO_M7.rels = rels;
+    /* 上一问与同场次选项需要本场问题清单 */
+    var p = qq.session_id ? API.ivQuestions(qq.session_id) : Promise.resolve([]);
+    return p.then(function (qs) { m7PaintQuestion(qq, rels, qs || []); });
+  }).catch(function (e) {
+    host.innerHTML = '<div class="zf-iv-empty"><strong>问题读取失败</strong>' + m7e((e && e.message) || e) + '</div>';
+  });
+}
+
+function m7PaintQuestion(qq, rels, siblings) {
+  var host = q('#zoIvQWrap');
+  if (!host) return;
+  ZO_M7.siblings = siblings;
+  var std = qq.standard_answer_id;
+  var html = '<div class="zf-iv-detail">';
+  html += '<div class="zf-iv-crumb"><span class="zf-iv-link" data-m7-act="open-session" data-m7-id="' + m7e(qq.session_id) + '">← ' + m7e(qq.company || '') + ' · ' + m7e(m7date(qq.happened_at)) + '</span>' +
+    '<span>/</span><span>第 ' + m7e(qq.seq) + ' 问</span></div>';
+  /* ② 正文 + 意图 */
+  html += '<div class="zf-iv-sec"><h3>问题正文<span class="zf-iv-badge">seq ' + m7e(qq.seq) + '</span></h3>' +
+    '<p style="margin:0;font-size:14px;line-height:1.85;color:var(--text,#20302a);white-space:pre-wrap">' + m7e(qq.question) + '</p>' +
+    '<div class="zf-iv-kv" style="margin-top:10px"><div><span>考察意图</span><b' + (qq.intent ? '' : ' class="muted"') + '>' + m7e(qq.intent || '未填') + '</b></div>' +
+    '<div><span>场次</span><b>' + m7e(qq.company || '') + ' · ' + m7e(qq.position || '') + (qq.round ? ' · ' + m7e(qq.round) : '') + '</b></div></div></div>';
+  /* ③ 回答版本区 */
+  var segs = [
+    { type: '原始', label: '原始回答', text: qq.original_answer, id: null },
+    { type: '升级', label: '升级版回答', text: qq.upgrade_answer, id: null },
+    { type: '迭代', label: '迭代回答', text: null, id: null }
+  ];
+  html += '<div class="zf-iv-sec"><h3>回答版本' + (std ? '<span class="zf-iv-badge amber">★ 本题已设标准答案</span>' : '') + '</h3>';
+  segs.forEach(function (g) {
+    /* 视图只给 standard_answer_id、不给版本与正文（SQL #17）：本会话刚设过版本才敢标到具体一条，
+       否则只在标题上说明「本题已设标准答案」，不做「哪一版」的猜测 */
+    var isStd = !!std && g.type !== '迭代' && ZO_M7.stdVer === g.type;
+    html += '<div class="zf-iv-ans"><div class="zf-iv-anshead"><b>' + g.label + '</b>';
+    if (isStd) html += '<span class="zf-iv-badge amber">★ 标准答案</span>';
+    html += '<span style="margin-left:auto;display:inline-flex;gap:6px">' +
+      '<button type="button" class="zf-iv-chip" data-m7-act="edit-answer" data-m7-ver="' + g.type + '">' + (g.text || g.type === '迭代' ? '编辑' : '补一条') + '</button>';
+    if (g.type !== '迭代') {
+      html += '<button type="button" class="zf-iv-chip" data-m7-act="set-standard" data-m7-ver="' + g.type + '"' + (g.text ? '' : ' disabled') + '>设为标准答案</button>';
+    }
+    html += '</span></div>';
+    if (g.type === '迭代') {
+      html += '<div class="zf-iv-ansbody muted">' + (Number(qq.answer_count || 0) > 2
+        ? '已记录迭代回答（正文暂不可读，需 SQL #17 的 v_interview_answers）；可继续改内容或补写。'
+        : '暂无迭代回答') + '</div>';
+    } else if (g.text) {
+      html += '<div class="zf-iv-ansbody">' + m7e(g.text) + '</div>';
+    } else {
+      html += '<div class="zf-iv-ansbody muted">' + (g.type === '升级' ? '暂无升级回答' : '还没有原始回答') + '</div>';
+    }
+    html += '</div>';
+  });
+  html += '<p class="zf-iv-formhint" style="margin:6px 0 0">标准答案的具体版本标记需 SQL #17 后可见；本期「设为标准答案」按所选版本写入。</p>';
+  html += '</div>';
+  /* ④ 可讲状态 */
+  html += '<div class="zf-iv-sec"><h3>可讲状态<span class="zf-iv-badge">默认未练</span></h3><div class="zf-iv-seg">';
+  M7_SPEAK.forEach(function (sp) {
+    var on = sp[0] === (qq.speakable || '未练');
+    html += '<button type="button" class="' + (on ? 'on' : '') + '" data-m7-act="set-speak" data-m7-val="' + sp[0] + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + sp[1] + '</button>';
+  });
+  html += '</div><p class="zf-iv-formhint" style="margin:8px 0 0">可讲状态独立于知识节点的整理与掌握状态，也不产生任何分数。</p></div>';
+  /* ⑤ 串题与追问 */
+  var opts = siblings.filter(function (x) { return x.id !== qq.id; });
+  var prev = siblings.filter(function (x) { return x.id === qq.prev_question_id; })[0];
+  html += '<div class="zf-iv-sec"><h3>串题与追问</h3>' +
+    '<div class="zf-iv-grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+    '<label class="zf-iv-field"><span>串题主题</span><input id="zoIvThread" value="' + m7e(qq.thread_topic || '') + '" placeholder="例如：产线节拍与瓶颈"></label>' +
+    '<label class="zf-iv-field"><span>上一问（限本场次）</span><select id="zoIvPrev"><option value="">不指定</option>' +
+    opts.map(function (x) { return '<option value="' + m7e(x.id) + '"' + (qq.prev_question_id === x.id ? ' selected' : '') + '>' + m7e(x.seq) + ' · ' + m7e(String(x.question || '').slice(0, 20)) + '</option>'; }).join('') +
+    '</select></label></div>' +
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">' +
+    '<button type="button" class="zf-iv-chip on" data-m7-act="save-thread">保存串题</button>' +
+    '<span class="zf-iv-badge">' + (prev ? ('上一问：' + m7e(prev.seq) + ' ' + m7e(String(prev.question || '').slice(0, 20))) : '未设串题主题') + '</span></div></div>';
+  /* ⑥ 关联区（六组只读 + 仅开面试考察记录写入） */
+  html += '<div class="zf-iv-sec"><h3>关联知识节点<span class="zf-iv-badge">' + rels.length + ' 条</span>' +
+    '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="new-rel">+ 关联</button>' +
+    '<button type="button" class="zf-iv-chip" disabled title="待 SQL #17" aria-disabled="true">关联项目（待 SQL #17）</button></h3>';
+  if (!rels.length) {
+    html += '<div class="zf-iv-empty"><strong>还没关联知识节点</strong>把这道题挂到对应知识点，节点页会同步出现「★项目与面试」。' +
+      '<div style="margin-top:8px"><button type="button" class="zf-iv-chip" data-m7-act="new-rel">去关联</button></div></div>';
+  } else {
+    var groupsDef = ['上游依赖', '下游延伸', '对比辨析', '跨模块协同', '矛盾待裁决', '实战案例应用', '面试考察记录'];
+    groupsDef.forEach(function (g) {
+      var rs = rels.filter(function (r) { return (r.type || '面试考察记录') === g; });
+      html += '<div class="zf-iv-relgroup"><div class="zf-iv-relhead"><span>' + g + '</span><span class="zf-iv-badge">' + rs.length + (rs.length ? '' : '（只读，未关联）') + '</span></div>';
+      if (rs.length) {
+        html += '<div class="zf-iv-rellist">';
+        rs.forEach(function (r) {
+          html += '<span class="zf-iv-relitem"><b style="cursor:pointer;text-decoration:underline" data-m7-act="open-node" data-m7-id="' + m7e(r.node_id) + '">' + m7e((r.node_number ? r.node_number + ' ' : '') + (r.node_title || r.node_id)) + '</b>' +
+            (r.note ? '<span style="color:var(--muted,#7b8781)">· ' + m7e(r.note) + '</span>' : '') +
+            '<button type="button" class="zf-iv-chip" style="min-height:28px;padding:0 7px" data-m7-act="del-rel" data-m7-id="' + m7e(r.id) + '">解除</button></span>';
+        });
+        html += '</div>';
+      }
+      html += '</div>';
+    });
+  }
+  html += '</div>';
+  html += '</div>';
+  host.innerHTML = html;
+}
+
+
+/* ---------- V4 同类问题对比 ---------- */
+function m7RenderCompare(tag) {
+  var host = m7Shell('interviews');
+  if (!host) return;
+  host.innerHTML = '<div class="zf-iv-empty">正在读取对比…</div>';
+  API.ivCompare(tag, 3, 4).then(function (r) {
+    ZO_M7.cmp = r || {};
+    m7PaintCompare(r || {}, tag);
+  }).catch(function (e) {
+    host.innerHTML = '<div class="zf-iv-empty"><strong>对比读取失败</strong>' + m7e((e && e.message) || e) + '</div>';
+  });
+}
+
+function m7CmpItem(it) {
+  var h = '<div class="zf-iv-citem"><div><span class="zf-iv-badge">seq ' + m7e(it.seq) + '</span>' +
+    (it.standardAnswerId ? '<span class="zf-iv-badge amber">★ 已设标准答案</span>' : '') + '</div>' +
+    '<p><b>问题：</b>' + m7e(it.question) + '</p>' +
+    '<p><b>原始：</b>' + (it.originalAnswer ? m7e(it.originalAnswer) : '<span style="color:var(--muted,#9aa39d)">暂无</span>') + '</p>' +
+    '<p><b>升级：</b>' + (it.upgradeAnswer ? m7e(it.upgradeAnswer) : '<span style="color:var(--muted,#9aa39d)">暂无</span>') + '</p></div>';
+  return h;
+}
+
+function m7PaintCompare(r, tag) {
+  var host = q('#interviewMain');
+  if (!host) return;
+  var html = '<div class="zf-iv-detail">';
+  html += '<div class="zf-iv-crumb"><span class="zf-iv-link" data-m7-act="open-list">← 返回面试场次</span><span>/</span><span>同类问题对比</span></div>';
+  html += '<div class="zf-iv-sec"><h3>标签「' + m7e(r.tag || tag) + '」<span class="zf-iv-badge">参与 ' + Number(r.count || 0) + ' 场</span>' +
+    (r.mode === 'timeline' ? '<span class="zf-iv-badge blue">纵向时间轴（超过 ' + Number(r.maxColumns || 4) + ' 场）</span>' : '<span class="zf-iv-badge">默认 3 列 · 最多 4 列</span>') + '</h3>';
+  if (!Number(r.count || 0) || r.mode === 'tag_not_found') {
+    html += '<div class="zf-iv-empty"><strong>这个标签还没有问题</strong>先给问题加这个标签，再回来对比。' +
+      '<div style="margin-top:8px"><button type="button" class="zf-iv-chip" data-m7-act="open-list">去加标签</button></div></div>';
+  } else if (r.mode === 'timeline') {
+    html += '<div class="zf-iv-tl">';
+    (r.timeline || []).forEach(function (col) {
+      html += '<div class="zf-iv-tlitem"><h4 style="margin:0;font-size:13px;color:var(--text,#20302a)">' + m7e(col.company) + ' · ' + m7e(m7date(col.happenedAt)) +
+        (col.round ? ' <span class="zf-iv-badge">' + m7e(col.round) + '</span>' : '') + '</h4>';
+      (col.items || []).forEach(function (it) { html += m7CmpItem(it); });
+      html += '</div>';
+    });
+    html += '</div>';
+  } else {
+    html += '<div class="zf-iv-cols">';
+    (r.columns || []).forEach(function (col) {
+      html += '<div class="zf-iv-col"><h4>' + m7e(col.company) + '</h4><small>' + m7e(m7date(col.happenedAt)) + (col.round ? ' · ' + m7e(col.round) : '') + '</small>';
+      if (!(col.items || []).length) html += '<div class="zf-iv-citem"><p style="color:var(--muted,#9aa39d)">该场次没有这个标签下的问题</p></div>';
+      (col.items || []).forEach(function (it) { html += m7CmpItem(it); });
+      html += '</div>';
+    });
+    html += '</div>';
+    html += '<p class="zf-iv-formhint" style="margin:8px 0 0">某列没有升级回答时显示「暂无」，列本身不会消失；列宽 1/3 屏，横滚只发生在列容器内。</p>';
+  }
+  html += '</div></div>';
+  host.innerHTML = html;
+}
+
+
+/* ---------- 五个运行时弹窗 ---------- */
+var M7_MODALS = ['Session', 'Question', 'Answer', 'Tag', 'Rel'];
+function m7ModalInit() {
+  M7_MODALS.forEach(function (k) {
+    if (q('#zoIvModal' + k)) return;
+    var bd = document.createElement('div');
+    bd.className = 'modal-backdrop zf-iv-modal';
+    bd.id = 'zoIvModal' + k;
+    bd.hidden = true;
+    bd.setAttribute('data-m7-modal', k.toLowerCase());
+    bd.innerHTML = '<div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2></h2>' +
+      '<button class="icon-btn small" type="button" data-m7-act="close-modal" aria-label="关闭">×</button></div>' +
+      '<div class="modal-body"></div><div class="modal-foot"></div></div>';
+    bd.addEventListener('click', function (e) { if (e.target === bd) m7CloseModals(); });
+    document.body.appendChild(bd);
+  });
+}
+function m7HideModals() {
+  M7_MODALS.forEach(function (k) { var b = q('#zoIvModal' + k); if (b) b.hidden = true; });
+}
+function m7OpenModal(kind, title, body, foot) {
+  m7ModalInit();
+  var bd = q('#zoIvModal' + kind);
+  if (!bd) return;
+  /* 只隐藏其它弹窗，不能清 ZO_M7.edit——填表上下文是打开弹窗之前刚写进去的 */
+  m7HideModals();
+  set(bd, '.modal-head h2', title);
+  q('.modal-body', bd).innerHTML = body;
+  q('.modal-foot', bd).innerHTML = foot;
+  bd.hidden = false;
+  var first = q('.modal-body input:not([type=hidden]),.modal-body textarea,.modal-body select', bd);
+  if (first) try { first.focus(); } catch (e) {}
+}
+function m7CloseModals() {
+  M7_MODALS.forEach(function (k) { var b = q('#zoIvModal' + k); if (b) b.hidden = true; });
+  ZO_M7.edit = null;
+}
+function m7Err(id, msg) {
+  var el = q('#zoIvErr-' + id);
+  if (el) el.textContent = msg || '';
+}
+function m7Val(id) { var el = q('#zoIv' + id); return el ? String(el.value == null ? '' : el.value) : ''; }
+function m7Checked(id) { var el = q('#zoIv' + id); return !!(el && el.checked); }
+
+function m7Opt(list, cur, emptyLabel) {
+  var h = emptyLabel == null ? '' : '<option value="">' + m7e(emptyLabel) + '</option>';
+  (list || []).forEach(function (v) {
+    var val = Array.isArray(v) ? v[0] : v;
+    var label = Array.isArray(v) ? v[1] : v;
+    h += '<option value="' + m7e(val) + '"' + (String(cur || '') === String(val) ? ' selected' : '') + '>' + m7e(label) + '</option>';
+  });
+  return h;
+}
+
+function m7OpenSessionModal(id) {
+  var s = null;
+  if (id) {
+    if (ZO_M7.session && String(ZO_M7.session.id) === String(id)) s = ZO_M7.session;
+    else s = (ZO_M7.sessions || []).filter(function (x) { return String(x.id) === String(id); })[0] || null;
+  }
+  ZO_M7.edit = { kind: 'session', id: id || null, base: s ? {
+    company: s.company || '', industry: s.industry || '', position: s.position || '', round: s.round || '',
+    happened_at: s.happened_at ? String(m7dt(s.happened_at)).replace(' ', 'T') : '', result: s.result || '',
+    my_choice: s.my_choice || '', review_focus: s.review_focus || '', review_highlight: s.review_highlight || '',
+    review_weak: s.review_weak || '', review_fit: s.review_fit || ''
+  } : null };
+  var v = ZO_M7.edit.base || {
+    company: '', industry: '', position: '', round: '', happened_at: m7nowLocal(), result: '', my_choice: '',
+    review_focus: '', review_highlight: '', review_weak: '', review_fit: ''
+  };
+  var body =
+    '<div class="zf-iv-grid2"><label class="zf-iv-field"><span>公司（必填，≤100 字）</span><input id="zoIvSCompany" value="' + m7e(v.company) + '" placeholder="公司或团队名称"><em class="zf-iv-err" id="zoIvErr-SCompany"></em></label>' +
+    '<label class="zf-iv-field"><span>岗位（必填，≤100 字）</span><input id="zoIvSPosition" value="' + m7e(v.position) + '" placeholder="岗位名称"><em class="zf-iv-err" id="zoIvErr-SPosition"></em></label></div>' +
+    '<div class="zf-iv-grid2"><label class="zf-iv-field"><span>行业（≤100 字）</span><input id="zoIvSIndustry" value="' + m7e(v.industry) + '"></label>' +
+    '<label class="zf-iv-field"><span>轮次</span><select id="zoIvSRound">' + m7Opt(['一面', '二面', '三面', 'HR面', '终面', '其他'], v.round, '未填') + '</select></label></div>' +
+    '<div class="zf-iv-grid2"><label class="zf-iv-field"><span>面试时间（必填）</span><input type="datetime-local" id="zoIvSHappened" value="' + m7e(v.happened_at) + '"><em class="zf-iv-err" id="zoIvErr-SHappened"></em></label>' +
+    '<label class="zf-iv-field"><span>结果</span><select id="zoIvSResult">' + m7Opt(['通过', '未通过', '待定', '无回应'], v.result, '未填') + '</select></label></div>' +
+    '<div class="zf-iv-field"><span>个人去向</span><select id="zoIvSChoice">' + m7Opt(['进入下一轮', '已入职', '已放弃', '待定'], v.my_choice, '未填') + '</select></div>' +
+    '<div class="zf-iv-grid2"><label class="zf-iv-field"><span>复盘 · 关注点</span><textarea id="zoIvSFocus">' + m7e(v.review_focus) + '</textarea></label>' +
+    '<label class="zf-iv-field"><span>复盘 · 亮点</span><textarea id="zoIvSHighlight">' + m7e(v.review_highlight) + '</textarea></label></div>' +
+    '<div class="zf-iv-grid2"><label class="zf-iv-field"><span>复盘 · 薄弱点</span><textarea id="zoIvSWeak">' + m7e(v.review_weak) + '</textarea></label>' +
+    '<label class="zf-iv-field"><span>复盘 · 匹配度</span><textarea id="zoIvSFit">' + m7e(v.review_fit) + '</textarea></label></div>' +
+    '<p class="zf-iv-formhint">四项复盘全空也能保存；结果与去向为下拉，含「待定」。本页不出现评分、评级或通过率。</p>';
+  var foot = '<button type="button" class="btn" data-m7-act="close-modal">取消</button>' +
+    '<button type="button" class="btn btn-primary" data-m7-act="save-session">' + (id ? '保存修改' : '创建场次') + '</button>';
+  m7OpenModal('Session', id ? '编辑面试场次' : '新建面试场次', body, foot);
+}
+
+function m7OpenQuestionModal(sessionId, questionId) {
+  var qq = null;
+  if (questionId) {
+    if (ZO_M7.question && String(ZO_M7.question.id) === String(questionId)) qq = ZO_M7.question;
+    else qq = (ZO_M7.questions || []).filter(function (x) { return String(x.id) === String(questionId); })[0] || null;
+  }
+  var sid = qq ? qq.session_id : sessionId;
+  var sibs = (ZO_M7.siblings && qq && String(qq.session_id) === String(sessionId)) ? ZO_M7.siblings : (ZO_M7.questions || []);
+  if (!questionId) sibs = ZO_M7.questions || [];
+  ZO_M7.edit = { kind: 'question', id: questionId || null, session: sid, base: qq ? {
+    question: qq.question || '', intent: qq.intent || '', speakable: qq.speakable || '未练',
+    thread_topic: qq.thread_topic || '', prev_question_id: qq.prev_question_id || ''
+  } : null };
+  var v = ZO_M7.edit.base || { question: '', intent: '', speakable: '未练', thread_topic: '', prev_question_id: '' };
+  var prevOpts = sibs.filter(function (x) { return !questionId || String(x.id) !== String(questionId); })
+    .map(function (x) { return [x.id, x.seq + ' · ' + String(x.question || '').slice(0, 20)]; });
+  var body =
+    '<label class="zf-iv-field"><span>问题正文（必填，1–5000 字）</span><textarea id="zoIvQQuestion" style="min-height:96px" placeholder="面试官问的原话">' + m7e(v.question) + '</textarea><em class="zf-iv-err" id="zoIvErr-QQuestion"></em></label>' +
+    '<label class="zf-iv-field"><span>考察意图</span><textarea id="zoIvQIntent">' + m7e(v.intent) + '</textarea></label>' +
+    '<div class="zf-iv-grid2"><label class="zf-iv-field"><span>可讲状态</span><select id="zoIvQSpeak">' + m7Opt(M7_SPEAK, v.speakable, null) + '</select></label>' +
+    '<label class="zf-iv-field"><span>串题主题</span><input id="zoIvQThread" value="' + m7e(v.thread_topic) + '"></label></div>' +
+    '<label class="zf-iv-field"><span>上一问（限本场次）</span><select id="zoIvQPrev">' + m7Opt(prevOpts, v.prev_question_id, '不指定') + '</select></label>' +
+    '<p class="zf-iv-formhint">可讲状态三档：未练 / 能讲 / 讲得顺（入库值「能讲且有例子」）；不联动节点掌握状态。</p>';
+  var foot = '<button type="button" class="btn" data-m7-act="close-modal">取消</button>' +
+    '<button type="button" class="btn btn-primary" data-m7-act="save-question">' + (questionId ? '保存修改' : '添加问题') + '</button>';
+  m7OpenModal('Question', questionId ? '编辑问题' : '新增问题', body, foot);
+}
+
+function m7OpenAnswerModal(ver) {
+  var qq = ZO_M7.question;
+  if (!qq) return;
+  var type = ver || '原始';
+  var cur = type === '原始' ? (qq.original_answer || '') : (type === '升级' ? (qq.upgrade_answer || '') : '');
+  ZO_M7.edit = { kind: 'answer', question: qq.id, version: type };
+  var body =
+    '<label class="zf-iv-field"><span>版本类型（同题同类型只保一条，重复提交等于改内容）</span><select id="zoIvAVersion">' +
+    m7Opt(['原始', '升级', '迭代'], type, null) + '</select></label>' +
+    '<label class="zf-iv-field"><span>回答正文（允许空）</span><textarea id="zoIvAContent" style="min-height:120px">' + m7e(cur) + '</textarea></label>' +
+    '<label class="zf-iv-field" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="zoIvAStandard" style="width:auto"> <span style="margin:0">设为此题标准答案</span></label>' +
+    '<p class="zf-iv-formhint">设为标准答案时会清掉该题原有标准标记；标准答案只是「这一条」，不是评分。</p>';
+  var foot = '<button type="button" class="btn" data-m7-act="close-modal">取消</button>' +
+    '<button type="button" class="btn btn-primary" data-m7-act="save-answer">保存回答</button>';
+  m7OpenModal('Answer', '回答版本 · ' + type, body, foot);
+  q('#zoIvAVersion').value = type;
+}
+
+function m7OpenTagModal(objType, objId) {
+  ZO_M7.edit = { kind: 'tag', object: objType, id: objId };
+  var obj = objType === 'session' ? ZO_M7.session : ZO_M7.question;
+  var have = ((obj && obj.tags) || []).map(function (t) { return t && t.name != null ? t.name : t; });
+  var pool = [];
+  (ZO_M7.sessions || []).forEach(function (s) { (s.tags || []).forEach(function (t) { var n = t && t.name != null ? t.name : t; if (n && pool.indexOf(n) < 0) pool.push(n); }); });
+  (ZO_M7.questions || []).forEach(function (s) { (s.tags || []).forEach(function (t) { var n = t && t.name != null ? t.name : t; if (n && pool.indexOf(n) < 0) pool.push(n); }); });
+  var body =
+    '<label class="zf-iv-field"><span>标签名（复用全库标签字典）</span><input id="zoIvTagName" placeholder="例如：产线节拍"><em class="zf-iv-err" id="zoIvErr-TagName"></em></label>' +
+    (pool.length ? '<div class="zf-iv-tags" style="margin-bottom:8px">' + pool.map(function (n) {
+      return '<button type="button" class="zf-iv-chip" data-m7-act="pick-tag" data-m7-val="' + m7e(n) + '">' + m7e(n) + '</button>';
+    }).join('') + '</div>' : '') +
+    '<p class="zf-iv-formhint" style="margin:0 0 6px">已挂标签（点一下即解除）：</p>' +
+    '<div class="zf-iv-tags" style="margin-bottom:8px">' + (have.length ? have.map(function (n) {
+      return '<button type="button" class="zf-iv-chip on" data-m7-act="detach-tag" data-m7-val="' + m7e(n) + '">' + m7e(n) + ' ×</button>';
+    }).join('') : '<span style="font-size:12px;color:var(--muted,#7b8781)">暂无</span>') + '</div>' +
+    '<p class="zf-iv-formhint">字典改名合并会立即生效；解除只摘掉本对象的这一枚，不动字典。</p>';
+  var foot = '<button type="button" class="btn" data-m7-act="close-modal">取消</button>' +
+    (have.length ? '<button type="button" class="btn" data-m7-act="detach-tag">解除所选标签</button>' : '') +
+    '<button type="button" class="btn btn-primary" data-m7-act="save-tag">添加标签</button>';
+  m7OpenModal('Tag', '标签', body, foot);
+}
+
+function m7OpenRelModal() {
+  var qq = ZO_M7.question;
+  if (!qq) return;
+  ZO_M7.edit = { kind: 'rel', question: qq.id };
+  var nodes = (D.active || D.nodes || []).slice().sort(function (a, b) {
+    return String(a.number || '').localeCompare(String(b.number || ''), 'zh');
+  });
+  var body =
+    '<label class="zf-iv-field"><span>选择节点（必填）</span><select id="zoIvRelNode"><option value="">请选择知识节点</option>' +
+    nodes.map(function (n) { return '<option value="' + m7e(n.id) + '">' + m7e((n.number ? n.number + ' ' : '') + n.title) + '</option>'; }).join('') +
+    '</select><em class="zf-iv-err" id="zoIvErr-RelNode"></em></label>' +
+    '<label class="zf-iv-field"><span>关联类型（本期写入只开「面试考察记录」）</span><select id="zoIvRelType">' +
+    m7Opt(['面试考察记录'], '面试考察记录', null) + '</select></label>' +
+    '<label class="zf-iv-field"><span>说明（必填，服务端强制）</span><input id="zoIvRelNote" placeholder="这道题考的是这个知识点的哪个部分"><em class="zf-iv-err" id="zoIvErr-RelNote"></em></label>' +
+    '<p class="zf-iv-formhint">关联项目入口本期置灰（待 SQL #17）；节点侧会同步出现「★项目与面试」。</p>';
+  var foot = '<button type="button" class="btn" data-m7-act="close-modal">取消</button>' +
+    '<button type="button" class="btn btn-primary" data-m7-act="save-rel">建立关联</button>';
+  m7OpenModal('Rel', '关联知识节点', body, foot);
+}
+
+
+/* ================= 提交与动作分发 ================= */
+/* 弹窗内联错误行：服务端拒绝时留在表单里，不关窗、不只弹 toast */
+function m7FormErr(msg) {
+  var bd = q('.zf-iv-modal:not([hidden])');
+  if (!bd) { toast(msg); return; }
+  var body = q('.modal-body', bd);
+  if (!body) { toast(msg); return; }
+  var box = q('.zf-iv-formerr', body);
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'zf-iv-formerr';
+    body.insertBefore(box, body.firstChild);
+  }
+  box.textContent = msg || '';
+  if (!msg) box.parentNode.removeChild(box);
+}
+function m7ServerMsg(e) {
+  if (!e) return '保存失败，请稍后重试';
+  var m = e.message || e.hint || e.details || String(e);
+  if (e.code === 'PGRST202') return '接口暂不可用（需要先执行 SQL #14 的面试库函数）';
+  if (e.code === '42501') return '没有权限调用该接口（需要 SQL #14 的授权）';
+  return m;
+}
+function m7BusyGuard() {
+  if (ZO_M7.busy) { toast('上一步还在提交，请稍等'); return true; }
+  ZO_M7.busy = true;
+  return false;
+}
+function m7Done() { ZO_M7.busy = false; }
+function m7Fail(e) { ZO_M7.busy = false; m7FormErr(m7ServerMsg(e)); }
+
+/* ---------- 五个弹窗的保存 ---------- */
+function m7SaveSession() {
+  var e = ZO_M7.edit || {};
+  if (e.kind !== 'session') return;
+  var base = e.base || {};
+  var v = {
+    company: m7Val('SCompany').trim(), position: m7Val('SPosition').trim(),
+    industry: m7Val('SIndustry').trim(), round: m7Val('SRound'),
+    happened_at: m7Val('SHappened'), result: m7Val('SResult'),
+    my_choice: m7Val('SChoice'), review_focus: m7Val('SFocus'),
+    review_highlight: m7Val('SHighlight'), review_weak: m7Val('SWeak'), review_fit: m7Val('SFit')
+  };
+  ['SCompany', 'SPosition', 'SHappened'].forEach(function (k) { m7Err(k, ''); });
+  m7FormErr('');
+  var ok = true;
+  if (!v.company) { m7Err('SCompany', '公司不能为空'); ok = false; }
+  else if (v.company.length > 100) { m7Err('SCompany', '公司最多 100 字'); ok = false; }
+  if (!v.position) { m7Err('SPosition', '岗位不能为空'); ok = false; }
+  else if (v.position.length > 100) { m7Err('SPosition', '岗位最多 100 字'); ok = false; }
+  if (!v.happened_at) { m7Err('SHappened', '请选择面试时间'); ok = false; }
+  if (!ok) return;
+  var payload, changed = 0;
+  if (!e.id) {
+    payload = v;
+  } else {
+    payload = { id: e.id };
+    Object.keys(v).forEach(function (k) {
+      if (String(v[k] == null ? '' : v[k]) !== String(base[k] == null ? '' : base[k])) { payload[k] = v[k]; changed++; }
+    });
+    if (!changed) { m7Done(); m7CloseModals(); toast('没有改动，未提交'); return; }
+  }
+  if (m7BusyGuard()) return;
+  API.ivUpsertSession(payload).then(function (r) {
+    m7Done();
+    m7CloseModals();
+    var id = (r && r.id) || e.id;
+    toast(e.id ? '场次已保存' : '已创建面试场次');
+    return m7Load(true).then(function () {
+      if (id) { ZO_M7.view = { kind: 'session', id: id, tag: null }; m7RenderSession(id); }
+      else m7RenderList();
+    });
+  }).catch(m7Fail);
+}
+
+function m7SaveQuestion() {
+  var e = ZO_M7.edit || {};
+  if (e.kind !== 'question') return;
+  var text = m7Val('QQuestion').trim();
+  m7Err('QQuestion', ''); m7FormErr('');
+  if (!text) { m7Err('QQuestion', '问题正文不能为空'); return; }
+  if (text.length > 5000) { m7Err('QQuestion', '问题正文 1–5000 字，当前 ' + text.length + ' 字'); return; }
+  var payload = {
+    question: text, intent: m7Val('QIntent').trim(),
+    speakable: m7Val('QSpeak') || '未练',
+    thread_topic: m7Val('QThread').trim(),
+    prev_question_id: m7Val('QPrev') || null
+  };
+  if (e.id) payload.id = e.id; else payload.session_id = e.session;
+  if (m7BusyGuard()) return;
+  API.ivUpsertQuestion(payload).then(function (r) {
+    m7Done();
+    m7CloseModals();
+    var qid = (r && r.id) || e.id;
+    toast(e.id ? '问题已保存' : '已添加问题');
+    return m7Load(true).then(function () {
+      var sid = (r && r.session_id) || e.session;
+      if (ZO_M7.view.kind === 'question' && qid) { m7RenderQuestion(qid, sid); }
+      else if (sid) { ZO_M7.view = { kind: 'session', id: sid, tag: null }; m7RenderSession(sid); }
+    });
+  }).catch(m7Fail);
+}
+
+function m7SaveAnswer() {
+  var e = ZO_M7.edit || {};
+  if (e.kind !== 'answer') return;
+  var qq = ZO_M7.question;
+  if (!qq) { m7CloseModals(); return; }
+  var type = m7Val('AVersion') || '原始';
+  var content = m7Val('AContent');
+  var std = m7Checked('AStandard');
+  if (m7BusyGuard()) return;
+  /* 8.2 §七：保存正文与「设为此题标准答案」是两件事——先 upsert 拿到 answer id，再调 set_standard；
+     upsert 返回体就是 interview_answers 全列（含 id），所以这里能精确标到刚保存的这一条 */
+  API.ivUpsertAnswer({ question_id: qq.id, version_type: type, content: content }).then(function (r) {
+    if (std && r && r.id) return API.ivSetStandard(qq.id, r.id).then(function () { return r; });
+    if (std && !(r && r.id)) return API.ivUpsertAnswer({ question_id: qq.id, version_type: type, content: content, is_standard: true }).then(function (r2) { return r2 || r; });
+    return r;
+  }).then(function (r) {
+    m7Done();
+    m7CloseModals();
+    if (std) ZO_M7.stdVer = type;
+    toast(type + '回答已保存' + (std ? '，并设为标准答案' : '') +
+      (r && r.clearedStandards ? ('（清掉 ' + r.clearedStandards + ' 条旧标准标记）') : ''));
+    return m7Load(true).then(function () { m7RenderQuestion(qq.id); });
+  }).catch(m7Fail);
+}
+
+function m7SaveTag() {
+  var e = ZO_M7.edit || {};
+  if (e.kind !== 'tag') return;
+  var name = m7Val('TagName').trim();
+  m7Err('TagName', ''); m7FormErr('');
+  if (!name) { m7Err('TagName', '标签名不能为空'); return; }
+  if (name.length > 40) { m7Err('TagName', '标签名不超过 40 字'); return; }
+  if (m7BusyGuard()) return;
+  API.ivTagAdd(e.object, e.id, name).then(function () {
+    m7Done();
+    m7CloseModals();
+    toast('已加标签「' + name + '」');
+    return m7Load(true).then(function () { m7RepaintCurrent(); });
+  }).catch(m7Fail);
+}
+function m7DetachTag(name) {
+  var e = ZO_M7.edit || {};
+  if (e.kind !== 'tag') return;
+  var tag = String(name || m7Val('TagName') || '').trim();
+  if (!tag) { m7Err('TagName', '先填写或点选要解除的标签'); return; }
+  if (m7BusyGuard()) return;
+  API.ivTagDetach(e.object, e.id, tag).then(function () {
+    m7Done();
+    m7CloseModals();
+    toast('已解除标签「' + tag + '」');
+    return m7Load(true).then(function () { m7RepaintCurrent(); });
+  }).catch(m7Fail);
+}
+
+function m7SaveRel() {
+  var e = ZO_M7.edit || {};
+  if (e.kind !== 'rel') return;
+  var qq = ZO_M7.question;
+  if (!qq) { m7CloseModals(); return; }
+  var node = m7Val('RelNode'), note = m7Val('RelNote').trim(), type = m7Val('RelType') || '面试考察记录';
+  m7Err('RelNode', ''); m7Err('RelNote', ''); m7FormErr('');
+  var ok = true;
+  if (!node) { m7Err('RelNode', '请选择一个知识节点'); ok = false; }
+  if (!note) { m7Err('RelNote', '关联说明不能为空'); ok = false; }
+  if (!ok) return;
+  if (m7BusyGuard()) return;
+  API.ivRelCreate(qq.id, node, type, note).then(function (r) {
+    m7Done();
+    m7CloseModals();
+    toast(r && r.duplicate ? ('这条关联已存在（说明只存一份）：' + note) : ('已建立「' + type + '」关联'));
+    return m7Load(true).then(function () { m7RenderQuestion(qq.id); });
+  }).catch(m7Fail);
+}
+
+/* ---------- 重新画当前视图（标签变化后不必重新导航） ---------- */
+function m7RepaintCurrent() {
+  var v = ZO_M7.view || {};
+  if (v.kind === 'session' && v.id) m7RenderSession(v.id);
+  else if (v.kind === 'question' && v.id) m7RenderQuestion(v.id);
+  else if (v.kind === 'compare') m7RenderCompare(v.tag);
+  else m7RenderList();
+}
+
+/* ---------- 归档导出（P2）：一条场次一颗文件，字段名不含任何评分口径 ---------- */
+function m7ExportSession(id) {
+  var s = ZO_M7.session;
+  if (!s || String(s.id) !== String(id)) { toast('场次数据未就绪，刷新后再导出'); return; }
+  var qs = ZO_M7.questions || [];
+  var payload = {
+    kind: 'interview-session', version: 1, exportedAt: new Date().toISOString(),
+    session: {
+      company: s.company, industry: s.industry, position: s.position, round: s.round,
+      happenedAt: s.happened_at, result: s.result, myChoice: s.my_choice,
+      reviewFocus: s.review_focus, reviewHighlight: s.review_highlight,
+      reviewWeak: s.review_weak, reviewFit: s.review_fit,
+      tags: (s.tags || []).map(function (t) { return t && t.name != null ? t.name : t; }),
+      questionCount: Number(s.question_count || 0), linkedQuestionCount: Number(s.linked_question_count || 0)
+    },
+    questions: qs.map(function (x) {
+      return {
+        seq: x.seq, question: x.question, intent: x.intent, speakable: x.speakable,
+        threadTopic: x.thread_topic, prevQuestionSeq: (qs.filter(function (y) { return y.id === x.prev_question_id; })[0] || {}).seq || null,
+        originalAnswer: x.original_answer || null, upgradeAnswer: x.upgrade_answer || null,
+        isStandard: !!x.standard_answer_id, relationCount: Number(x.relation_count || 0),
+        tags: (x.tags || []).map(function (t) { return t && t.name != null ? t.name : t; })
+      };
+    })
+  };
+  try {
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    var url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = '面试归档_' + (s.company || '未填公司') + '_' + (m7date(s.happened_at) || '未填时间') + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 1200);
+    toast('已导出本场次归档 JSON（' + qs.length + ' 题）');
+  } catch (err) { toast('导出失败：' + ((err && err.message) || err)); }
+}
+
+/* ---------- 同类问题对比的标签选择（复用 Tag 弹窗，不额外造第六个弹窗） ---------- */
+function m7TagPool() {
+  var pool = [];
+  function take(list) {
+    (list || []).forEach(function (o) {
+      (o.tags || []).forEach(function (t) {
+        var n = t && t.name != null ? t.name : t;
+        if (n && pool.indexOf(n) < 0) pool.push(n);
+      });
+    });
+  }
+  take(ZO_M7.sessions); take(ZO_M7.questions);
+  return pool;
+}
+function m7OpenCmpPicker() {
+  var pool = m7TagPool();
+  ZO_M7.edit = { kind: 'cmp' };
+  if (!pool.length) { toast('还没有可用于对比的标签：先给问题加标签'); return; }
+  var body = '<p class="zf-iv-formhint" style="margin:0 0 8px">选一个标签，把不同场次里同标签的问题并排看（超过 4 场自动改成纵向时间轴）。</p>' +
+    '<div class="zf-iv-tags">' + pool.map(function (n) {
+      return '<button type="button" class="zf-iv-chip" data-m7-act="cmp-tag" data-m7-val="' + m7e(n) + '">' + m7e(n) + '</button>';
+    }).join('') + '</div>';
+  m7OpenModal('Tag', '同类问题对比 · 选择标签', body, '<button type="button" class="btn" data-m7-act="close-modal">取消</button>');
+}
+
+/* ---------- 动作分发（document 捕获层统一入口） ---------- */
+function m7Act(act, el) {
+  var id = (el && el.dataset) ? (el.dataset.m7Id || '') : '';
+  var val = (el && el.dataset) ? (el.dataset.m7Val || '') : '';
+  switch (act) {
+    case 'open-list': return m7OpenList();
+    case 'open-session': return id ? m7OpenSession(id) : null;
+    case 'open-question': return id ? m7OpenQuestion(id, ZO_M7.session && ZO_M7.session.id) : null;
+    case 'open-node': return id ? openNode(id) : null;
+    case 'go-knowledge': return nav('knowledge');
+    case 'cmp-tag':
+      if (val) return m7OpenCompare(val);
+      return m7OpenCmpPicker();
+
+    case 'new-session': return m7OpenSessionModal();
+    case 'edit-session': return m7OpenSessionModal(id || (ZO_M7.session && ZO_M7.session.id));
+    case 'ask-del-session':
+      ZO_M7.confirmDel = id || (ZO_M7.session && ZO_M7.session.id);
+      if (ZO_M7.session) m7PaintSession(ZO_M7.session, ZO_M7.questions || []);
+      return null;
+    case 'cancel-del':
+      ZO_M7.confirmDel = null;
+      if (ZO_M7.session) m7PaintSession(ZO_M7.session, ZO_M7.questions || []);
+      return null;
+    case 'confirm-del-session':
+      return m7DeleteSession(id || ZO_M7.confirmDel);
+    case 'restore-session': return m7RestoreSession(id);
+    case 'export-session': return m7ExportSession(id || (ZO_M7.session && ZO_M7.session.id));
+
+    case 'new-question': return m7OpenQuestionModal(id || (ZO_M7.session && ZO_M7.session.id));
+    case 'edit-question':
+      return m7OpenQuestionModal(ZO_M7.session ? ZO_M7.session.id : null, id);
+    case 'ask-del-question': {
+      var acts = el.parentNode;
+      if (!acts) return null;
+      if (!acts.dataset.m7Prev) acts.dataset.m7Prev = acts.innerHTML;
+      acts.innerHTML = '<button type="button" class="zf-iv-chip on" data-m7-act="confirm-del-question" data-m7-id="' + m7e(id) + '">确认删除</button>' +
+        '<button type="button" class="zf-iv-chip" data-m7-act="cancel-del-question">取消</button>';
+      return null;
+    }
+    case 'cancel-del-question': {
+      var box = el.parentNode;
+      if (box && box.dataset.m7Prev) { box.innerHTML = box.dataset.m7Prev; delete box.dataset.m7Prev; }
+      return null;
+    }
+    case 'confirm-del-question': return m7DeleteQuestion(id);
+
+    case 'toggle-result': {
+      var arr = ZO_M7.filters.result || [];
+      var i = arr.indexOf(val);
+      if (i >= 0) arr.splice(i, 1); else arr.push(val);
+      ZO_M7.filters.result = arr;
+      ZO_M7.search = null;
+      return m7RenderList();
+    }
+    case 'clear-filter':
+      ZO_M7.filters = { company: '', time: 'all', from: '', to: '', result: [], kw: '' };
+      ZO_M7.search = null;
+      return m7RenderList();
+    case 'search': {
+      var kw = (q('#zoIvSearchInput') || {}).value || '';
+      ZO_M7.filters.kw = kw;
+      if (!kw.trim()) { ZO_M7.search = null; return m7RenderList(); }
+      return m7DoSearch(kw);
+    }
+    case 'clear-search':
+      ZO_M7.search = null; ZO_M7.filters.kw = '';
+      return m7RenderList();
+    case 'toggle-trash':
+      ZO_M7.expanded.__trash = !ZO_M7.expanded.__trash;
+      return m7PaintTrash();
+    case 'fold': {
+      var p = q('p', el.parentNode);
+      var on = el.classList.toggle('on');
+      if (p) p.classList.toggle('zf-iv-open', on);
+      el.textContent = on ? '收起' : '展开';
+      return null;
+    }
+
+    case 'add-tag': return m7OpenTagModal(el.dataset.m7Obj || 'session', id);
+    case 'pick-tag': { var inp = q('#zoIvTagName'); if (inp) { inp.value = val; inp.focus(); } return null; }
+    case 'detach-tag': return m7DetachTag(val);
+    case 'save-tag': return m7SaveTag();
+
+    case 'new-rel': return m7OpenRelModal();
+    case 'save-rel': return m7SaveRel();
+    case 'del-rel': {
+      if (!el.dataset.m7Prev) el.dataset.m7Prev = el.textContent;
+      el.textContent = '确认解除';
+      el.className = 'zf-iv-chip on';
+      el.setAttribute('data-m7-act', 'del-rel-confirm');
+      return null;
+    }
+    case 'del-rel-confirm': return m7DeleteRel(id);
+
+    case 'set-standard': return m7SetStandard(el.dataset.m7Ver || '原始');
+    case 'set-speak': return m7SetSpeak(val);
+    case 'save-thread': return m7SaveThread();
+    case 'edit-answer': return m7OpenAnswerModal(el.dataset.m7Ver || '原始');
+    case 'save-answer': return m7SaveAnswer();
+    case 'save-session': return m7SaveSession();
+    case 'save-question': return m7SaveQuestion();
+    case 'close-modal': return m7CloseModals();
+    default: return null;
+  }
+}
+
+/* ---------- 删除 / 恢复 / 关系 / 状态写入 ---------- */
+function m7DeleteSession(id) {
+  if (!id) return null;
+  if (m7BusyGuard()) return null;
+  API.ivDelete('session', id).then(function () {
+    m7Done();
+    ZO_M7.confirmDel = null;
+    ZO_M7.view = { kind: 'list', id: null, tag: null };
+    toast('场次已移入回收站，30 天内可在「已删除」里恢复');
+    try { history.replaceState(null, '', '#interviews'); } catch (e) {}
+    return m7Load(true).then(function () { m7RenderList(); });
+  }).catch(function (e) { m7Done(); toast('删除失败：' + m7ServerMsg(e)); });
+  return null;
+}
+function m7DeleteQuestion(id) {
+  if (!id) return null;
+  if (m7BusyGuard()) return null;
+  API.ivDelete('question', id).then(function () {
+    m7Done();
+    toast('问题已删除，本场问题数 −1');
+    var sid = ZO_M7.session && ZO_M7.session.id;
+    if (ZO_M7.view.kind === 'question') { ZO_M7.view = { kind: 'session', id: sid, tag: null }; }
+    return m7Load(true).then(function () { if (sid) m7RenderSession(sid); else m7RenderList(); });
+  }).catch(function (e) { m7Done(); toast('删除失败：' + m7ServerMsg(e)); });
+  return null;
+}
+function m7RestoreSession(id) {
+  if (!id) return null;
+  if (m7BusyGuard()) return null;
+  API.ivRestore('session', id).then(function (r) {
+    m7Done();
+    toast(r && r.questionsRestored ? ('已恢复场次与 ' + r.questionsRestored + ' 个问题') : '已恢复该场次');
+    return m7Load(true).then(function () { m7RenderList(); });
+  }).catch(function (e) { m7Done(); toast('恢复失败：' + m7ServerMsg(e)); });
+  return null;
+}
+function m7DeleteRel(id) {
+  if (!id) return null;
+  if (m7BusyGuard()) return null;
+  var qid = ZO_M7.question && ZO_M7.question.id;
+  API.ivRelRemove(id).then(function () {
+    m7Done();
+    toast('已解除这条关联');
+    return m7Load(true).then(function () { if (qid) m7RenderQuestion(qid); });
+  }).catch(function (e) { m7Done(); toast('解除失败：' + m7ServerMsg(e)); });
+  return null;
+}
+function m7SetStandard(ver) {
+  var qq = ZO_M7.question;
+  if (!qq) return null;
+  var text = ver === '原始' ? (qq.original_answer || '') : (qq.upgrade_answer || '');
+  if (!text) { toast('这一版还没有正文，先补一条再设为标准答案'); return null; }
+  if (m7BusyGuard()) return null;
+  /* 视图只暴露 standard_answer_id，answer id 拿不到（SQL #17 缺口）：
+     先按 (question_id, version_type) 回传同一段正文做 upsert 拿到 id，再调 set_standard 标这一条，
+     绝不拿空正文覆盖已有内容 */
+  API.ivUpsertAnswer({ question_id: qq.id, version_type: ver, content: text }).then(function (r) {
+    if (r && r.id) return API.ivSetStandard(qq.id, r.id).then(function () { return r; });
+    return API.ivUpsertAnswer({ question_id: qq.id, version_type: ver, content: text, is_standard: true });
+  }).then(function (r) {
+    m7Done();
+    ZO_M7.stdVer = ver;
+    toast('已把「' + ver + '」设为标准答案' + (r && r.clearedStandards ? ('，清掉 ' + r.clearedStandards + ' 条旧标记') : ''));
+    return m7Load(true).then(function () { m7RenderQuestion(qq.id); });
+  }).catch(function (e) { m7Done(); toast('设置失败：' + m7ServerMsg(e)); });
+  return null;
+}
+function m7SetSpeak(val) {
+  var qq = ZO_M7.question;
+  if (!qq || !val) return null;
+  var db = M7_SPEAK_DB[val] || val;
+  if (m7BusyGuard()) return null;
+  API.ivUpsertQuestion({ id: qq.id, speakable: db }).then(function () {
+    m7Done();
+    toast('可讲状态已改为「' + val + '」');
+    return m7Load(true).then(function () { m7RenderQuestion(qq.id); });
+  }).catch(function (e) { m7Done(); toast('保存失败：' + m7ServerMsg(e)); });
+  return null;
+}
+function m7SaveThread() {
+  var qq = ZO_M7.question;
+  if (!qq) return null;
+  var t = m7Val('Thread').trim();
+  var prev = m7Val('Prev') || null;
+  if (m7BusyGuard()) return null;
+  API.ivUpsertQuestion({ id: qq.id, thread_topic: t, prev_question_id: prev }).then(function () {
+    m7Done();
+    toast('串题已保存' + (t ? ('（主题：' + t + '）') : '（已清空主题）'));
+    return m7Load(true).then(function () { m7RenderQuestion(qq.id); });
+  }).catch(function (e) { m7Done(); toast('保存失败：' + m7ServerMsg(e)); });
+  return null;
+}
+function m7DoSearch(kw) {
+  if (!kw.trim()) return null;
+  if (ZO_M7.busy) return null;
+  ZO_M7.busy = true;
+  API.ivSearch(kw.trim()).then(function (r) {
+    m7Done();
+    ZO_M7.search = r || { items: [], total: 0, query: kw };
+    m7RenderList();
+  }).catch(function (e) {
+    m7Done();
+    ZO_M7.search = { items: [], total: 0, query: kw, err: m7ServerMsg(e) };
+    m7RenderList();
+  });
+  return null;
+}
+
+/* ---------- 空态：V3 没有目标问题 ---------- */
+function m7PaintQuestionEmpty() {
+  var host = m7Shell('q');
+  if (!host) return;
+  host.innerHTML = '<div class="zf-iv-detail"><div class="zf-iv-crumb"><span class="zf-iv-link" data-m7-act="open-list">← 返回面试场次</span></div>' +
+    '<div class="zf-iv-empty"><strong>还没有选中的面试问题</strong>从面试库点进某一场、再点其中一题，这里会显示原始回答、升级版回答与关联知识节点。' +
+    '<div style="margin-top:8px"><button type="button" class="zf-iv-chip" data-m7-act="open-list">去面试库</button></div></div></div>';
+}
+
+/* ================= 节点页「★项目与面试」组 ================= */
+function zoM7NodeGroupPaint() {
+  var nodeId = current.nodeId;
+  var box = q('#block-relations');
+  if (!nodeId || !box) return;
+  var old = q('#zoM7NodeGroup');
+  if (old && old.parentNode) old.parentNode.removeChild(old);
+  var host = document.createElement('div');
+  host.id = 'zoM7NodeGroup';
+  host.className = 'zf-iv-sec zf-iv-nodegrp';
+  host.innerHTML = '<h3>★ 项目与面试<span class="zf-iv-badge">读取中</span></h3>';
+  var anchor = q('.relation-grid', box);
+  if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(host, anchor.nextSibling);
+  else box.appendChild(host);
+  API.ivRelationsByNode(nodeId).then(function (rs) {
+    var list = rs || [];
+    var html = '<h3>★ 项目与面试<span class="zf-iv-badge">' + list.length + ' 条面试考察记录</span>' +
+      '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="open-list">去面试库</button></h3>';
+    if (!list.length) {
+      html += '<div class="zf-iv-empty"><strong>这个节点还没有被面试考察过</strong>在面试库的问题页把题挂到本节点，这里会出现「面试考察记录」。</div>';
+    } else {
+      html += '<div class="zf-iv-qlist">';
+      list.forEach(function (r) {
+        html += '<div class="zf-iv-qrow" role="button" tabindex="0" data-m7-act="open-question" data-m7-id="' + m7e(r.question_id) + '">' +
+          '<div class="zf-iv-seq">' + m7e(r.seq) + '</div>' +
+          '<div class="zf-iv-qmain"><p>' + m7e(r.question || '') + '</p>' +
+          '<div class="zf-iv-tags"><span class="zf-iv-badge">' + m7e(r.company || '') + (r.position ? ' · ' + m7e(r.position) : '') + '</span>' +
+          '<span class="zf-iv-badge">' + m7e(m7date(r.happened_at)) + '</span>' +
+          (r.note ? '<span class="zf-iv-badge outline">' + m7e(r.note) + '</span>' : '') + '</div></div></div>';
+      });
+      html += '</div>';
+    }
+    host.innerHTML = html;
+  }).catch(function (e) {
+    host.innerHTML = '<h3>★ 项目与面试<span class="zf-iv-badge red">暂不可读</span></h3>' +
+      '<div class="zf-iv-empty"><strong>面试考察记录读取失败</strong>' + m7e(m7ServerMsg(e)) +
+      '<div>（需要先执行 SQL #14 的 v_interview_relations 授权）</div></div>';
+  });
+}
+
+/* ================= BUG-135：区块来源页码 ================= */
+/* 阅读态：有页码就在内容下方挂一枚只读标记；编辑态：换成可输入的页码行。
+   两者都放在 .block-content 之外（contentEditable 里塞 input 会被当正文序列化）。 */
+function zoB135Block(nodeId, blockId) {
+  var list = (D.blocks && D.blocks[nodeId]) || [];
+  return list.filter(function (b) { return String(b.id) === String(blockId); })[0] || null;
+}
+function zoB135PageOf(nodeId, blockId) {
+  var b = zoB135Block(nodeId, blockId);
+  return b && b.source_page != null ? String(b.source_page) : '';
+}
+function zoB135Clear(sec) {
+  qa('.zf-src-page, .zf-src-page-edit', sec).forEach(function (x) { if (x.parentNode) x.parentNode.removeChild(x); });
+}
+function zoB135Paint(sectionSel, block) {
+  var sec = typeof sectionSel === 'string' ? q(sectionSel) : sectionSel;
+  if (!sec) return;
+  var content = q('#understandingContent', sec) || q('.block-content', sec);
+  if (!content || !content.parentNode) return;
+  var old = q('.zf-src-page', content.parentNode);
+  if (old && old.parentNode) old.parentNode.removeChild(old);
+  var page = block && block.source_page != null ? String(block.source_page).trim() : '';
+  if (!page) return;
+  var tag = document.createElement('div');
+  tag.className = 'zf-src-page';
+  tag.innerHTML = '<span class="badge outline">来源页码 P.' + m7e(page) + '</span>';
+  content.parentNode.insertBefore(tag, content.nextSibling);
+}
+function zoB135MaskedCount() { return 0; }
+/* 进入 / 退出编辑态：为每个绑定了区块标识的区块挂一行页码输入 */
+function zoB135EditMode(editing) {
+  var nodeId = current.nodeId;
+  qa('#page-knowledge .knowledge-block').forEach(function (sec) {
+    zoB135Clear(sec);
+    if (!editing || !nodeId) return;
+    var content = q('#understandingContent', sec) || q('.block-content', sec);
+    if (!content || !content.parentNode) return;
+    var bid = content.dataset.blockId;
+    if (!bid) return;
+    var cur = zoB135PageOf(nodeId, bid);
+    var row = document.createElement('div');
+    row.className = 'zf-src-page-edit';
+    row.innerHTML = '<label><span>来源页码</span><input type="text" inputmode="numeric" maxlength="20" data-b135-page="' + m7e(bid) + '" value="' + m7e(cur) + '" placeholder="例如 12 或 12-14"></label>' +
+      '<small>选填；只在这次保存时写入 blocks.source_page</small>';
+    content.parentNode.insertBefore(row, content.nextSibling);
+  });
+}
+/* 收集本次改动的页码：只提交与库内不一致且有值的行（清空 = 传空串，服务端按空写 null） */
+function zoB135Collect(nodeId, out) {
+  qa('#page-knowledge .zf-src-page-edit input[data-b135-page]').forEach(function (inp) {
+    var bid = inp.dataset.b135Page;
+    if (!bid) return;
+    var v = String(inp.value == null ? '' : inp.value).trim();
+    if (v === zoB135PageOf(nodeId, bid)) return;
+    out.push(API.blockSourcePageSet(bid, v).then(function () { return { ok: true, id: bid, page: v }; })
+      .catch(function (e) { return { ok: false, id: bid, page: v, err: e }; }));
+  });
+}
+
+/* ================= 初始化 ================= */
+function zoM7ClickEntry(el) {
+  var actEl = el.closest ? el.closest('[data-m7-act]') : null;
+  if (!actEl) return false;
+  m7Act(actEl.dataset.m7Act, actEl);
+  return true;
+}
+function zoM7Init() {
+  try { m7Style(); } catch (e) { console.warn('M7 样式注入失败：' + ((e && e.message) || e)); }
+  try { m7ModalInit(); } catch (e) { console.warn('M7 弹窗初始化失败：' + ((e && e.message) || e)); }
+
+  /* 捕获层优先：比 index.html 的 data-route / data-open / data-toast 先拿到点击 */
+  DELEGATED.unshift.apply(DELEGATED, [
+    ['[data-m7-act]', function (el) { m7Act(el.dataset.m7Act, el); }],
+    ['#compareAnswersBtn', function () { m7OpenCmpPicker(); }],
+    ['[data-open="interviewModal"]', function () { m7OpenSessionModal(); }],
+    ['#standardAnswerBtn', function () { toast('请在下方「回答版本」里逐条设置标准答案'); }],
+    ['[data-route="interviews"]', function () { m7OpenList(); }]
+  ]);
+
+  /* Enter / Space 走同一条动作链（卡片与问题行都是 role=button） */
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var t = e.target;
+    var el = (t && t.closest) ? t.closest('[data-m7-act]') : null;
+    if (!el) return;
+    if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
+    e.preventDefault();
+    m7Act(el.dataset.m7Act, el);
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    if (!e.target || e.target.id !== 'zoIvSearchInput') return;
+    e.preventDefault();
+    m7DoSearch(e.target.value || '');
+  }, true);
+
+  /* 筛选下拉 / 日期：change 不算点击，单独接管 */
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t || !t.dataset || !t.dataset.m7Filter) return;
+    var k = t.dataset.m7Filter;
+    ZO_M7.filters[k] = t.value;
+    ZO_M7.search = null;
+    if (k === 'time' && t.value !== 'custom') { ZO_M7.filters.from = ''; ZO_M7.filters.to = ''; }
+    m7RenderList();
+  }, true);
+
+  /* 导航包装：M7 的四个视图都在冻结路由之内，靠 view + intent 决定画哪一张 */
+  var U = window.ZF_UI;
+  if (U && U.navigate && !U.__zoM7Wrapped) {
+    var orig = U.navigate;
+    var wrapped = function (route) {
+      var intent = (ZO_M7.intent && ZO_M7.intent.route === route) ? ZO_M7.intent : null;
+      if (intent) ZO_M7.intent = null;
+      var r = orig.call(U, route);
+      try {
+        if (route === 'interviews') {
+          if (intent) intent.fn();
+          else if (ZO_M7.view.kind !== 'list') { ZO_M7.view = { kind: 'list', id: null, tag: null }; m7RenderList(); }
+          else m7RenderList();
+        } else if (route === 'question-detail') {
+          if (intent) intent.fn();
+          else if (ZO_M7.view.kind === 'question' && ZO_M7.view.id) m7RenderQuestion(ZO_M7.view.id);
+          else m7PaintQuestionEmpty();
+        } else if (route === 'dashboard') {
+          setTimeout(function () { try { m7HomeCard(); } catch (e) {} }, 0);
+        } else if (route === 'knowledge') {
+          setTimeout(function () { try { zoM7NodeGroupPaint(); } catch (e) {} }, 0);
+        }
+      } catch (err) { console.error('M7 视图渲染失败：', err); }
+      return r;
+    };
+    wrapped.__zoM7Wrapped = true;
+    U.navigate = wrapped;
+  }
+
+  /* 首页卡片 + 首屏装载 */
+  setTimeout(function () {
+    try { m7HomeCard(); } catch (e) {}
+    m7Load(true).catch(function () {});
+  }, 0);
+
+  document.addEventListener('zf:node-open', function () { setTimeout(function () { try { zoM7NodeGroupPaint(); } catch (e) {} }, 0); });
+}
+
+/* 深链：/interviews、/interviews/{sessionId}、/interviews/q/{questionId}、/interviews/compare?tag= */
+function zoM7BootHash() {
+  var h = String(location.hash || '');
+  if (!h || h.indexOf('#interviews') !== 0) return false;
+  var rest = h.slice('#interviews'.length);
+  if (rest === '' || rest === '/') { m7OpenList(); return true; }
+  var mQ = rest.match(/^\/q\/([^/?#]+)/);
+  if (mQ) { m7OpenQuestion(decodeURIComponent(mQ[1])); return true; }
+  var mC = rest.match(/^\/compare(?:[?]tag=)?([^/?#]*)/);
+  if (mC) { m7OpenCompare(decodeURIComponent(mC[1] || '')); return true; }
+  var mS = rest.match(/^\/([^/?#]+)/);
+  if (mS) { m7OpenSession(decodeURIComponent(mS[1])); return true; }
+  m7OpenList();
+  return true;
+}
+
+window.ZF_M7 = {
+  openList: function () { m7OpenList(); },
+  openSession: function (id) { m7OpenSession(id); },
+  openQuestion: function (id) { if (!id) { m7OpenList(); return; } m7OpenQuestion(id); },
+  openCompare: function (tag) { m7OpenCompare(tag); },
+  bootHash: function () { try { return zoM7BootHash(); } catch (e) { console.warn(e); return false; } },
+  refresh: function () { return m7Load(true).then(function () { m7RepaintCurrent(); }); },
+  view: function () { return ZO_M7.view; },
+  nodeGroup: function () { try { zoM7NodeGroupPaint(); } catch (e) {} },
+  _state: ZO_M7
+};
+
   (function start() {
     ensureUiStyle();
     /* 批次十三：积压缺陷清理（全部运行时注入） */
@@ -8660,6 +10287,8 @@
       var origOpen = U.openModal.bind(U);
       U.openModal = function (id) { if (GATE.on) return; origOpen(id); };
     }
+    /* 批次四十一（M7）：初始化（须在 navigate 包装之后，M7 的包装要在最外层） */
+    try { zoM7Init(); } catch (e) { console.error('M7 初始化失败：', e); }
     // 命令面板打开时填充真实数据（原型静态结果已移除，只有真实搜索与真实节点）
     var cmd = q('#commandModal');
     if (cmd && window.MutationObserver) {
