@@ -2329,6 +2329,7 @@
       grid.innerHTML = '';
       D.relations.filter(function (r) { return r.from_node === n.id || r.to_node === n.id; }).forEach(function (r) {
         var el = card.cloneNode(true);
+        el.dataset.relId = r.id; /* 批次五十二（BUG-151）：编辑入口按 id 找回关系行 */
         var other = r.from_node === n.id ? (r.to_title || r.to_node) : (r.from_title || r.from_node);
         set(el, '.relation-copy strong', other);
         set(el, '.relation-copy small', zoDirPrefix(r) + r.type + ' · ' + (r.note || '双向同步'));
@@ -2365,6 +2366,7 @@
       list.innerHTML = '';
       rows.forEach(function (r) {
         var el = tpl.cloneNode(true);
+        el.dataset.relId = r.id; /* 批次五十二（BUG-151） */
         var me = r.from_node === current.nodeId ? r.to_title : r.from_title;
         set(el, 'strong', me || (r.from_node === current.nodeId ? r.to_title : r.from_title));
         set(el, 'p', r.note || '（无说明）');
@@ -2395,6 +2397,7 @@
           list6.innerHTML = '';
           inbound.forEach(function (r) {
             var el6 = tpl6.cloneNode(true);
+            el6.dataset.relId = r.id; /* 批次五十二（BUG-151） */
             set(el6, 'strong', r.from_title || '（来源节点）');
             set(el6, 'p', r.note || '（无说明）');
             set(el6, 'small', '← 引自 ' + (r.from_number ? r.from_number + ' ' : '') + (r.from_title || '') + ' · ' + (r.type || '') + ' · ' + when(r.created_at));
@@ -4381,6 +4384,8 @@
       else { var m = q('#relationModal'); if (m) m.hidden = false; }
     },
     '#saveRelationBtn': function () {
+      /* 批次五十二：关联保存链路整体移交 mod-it14（目标类型解析 / 可信度与补充信息落库 / 待连接写入 / 幂等提示） */
+      if (window.ZF_REL52 && window.ZF_REL52.save) { window.ZF_REL52.save(); return; }
       if (!current.nodeId || !nodeById(current.nodeId)) { toast('请先选择一个节点，再建立关联'); return; }
       var target = val('#relationTarget'), desc = val('#relationDesc'), type = q('#relationType') ? q('#relationType').value : '上游依赖';
       if (!target || !desc) { toast('目标对象与关联说明均为必填'); return; }
@@ -10358,7 +10363,8 @@ window.ZF_M7 = {
   var ZF_MOD_FILES = [
     'core',
     'it04', 'it05', 'it13',                     /* A：零 SQL */
-    'it02', 'it03', 'it10', 'it11', 'it12'      /* B：SQL #19 配套，缺 SQL 时模块内优雅降级提示 */
+    'it02', 'it03', 'it10', 'it11', 'it12',     /* B：SQL #19 配套，缺 SQL 时模块内优雅降级提示 */
+    'it14'                                      /* 批次五十二：关联写入链路 6 条（SQL #22 配套，缺 SQL 时优雅降级） */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

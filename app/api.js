@@ -189,7 +189,22 @@
     restoreNode: function (id) { return call('fn_node_restore', { p_node: id }); },
 
     createRelation: function (o) {
-      return call('fn_relation_create', { p_from: o.from, p_to: o.to, p_type: o.type, p_note: o.note || '' });
+      /* 批次五十二（BUG-147/152）：p_extra 带默认值，SQL #22 前后都兼容（未执行时白名单拒绝由调用方降级） */
+      return call('fn_relation_create', { p_from: o.from, p_to: o.to, p_type: o.type, p_note: o.note || '', p_extra: o.extra || {} });
+    },
+    /* 批次五十二（BUG-149/151）：说明更新（带 expect 并发保护）与扩展字段补充 */
+    updateRelation: function (id, note, expectNote) {
+      return call('fn_relation_update', { p_relation: id, p_note: String(note == null ? '' : note), p_expect_note: expectNote == null ? null : String(expectNote) });
+    },
+    relationExtraSet: function (id, extra) {
+      return call('fn_relation_extra_set', { p_relation: id, p_extra: extra || {} });
+    },
+    /* 批次五十二（BUG-146）：待连接写入口（SQL #22 fn_link_create；未执行时 PGRST202 由调用方降级提示） */
+    linkCreate: function (o) {
+      return call('fn_link_create', {
+        p_from: o.from, p_target_text: o.targetText, p_type: o.type,
+        p_note: o.note || '', p_extra: o.extra || {}
+      });
     },
     deleteRelation: function (id) { return call('fn_relation_delete', { p_relation: id }); },
 
