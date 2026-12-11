@@ -2330,6 +2330,8 @@
       D.relations.filter(function (r) { return r.from_node === n.id || r.to_node === n.id; }).forEach(function (r) {
         var el = card.cloneNode(true);
         el.dataset.relId = r.id; /* 批次五十二（BUG-151）：编辑入口按 id 找回关系行 */
+        /* 批次五十三（BUG-153 / ARCH-14）：卡片可点——点击跳对端节点（data-rel-open 捕获委托，openNode 自带脏检查） */
+        el.dataset.relOpen = r.from_node === n.id ? r.to_node : r.from_node;
         var other = r.from_node === n.id ? (r.to_title || r.to_node) : (r.from_title || r.from_node);
         set(el, '.relation-copy strong', other);
         set(el, '.relation-copy small', zoDirPrefix(r) + r.type + ' · ' + (r.note || '双向同步'));
@@ -2351,6 +2353,42 @@
 
   /* ---------- 关联枢纽 ---------- */
   var GROUP_OF = { '上游依赖': 0, '下游延伸': 1, '对比辨析': 2, '跨模块协同': 2, '矛盾待裁决': 3, '实战案例应用': 4, '面试考察记录': 4 };
+  /* ---------- 批次五十三：关联展示三连修（BUG-153/154/148） ---------- */
+  /* 六组标题与 index.html 静态顺序一致；不读 h3 文本（入边组 h3 会内嵌计数 small，文本会被污染） */
+  var REL_GROUP_TITLES = ['上游依赖', '下游延伸', '跨模块 / 对比', '矛盾待裁决', '项目与面试', '被引用'];
+  /* BUG-148（ARCH-06）：空组占位条目——纯展示、不可点；模板由 tmpl() 经 TPL_CACHE 缓存，占位元素不会污染模板 */
+  function zoRelEmptyItem(title) {
+    var d = document.createElement('div');
+    d.className = 'zf-rel-empty';
+    d.setAttribute('aria-disabled', 'true');
+    d.textContent = '暂无' + (title || '该类型');
+    return d;
+  }
+  /* 运行时样式（index.html 冻结不动）：空态条目 + 可点条目游标 */
+  (function () {
+    if (q('#zfRel53Style')) return;
+    var st = document.createElement('style');
+    st.id = 'zfRel53Style';
+    st.textContent = '.zf-rel-empty{color:var(--muted);font-size:12px;padding:10px 12px;border:1px dashed var(--line,#e5e7eb);border-radius:10px;cursor:default;}'
+      + '.relation-list-item[data-rel-open],.relation-card[data-rel-open]{cursor:pointer;}';
+    (document.head || document.documentElement).appendChild(st);
+  })();
+  /* BUG-153（ARCH-14）：关联条目点击跳对端节点。独立捕获监听、复用 data-rel-open（不走 data-route/data-jump-node）：
+     条目内嵌交互控件（mod-it14 的「编辑说明」按钮等）优先——点在控件上既不跳转也不被本监听拦截，
+     事件继续冒泡到 mod-it14 自身的监听，两个行为互不吞并。openNode 自带编辑脏检查（BUG-076）。 */
+  document.addEventListener('click', function (e) {
+    if (GATE.on) return;
+    var t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('button,a,input,select,textarea,[contenteditable="true"]')) return;
+    var it = t.closest('[data-rel-open]');
+    if (!it) return;
+    e.preventDefault(); e.stopPropagation();
+    var nid = it.getAttribute('data-rel-open');
+    var hit = nid && nodeById(nid);
+    if (hit) { current.moduleId = hit.module_id; openNode(nid); }
+    else toast(ZO_NODE_GONE);
+  }, true);
   function renderRelations() {
     var groups = qa('#page-relations .relation-group');
     groups.forEach(function (g, i) {
@@ -2360,19 +2398,27 @@
       /* BUG-128（QA #418-1）：关联页必须只看「当前节点自己的关系」。旧实现只按关系分组过滤，
          0 关联节点也会把库里其他节点的关系全铺出来。与节点页、入边同一口径：from_node / to_node 命中当前节点。 */
       var rows = D.relations.filter(function (r) {
-        var mine = !current.nodeId || r.from_node === current.nodeId || r.to_node === current.nodeId;
+        /* 批次五十三（BUG-154 / ARCH-13）：有当前节点时类型组只收出边，入边统一归第六组「被引用」——
+           同一关系在一页内单处出现；无当前节点（总览视角）时入边组恒空，类型组保持全量不构成重复。 */
+        var mine = !current.nodeId || r.from_node === current.nodeId;
         return mine && GROUP_OF[r.type] === i;
       });
       list.innerHTML = '';
       rows.forEach(function (r) {
         var el = tpl.cloneNode(true);
         el.dataset.relId = r.id; /* 批次五十二（BUG-151） */
+        /* 批次五十三（BUG-153 / ARCH-14）：点击跳对端节点；剥掉模板自带的 data-route，
+           避免外壳通用导航只跳知识页不定位（与「点击不跳转/跳错」同根因） */
+        el.dataset.relOpen = (current.nodeId && r.from_node === current.nodeId) ? r.to_node : r.from_node;
+        el.removeAttribute('data-route');
         var me = r.from_node === current.nodeId ? r.to_title : r.from_title;
         set(el, 'strong', me || (r.from_node === current.nodeId ? r.to_title : r.from_title));
         set(el, 'p', r.note || '（无说明）');
         set(el, 'small', zoDirPrefix(r) + r.type + ' · ' + when(r.created_at));
         list.appendChild(el);
       });
+      /* 批次五十三（BUG-148 / ARCH-06）：空组补「暂无」空态文案，不再只挂计数 0 */
+      if (!rows.length) list.appendChild(zoRelEmptyItem(REL_GROUP_TITLES[i] || '该类型'));
       var sm = q('.relation-group-head small', g);
       if (sm) sm.textContent = String(rows.length);
     });
@@ -2392,17 +2438,23 @@
       var list6 = q('.relation-list', g6);
       if (list6) {
         var tpl6 = tmpl(list6);
-        var inbound = current.nodeId ? D.relations.filter(function (r) { return r.to_node === current.nodeId; }) : [];
+        /* 批次五十三（BUG-154 / ARCH-13）：入边只在本组出现；自环（from=to=当前节点）已按出边进类型组，此处排除避免双列 */
+        var inbound = current.nodeId ? D.relations.filter(function (r) { return r.to_node === current.nodeId && r.from_node !== current.nodeId; }) : [];
         if (tpl6) {
           list6.innerHTML = '';
           inbound.forEach(function (r) {
             var el6 = tpl6.cloneNode(true);
             el6.dataset.relId = r.id; /* 批次五十二（BUG-151） */
+            /* 批次五十三（BUG-153 / ARCH-14）：点击跳来源节点 */
+            el6.dataset.relOpen = r.from_node;
+            el6.removeAttribute('data-route');
             set(el6, 'strong', r.from_title || '（来源节点）');
             set(el6, 'p', r.note || '（无说明）');
             set(el6, 'small', '← 引自 ' + (r.from_number ? r.from_number + ' ' : '') + (r.from_title || '') + ' · ' + (r.type || '') + ' · ' + when(r.created_at));
             list6.appendChild(el6);
           });
+          /* 批次五十三（BUG-148 / ARCH-06）：入边组空态 */
+          if (!inbound.length) list6.appendChild(zoRelEmptyItem('被引用'));
         }
         var head6 = q('.relation-group-head', g6);
         if (head6) {
