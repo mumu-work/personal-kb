@@ -128,7 +128,32 @@
     batches: function () { return call('fn_batch_list', { p_limit: 30 }).then(list); },
     search: function (q) { return call('fn_search', { p_q: q }); },
 
+    /* ---------- 批次三十六（IT-01 / IT-07）：复习记录只读出口 + 到期清单 + 复习动作 ---------- */
+    /* 读：v_review_log（视图，不直连 review_log 表）；到期清单走只读函数 fn_review_due_list */
+    reviewLog: function (nodeId, limit) {
+      var n = Number(limit);
+      if (!isFinite(n) || n <= 0) n = 10;
+      n = Math.min(Math.floor(n), 100);
+      return read('v_review_log', 'select=*&node_id=eq.' + nodeId + '&order=reviewed_at.desc&limit=' + n);
+    },
+    reviewDue: function (limit, today) {
+      var n = Number(limit);
+      if (!isFinite(n) || n <= 0) n = 20;
+      n = Math.min(Math.floor(n), 100);
+      return call('fn_review_due_list', { p_today: today || null, p_limit: n });
+    },
+
     /* ---------- 写：全部走 fn_* ---------- */
+
+    /* 批次三十六（IT-01）：复习动作唯一写入口 = fn_review_add（security definer，逐条留痕 + 幂等键）。
+       p_result ∈ ok / fuzzy / fail / skipped / pause / resume / enqueue */
+    reviewAdd: function (nodeId, result, clientRequestId) {
+      return call('fn_review_add', {
+        p_node: nodeId,
+        p_result: String(result == null ? '' : result),
+        p_client_request_id: clientRequestId == null ? null : String(clientRequestId)
+      });
+    },
     revealBlock: function (id) { return call('fn_block_reveal', { p_block: id }); },
     setBlockSensitive: function (id, sensitive) {
       return call('fn_block_set_sensitive', { p_block: id, p_sensitive: !!sensitive });

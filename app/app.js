@@ -2329,6 +2329,8 @@
     try { zoBlockAlwaysEnsure(); } catch (e) { console.error(e); }
     /* 批次二十六（BUG-080）：节点页「来源资料」——读 v_node_materials，只放引用不复制正文 */
     try { zoNodeMaterialsRender(n.id); } catch (e) { console.error(e); }
+    /* 批次三十六（IT-01 / IT-07）：复习面板随节点重渲染（档位/到期/记录只读展示 + 复习动作） */
+    try { zoB36NodePanel(n.id); } catch (e) { console.error(e); }
   }
 
 
@@ -8014,6 +8016,494 @@
     DELEGATED.unshift(['[data-zf-nm-goto]', function () { zoNmGoto(); }]);
   }
 
+  /* ============================================================
+     批次三十六（IT-01 复习字段 / IT-07 复习记录与到期清单，第一批）
+     口径来源：任务 7717854954332883995（学习路径规划师：复习规则与调度）
+               任务 7717854954471394317（搭建师：SQL 增量与前端切分）
+     全部运行时注入，index.html（289,862 B）冻结线不动。
+     红线②：读走 v_nodes / v_review_log / fn_review_due_list，写只走 fn_review_add，浏览器不直连表。
+     阶梯与后端 fn_review_add 逐字一致：1→1天，2→3天，3→7天，4→15天，5→30天。
+     ============================================================ */
+  var ZO_B36 = { busy: false, panelNode: null, dueAt: 0, dueBusy: false, logSeq: 0 };
+  var ZO_B36_LADDER = [0, 1, 3, 7, 15, 30];
+  var ZO_B36_RESULT = { ok: '记得', fuzzy: '有点模糊', fail: '忘了', skipped: '跳过' };
+
+  function zf36El(tag, cls, txt) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (txt != null) e.textContent = String(txt);
+    return e;
+  }
+
+  /* 日期一律按东八区自然日口径：页面所在时区不是东八区时也不能把「今天」算错 */
+  function zoB36Day(iso) {
+    if (iso === null || iso === undefined || iso === '') return null;
+    var m = String(iso).slice(0, 10).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (!m) return null;
+    var mm = +m[2], dd = +m[3];
+    if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+    return m[1] + '-' + (mm < 10 ? '0' + mm : String(mm)) + '-' + (dd < 10 ? '0' + dd : String(dd));
+  }
+  function zoB36Today() {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
+      }).format(new Date());
+    } catch (e) {
+      return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    }
+  }
+  function zoB36DayNum(day) {
+    var d = zoB36Day(day);
+    if (!d) return null;
+    var p = d.split('-');
+    return Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000;
+  }
+  function zoB36DayDiff(a, b) {
+    var x = zoB36DayNum(a), y = zoB36DayNum(b);
+    return (x === null || y === null) ? null : Math.round(x - y);
+  }
+  function zoB36Num(v) { var x = Number(v); return isFinite(x) ? x : 0; }
+  function zoB36Stage(n) {
+    var s = Number(n && n.review_stage);
+    return (s >= 1 && s <= 5) ? Math.round(s) : 1;
+  }
+  function zoB36Interval(stage) {
+    var s = Number(stage);
+    if (!(s >= 1 && s <= 5)) s = 1;
+    return ZO_B36_LADDER[Math.round(s)] || 1;
+  }
+  function zoB36StageText(stage) {
+    var s = Number(stage); if (!(s >= 1 && s <= 5)) s = 1;
+    return '第 ' + Math.round(s) + ' 档（' + ZO_B36_LADDER[Math.round(s)] + ' 天）';
+  }
+  function zoB36DueText(n) {
+    if (!n) return '—';
+    if (n.review_paused) return '已暂停';
+    var d = zoB36Day(n.next_review_at);
+    if (!d) return '未入队';
+    var diff = zoB36DayDiff(d, zoB36Today());
+    if (diff === null) return d;
+    if (diff === 0) return '今天到期';
+    if (diff < 0) return '逾期 ' + (-diff) + ' 天';
+    return diff + ' 天后';
+  }
+  function zoB36ErrText(e, what) {
+    if (!e) return '';
+    if (e.code === 'unauthenticated') return '';
+    var code = e.code ? String(e.code) : '';
+    var st = e.status ? Number(e.status) : 0;
+    if (code === 'PGRST202' || st === 404 || st === 400) {
+      return what + '接口未就绪：执行第 16 份 SQL 补丁后自动生效（本次未写入任何数据）。';
+    }
+    return what + '失败：' + ((e.message) ? e.message : String(e));
+  }
+  function zoB36NewKey() {
+    try {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    } catch (e) {}
+    return 'rv-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function zoB36Style() {
+    if (q('#zfB36Style')) return;
+    var st = document.createElement('style');
+    st.id = 'zfB36Style';
+    st.textContent = [
+      '.zf-review-panel{margin-top:18px}',
+      '.zf-rv-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
+      '.zf-rv-head h2{margin:0;font-size:16px}',
+      '.zf-rv-head small{opacity:.62;font-size:12px}',
+      '.zf-rv-head .text-link{margin-left:auto}',
+      '.zf-rv-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:12px 0}',
+      '.zf-rv-cell{border:1px solid var(--line,#e6e2dc);border-radius:9px;padding:8px 10px;background:#fff;min-width:0}',
+      '.zf-rv-cell em{display:block;font-style:normal;font-size:11.5px;opacity:.6}',
+      '.zf-rv-cell b{display:block;font-weight:600;font-size:13px;margin-top:2px;word-break:break-all}',
+      '.zf-rv-actions{display:flex;gap:8px;flex-wrap:wrap}',
+      '.zf-rv-sub{display:flex;gap:14px;align-items:center;margin-top:10px;flex-wrap:wrap}',
+      '.zf-rv-hint{margin:8px 0 0;font-size:12px;color:var(--amber,#a3641a)}',
+      '.zf-rv-log-head{display:flex;align-items:center;gap:8px;margin:16px 0 6px}',
+      '.zf-rv-log-head h3{margin:0;font-size:13.5px}',
+      '.zf-rv-log{border-top:1px solid var(--line,#e6e2dc)}',
+      '.zf-rv-log-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:7px 0;border-bottom:1px dashed var(--line,#e6e2dc);font-size:12.5px}',
+      '.zf-rv-log-row .zf-rv-log-result{font-weight:600}',
+      '.zf-rv-log-row [data-zf-rv-result="ok"]{color:#1f7a4d}',
+      '.zf-rv-log-row [data-zf-rv-result="fail"]{color:#b42318}',
+      '.zf-rv-empty{margin:8px 0;font-size:12.5px;opacity:.68}',
+      '#zfDueChip{display:inline-flex;align-items:center;gap:6px}',
+      '#zfDueChip .zf-due-chip-num{font-weight:600}',
+      '#zfDuePanel{margin:12px 0 0;padding:14px 16px;border:1px solid var(--line,#e6e2dc);border-radius:12px;background:#fff;display:none}',
+      '#zfDuePanel[data-open]{display:block}',
+      '.zf-due-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
+      '.zf-due-head h3{margin:0;font-size:14px}',
+      '.zf-due-head .text-link{margin-left:auto}',
+      '#zfDueSummary{font-size:12.5px;opacity:.7}',
+      '#zfDueList{margin-top:10px}',
+      '.zf-due-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 0;border-bottom:1px dashed var(--line,#e6e2dc)}',
+      '.zf-due-title{border:0;background:none;padding:0;font-size:13px;font-weight:600;cursor:pointer;text-align:left;color:inherit;font-family:inherit}',
+      '.zf-due-title:hover{text-decoration:underline}',
+      '.zf-due-meta{font-size:12px;opacity:.65}',
+      '.zf-due-tag{font-size:11.5px;padding:1px 8px;border-radius:9px;border:1px solid currentColor;margin-left:auto}',
+      '.zf-due-tag.overdue{color:#b42318}',
+      '@media (max-width:767px){.zf-rv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.zf-rv-actions .btn{flex:1 1 44%}}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(st);
+  }
+
+  /* ---------- 节点页复习面板（编辑区可选字段的只读展示 + 复习动作入口） ---------- */
+  function zf36Cell(label, key) {
+    var c = zf36El('div', 'zf-rv-cell');
+    c.appendChild(zf36El('em', null, label));
+    var v = zf36El('b', null, '—');
+    v.setAttribute('data-zf-rv-' + key, '1');
+    c.appendChild(v);
+    return c;
+  }
+
+  function zoB36Build(nodeId) {
+    var old = q('#zfReviewPanel');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var anchor = q('#page-knowledge #block-original');
+    var parent = (anchor && anchor.parentNode) || q('#page-knowledge .node-main');
+    if (!parent) return null;
+
+    var sec = zf36El('section', 'panel zf-review-panel');
+    sec.id = 'zfReviewPanel';
+    sec.setAttribute('data-zf-review-panel', '1');
+    sec.setAttribute('data-zf-rv-node', String(nodeId));
+
+    var head = zf36El('div', 'zf-rv-head');
+    head.appendChild(zf36El('h2', null, '复习'));
+    head.appendChild(zf36El('small', null, '固定阶梯 1 / 3 / 7 / 15 / 30 天 · 档位只由复习结果调整，不可手改'));
+    var badge = zf36El('span', 'badge outline', '第 1 档');
+    badge.setAttribute('data-zf-rv-stage-badge', '1');
+    head.appendChild(badge);
+    var go = zf36El('button', 'text-link', '到期清单 →');
+    go.type = 'button'; go.setAttribute('data-zf-rv', 'due');
+    head.appendChild(go);
+    sec.appendChild(head);
+
+    var grid = zf36El('div', 'zf-rv-grid');
+    grid.appendChild(zf36Cell('当前档位', 'stage'));
+    grid.appendChild(zf36Cell('下次到期', 'due'));
+    grid.appendChild(zf36Cell('上次复习', 'last'));
+    grid.appendChild(zf36Cell('累计复习', 'count'));
+    grid.appendChild(zf36Cell('答错次数', 'lapse'));
+    grid.appendChild(zf36Cell('复习状态', 'state'));
+    sec.appendChild(grid);
+
+    var act = zf36El('div', 'zf-rv-actions');
+    [['ok', '记得（+1 档）'], ['fuzzy', '有点模糊（不变）'], ['fail', '忘了（−1 档）'], ['skipped', '跳过（全不变）']].forEach(function (p) {
+      var b = zf36El('button', 'btn btn-sm', p[1]);
+      b.type = 'button';
+      b.setAttribute('data-zf-rv', p[0]);
+      b.setAttribute('data-zf-rv-node', String(nodeId));
+      act.appendChild(b);
+    });
+    sec.appendChild(act);
+
+    var sub = zf36El('div', 'zf-rv-sub');
+    var enq = zf36El('button', 'text-link', '加入复习队列（今天到期）');
+    enq.type = 'button';
+    enq.setAttribute('data-zf-rv', 'enqueue');
+    enq.setAttribute('data-zf-rv-node', String(nodeId));
+    sub.appendChild(enq);
+    var pb = zf36El('button', 'text-link', '暂停复习');
+    pb.type = 'button';
+    pb.setAttribute('data-zf-rv', 'pause');
+    pb.setAttribute('data-zf-rv-node', String(nodeId));
+    sub.appendChild(pb);
+    sec.appendChild(sub);
+
+    var hint = zf36El('p', 'zf-rv-hint', '');
+    hint.setAttribute('data-zf-rv-hint', '1');
+    sec.appendChild(hint);
+
+    var lh = zf36El('div', 'zf-rv-log-head');
+    lh.appendChild(zf36El('h3', null, '复习记录'));
+    var cnt = zf36El('span', 'badge outline', '—');
+    cnt.setAttribute('data-zf-rv-log-count', '1');
+    lh.appendChild(cnt);
+    sec.appendChild(lh);
+    var log = zf36El('div', 'zf-rv-log', '读取中…');
+    log.setAttribute('data-zf-rv-log', '1');
+    sec.appendChild(log);
+
+    parent.insertBefore(sec, anchor || q('.node-pagination', parent) || null);
+    ZO_B36.panelNode = String(nodeId);
+    return sec;
+  }
+
+  function zoB36Paint(n) {
+    var sec = q('#zfReviewPanel');
+    if (!sec || !n) return;
+    var st = zoB36Stage(n);
+    var badge = q('[data-zf-rv-stage-badge]', sec);
+    if (badge) badge.textContent = '第 ' + st + ' 档';
+    var f = function (k, v) { var e = q('[data-zf-rv-' + k + ']', sec); if (e) e.textContent = v; };
+    f('stage', zoB36StageText(st));
+    f('due', zoB36DueText(n));
+    f('last', zoB36Day(n.last_reviewed_at) || '—');
+    f('count', zoB36Num(n.review_count) + ' 次');
+    f('lapse', zoB36Num(n.lapse_count) + ' 次');
+    var enqueued = !!zoB36Day(n.next_review_at);
+    f('state', n.review_paused ? '已暂停（不进到期清单）' : (enqueued ? '在复习队列' : '未入队'));
+    var paused = !!n.review_paused;
+    var enq = q('[data-zf-rv="enqueue"]', sec);
+    if (enq) enq.style.display = (enqueued && !paused) ? 'none' : '';
+    var pb = q('[data-zf-rv="pause"]', sec) || q('[data-zf-rv="resume"]', sec);
+    if (pb) {
+      pb.setAttribute('data-zf-rv', paused ? 'resume' : 'pause');
+      pb.textContent = paused ? '恢复复习（到期日置今天）' : '暂停复习';
+    }
+    qa('[data-zf-rv="ok"], [data-zf-rv="fuzzy"], [data-zf-rv="fail"], [data-zf-rv="skipped"]', sec).forEach(function (b) {
+      b.disabled = paused;
+      b.title = paused ? '已暂停复习，先恢复后再记录' : '';
+    });
+    var hint = q('[data-zf-rv-hint]', sec);
+    if (hint) hint.textContent = paused ? '已暂停复习：恢复前不能记录记得 / 模糊 / 忘了（恢复后到期日置为今天）。' : '';
+  }
+
+  function zoB36Log(nodeId) {
+    var seq = ++ZO_B36.logSeq;
+    var host0 = q('#zfReviewPanel [data-zf-rv-log]');
+    if (host0) host0.textContent = '读取中…';
+    return Promise.resolve(API.reviewLog(nodeId, 10)).then(function (rows) {
+      if (seq !== ZO_B36.logSeq) return;
+      if (String(current.nodeId) !== String(nodeId)) return;
+      var host = q('#zfReviewPanel [data-zf-rv-log]');
+      if (!host) return;
+      var list = (rows && rows.length) ? rows.slice() : [];
+      host.innerHTML = '';
+      var cnt = q('#zfReviewPanel [data-zf-rv-log-count]');
+      if (cnt) cnt.textContent = list.length + ' 条';
+      if (!list.length) {
+        host.appendChild(zf36El('p', 'zf-rv-empty', '还没有复习记录。点上面的「记得 / 有点模糊 / 忘了」即写入一条。'));
+        return;
+      }
+      list.forEach(function (r) {
+        var row = zf36El('div', 'zf-rv-log-row');
+        row.setAttribute('data-zf-rv-log-row', '1');
+        row.appendChild(zf36El('span', 'zf-rv-log-date', zoB36Day(r.reviewed_at) || '—'));
+        var lab = zf36El('span', 'zf-rv-log-result', r.result_label || (ZO_B36_RESULT[r.result] || r.result || '—'));
+        lab.setAttribute('data-zf-rv-result', String(r.result || ''));
+        row.appendChild(lab);
+        row.appendChild(zf36El('span', 'zf-rv-log-stage', '档位 ' + zoB36Num(r.stage_before) + ' → ' + zoB36Num(r.stage_after)));
+        row.appendChild(zf36El('span', 'zf-rv-log-interval', '间隔 ' + zoB36Num(r.interval_days) + ' 天'));
+        row.appendChild(zf36El('span', 'zf-rv-log-due', '原到期 ' + (zoB36Day(r.due_at) || '—')));
+        host.appendChild(row);
+      });
+    }).catch(function (e) {
+      if (seq !== ZO_B36.logSeq) return;
+      var host = q('#zfReviewPanel [data-zf-rv-log]');
+      if (!host) return;
+      var cnt = q('#zfReviewPanel [data-zf-rv-log-count]');
+      if (cnt) cnt.textContent = '—';
+      host.textContent = zoB36ErrText(e, '复习记录');
+    });
+  }
+
+  function zoB36NodePanel(nodeId) {
+    var n = nodeById(nodeId);
+    if (!n) return;
+    var sec = q('#zfReviewPanel');
+    if (!sec || sec.getAttribute('data-zf-rv-node') !== String(nodeId)) {
+      sec = zoB36Build(nodeId);
+      if (!sec) return;
+      zoB36Log(nodeId);
+    }
+    zoB36Paint(n);
+    if (Date.now() - ZO_B36.dueAt > 5000) zoB36DueRefresh();
+  }
+
+  /* ---------- 复习动作：写入唯一入口 fn_review_add（幂等键每次点击新生成） ---------- */
+  function zoB36Apply(nodeId, r) {
+    if (!r) return;
+    var n = nodeById(nodeId);
+    if (n) {
+      if (r.stage != null) n.review_stage = r.stage;
+      if (r.nextReviewAt !== undefined) n.next_review_at = r.nextReviewAt;
+      if (r.lastReviewedAt !== undefined) n.last_reviewed_at = r.lastReviewedAt;
+      if (r.reviewCount !== undefined) n.review_count = r.reviewCount;
+      if (r.lapseCount !== undefined) n.lapse_count = r.lapseCount;
+      if (r.reviewPaused !== undefined) n.review_paused = r.reviewPaused;
+    }
+    if (String(current.nodeId) === String(nodeId)) zoB36Paint(nodeById(nodeId));
+  }
+
+  function zoB36DoReview(action, nodeId) {
+    if (!nodeId || !action) return;
+    if (ZO_B36.busy) { toast('上一条复习还在写入，请稍候'); return; }
+    ZO_B36.busy = true;
+    var key = zoB36NewKey();
+    Promise.resolve(API.reviewAdd(nodeId, action, key)).then(function (r) {
+      ZO_B36.busy = false;
+      zoB36Apply(nodeId, r);
+      var msg;
+      if (action === 'pause') msg = '已暂停复习（不进到期清单，记录不写日志）';
+      else if (action === 'resume') msg = '已恢复复习，到期日置今天';
+      else if (action === 'enqueue') msg = '已加入复习队列，今天到期';
+      else msg = (ZO_B36_RESULT[action] || action) + '：档位 ' + zoB36Num(r && r.stageBefore) + ' → ' + zoB36Num(r && r.stage) +
+        '，下次 ' + (zoB36Day(r && r.nextReviewAt) || '—') + '（间隔 ' + zoB36Num(r && r.intervalDays) + ' 天）';
+      toast(msg + (r && r.duplicate ? '；重复提交已回放，不会连升两档' : ''));
+      zoB36Log(nodeId);
+      zoB36DueRefresh(true);
+    }).catch(function (e) {
+      ZO_B36.busy = false;
+      toast(zoB36ErrText(e, '复习'));
+    });
+  }
+
+  /* ---------- 到期清单：chip 常驻搜索页筛选条，面板列出逾期排序明细 ---------- */
+  function zoB36DueChip() { return q('#zfDueChip'); }
+
+  function zoB36DueMount() {
+    var filters = q('#page-search .search-filters');
+    if (filters && !q('#zfDueChip')) {
+      var chip = zf36El('button', 'chip', '');
+      chip.type = 'button';
+      chip.id = 'zfDueChip';
+      chip.setAttribute('data-zf-rv', 'due');
+      chip.setAttribute('aria-label', '打开到期复习清单');
+      chip.appendChild(zf36El('span', null, '到期复习'));
+      var num = zf36El('b', 'zf-due-chip-num', '0');
+      chip.appendChild(num);
+      filters.appendChild(chip);
+    }
+    var summary = q('#page-search .search-summary');
+    if (summary && !q('#zfDuePanel')) {
+      var panel = zf36El('div', '', '');
+      panel.id = 'zfDuePanel';
+      panel.setAttribute('role', 'region');
+      panel.setAttribute('aria-label', '到期复习清单');
+      var head = zf36El('div', 'zf-due-head');
+      head.appendChild(zf36El('h3', null, '到期复习清单'));
+      var sum = zf36El('span', '', '读取中…');
+      sum.id = 'zfDueSummary';
+      head.appendChild(sum);
+      var rf = zf36El('button', 'text-link', '刷新');
+      rf.type = 'button'; rf.setAttribute('data-zf-due-refresh', '1');
+      head.appendChild(rf);
+      var cl = zf36El('button', 'text-link', '收起');
+      cl.type = 'button'; cl.setAttribute('data-zf-due-close', '1');
+      head.appendChild(cl);
+      panel.appendChild(head);
+      var list = zf36El('div', '', '');
+      list.id = 'zfDueList';
+      list.textContent = '读取中…';
+      panel.appendChild(list);
+      summary.parentNode.insertBefore(panel, summary.nextSibling);
+    }
+  }
+
+  function zoB36DueToggle(open) {
+    zoB36DueMount();
+    var panel = q('#zfDuePanel');
+    if (!panel) return;
+    var next = (open === undefined) ? !panel.hasAttribute('data-open') : !!open;
+    if (next) { panel.setAttribute('data-open', '1'); zoB36DueRefresh(true); }
+    else panel.removeAttribute('data-open');
+    var chip = zoB36DueChip();
+    if (chip) chip.classList.toggle('active', next || zoB36Num(chip.getAttribute('data-zf-due-total')) > 0);
+  }
+
+  function zoB36DuePaint(r) {
+    var items = (r && r.items) || [];
+    var total = (r && r.total != null) ? zoB36Num(r.total) : items.length;
+    var today = zoB36Day(r && r.today) || zoB36Today();
+    var chip = zoB36DueChip();
+    if (chip) {
+      var num = q('.zf-due-chip-num', chip);
+      if (num) num.textContent = String(total);
+      chip.setAttribute('data-zf-due-total', String(total));
+      chip.title = total ? ('到期复习 ' + total + ' 条') : '今天没有到期复习';
+    }
+    var sum = q('#zfDueSummary');
+    if (sum) {
+      var nx = zoB36Day(r && r.nextDueAt);
+      sum.textContent = '共 ' + total + ' 条到期（本次展示 ' + items.length + ' 条）' +
+        (nx ? ' · 下一次到期 ' + nx : ' · 队列里没有更晚的到期项');
+    }
+    var host = q('#zfDueList');
+    if (!host) return;
+    host.innerHTML = '';
+    if (!items.length) {
+      host.appendChild(zf36El('p', 'zf-rv-empty',
+        '今天没有到期复习。' + (zoB36Day(r && r.nextDueAt) ? ('下一次到期：' + zoB36Day(r.nextDueAt)) : '尚未有节点进入复习队列。')));
+      return;
+    }
+    /* 服务端已按 next_review_at / stage / id 排序；前端再稳一遍，确保「越逾期越靠前」不被渲染顺序打乱 */
+    var sorted = items.slice().sort(function (a, b) {
+      var da = zoB36Day(a && a.nextReviewAt) || '9999-99-99';
+      var db = zoB36Day(b && b.nextReviewAt) || '9999-99-99';
+      if (da !== db) return da < db ? -1 : 1;
+      var sa = zoB36Num(a && a.stage) || 1, sb = zoB36Num(b && b.stage) || 1;
+      if (sa !== sb) return sa - sb;
+      return String(a && a.nodeId || '').localeCompare(String(b && b.nodeId || ''));
+    });
+    sorted.forEach(function (it) {
+      var od = (it && it.overdueDays != null) ? zoB36Num(it.overdueDays) : zoB36DayDiff(today, it && it.nextReviewAt);
+      if (od === null) od = 0;
+      var row = zf36El('div', 'zf-due-row');
+      row.setAttribute('data-zf-due-row', String(it.nodeId));
+      row.setAttribute('data-zf-due-overdue', String(od));
+      var t = zf36El('button', 'zf-due-title', (it.number ? it.number + ' ' : '') + (it.title || '未命名节点'));
+      t.type = 'button';
+      t.setAttribute('data-zf-rv-node-open', String(it.nodeId));
+      row.appendChild(t);
+      row.appendChild(zf36El('span', 'zf-due-meta',
+        (it.moduleName || '—') + ' · 第 ' + zoB36Stage({ review_stage: it.stage }) + ' 档 · 累计 ' + zoB36Num(it.reviewCount) + ' 次'));
+      row.appendChild(zf36El('span', 'zf-due-tag' + (od > 0 ? ' overdue' : ''),
+        od > 0 ? ('逾期 ' + od + ' 天') : (od === 0 ? '今天到期' : ('还有 ' + (-od) + ' 天'))));
+      host.appendChild(row);
+    });
+  }
+
+  function zoB36DueRefresh(force) {
+    if (!force && Date.now() - ZO_B36.dueAt < 5000) return Promise.resolve();
+    if (ZO_B36.dueBusy) return Promise.resolve();
+    ZO_B36.dueBusy = true;
+    return Promise.resolve(API.reviewDue(20)).then(function (r) {
+      ZO_B36.dueBusy = false;
+      ZO_B36.dueAt = Date.now();
+      zoB36DuePaint(r);
+    }).catch(function (e) {
+      ZO_B36.dueBusy = false;
+      ZO_B36.dueAt = 0;
+      var sum = q('#zfDueSummary');
+      if (sum) sum.textContent = zoB36ErrText(e, '到期清单') || '未登录';
+      var list = q('#zfDueList');
+      if (list && !zoB36ErrText(e, '到期清单')) return;
+      var chip = zoB36DueChip();
+      if (chip) { var b = q('.zf-due-chip-num', chip); if (b) b.textContent = '—'; }
+    });
+  }
+
+  function zoB36Init() {
+    try { zoB36Style(); } catch (e) { console.error(e); }
+    DELEGATED.unshift(['[data-zf-rv-node-open]', function (el) {
+      var id = el.getAttribute('data-zf-rv-node-open');
+      if (q('#zfDuePanel')) zoB36DueToggle(false);
+      openNode(id);
+    }]);
+    DELEGATED.unshift(['[data-zf-due-refresh]', function () { zoB36DueRefresh(true); }]);
+    DELEGATED.unshift(['[data-zf-due-close]', function () { zoB36DueToggle(false); }]);
+    DELEGATED.unshift(['[data-zf-rv]', function (el) {
+      var a = el.getAttribute('data-zf-rv');
+      if (a === 'due') { zoB36DueToggle(); return; }
+      zoB36DoReview(a, el.getAttribute('data-zf-rv-node') || current.nodeId);
+    }]);
+    try { zoB36DueMount(); } catch (e) { console.error(e); }
+    var U = window.ZF_UI;
+    if (U && U.navigate) {
+      var prevNav = U.navigate.bind(U);
+      U.navigate = function (route) {
+        prevNav(route);
+        if (route === 'search') { try { zoB36DueMount(); zoB36DueRefresh(); } catch (e) { console.error(e); } }
+      };
+    }
+    setTimeout(function () { try { zoB36DueRefresh(true); } catch (e) { console.error(e); } }, 1200);
+  }
   (function start() {
     ensureUiStyle();
     /* 批次十三：积压缺陷清理（全部运行时注入） */
@@ -8039,6 +8529,8 @@
     try { zoB26Init(); } catch (e) { console.error(e); }
     /* 批次二十七：BUG-117 来源分区 + M3-F10② 区块删除确认 + 回收站区块找回 */
     try { zoB27Init(); } catch (e) { console.error(e); }
+    /* 批次三十六：IT-01 / IT-07 复习字段 + 复习动作 + 到期清单（全部运行时注入） */
+    try { zoB36Init(); } catch (e) { console.error(e); }
     // 离开知识页即重遮：导航后重新按服务端数据渲染区块，已揭示内容不留在 DOM 里
     var U = window.ZF_UI;
     if (U && U.navigate) {
