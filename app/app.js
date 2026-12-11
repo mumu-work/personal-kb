@@ -7040,9 +7040,10 @@
     var blockTitle = h2 ? (h2.textContent || '').replace(/\s+/g, ' ').trim() : '';
     var host = q('.block-content', sec) || q('.compare-wrap', sec);
     var bid = host && host.dataset ? (host.dataset.blockId || '') : '';
-    var txt = '知返块引用：' + nodeTitle + ' · ' + blockTitle;
-    if (bid) txt += ' · #' + bid;
-    return txt;
+    /* 批次五十七（DEV-07）：带块 id 时产出可点击 markdown 链接，mod-it15 渲染成跳转组件；
+       无 id（未知来源区块）保持原纯文本，避免假链接。 */
+    if (bid) return '[知返块引用 · ' + nodeTitle + ' · ' + blockTitle + '](zf-block://' + bid + ')';
+    return '知返块引用：' + nodeTitle + ' · ' + blockTitle;
   }
 
   /* ---------- BUG-086：标准导入模板导出（与 parser.js 字段白名单往返一致） ---------- */
@@ -10746,7 +10747,8 @@ window.ZF_M7 = {
     'core',
     'it04', 'it05', 'it13',                     /* A：零 SQL */
     'it02', 'it03', 'it10', 'it11', 'it12',     /* B：SQL #19 配套，缺 SQL 时模块内优雅降级提示 */
-    'it14'                                      /* 批次五十二：关联写入链路 6 条（SQL #22 配套，缺 SQL 时优雅降级） */
+    'it14',                                     /* 批次五十二：关联写入链路 6 条（SQL #22 配套，缺 SQL 时优雅降级） */
+    'it15'                                      /* 批次五十七：节点/区块信息组 6 条（来源四项/别名/块引用链接/区块标签属性/更新时间） */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';
