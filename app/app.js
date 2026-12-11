@@ -986,7 +986,22 @@
   }
   function evLabel(ev) {
     var d = ev.detail || {};
-    if (ev.action === 'status' || d.status) return '状态更新：' + (d.status || '');
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = {}; } }
+    /* M5-F10（QA #424-3）：状态流水展示「旧→新 · 节点名」。
+       SQL #15 的 detail_json 键名尚未冻结，这里兼容 from/to 与 old/new 两套写法，
+       缺哪半边就退回单值，不编造旧状态。 */
+    var to = d.to || d.newStatus || d.toStatus || d.new_status || d.to_status || d.statusTo || '';
+    var from = d.from || d.oldStatus || d.fromStatus || d.old_status || d.from_status || d.statusFrom || '';
+    if (ev.action === 'status' || d.status || from || to) {
+      if (!to && ev.action === 'status') to = d.status || '';
+      var name = d.nodeTitle || d.node_title || d.title || '';
+      if (!name && ev.object_id) {
+        var nb = (D.nodes || []).filter(function (n) { return n.id === ev.object_id; })[0];
+        name = (nb && nb.title) || '';
+      }
+      var head = (from && to) ? (from + '→' + to) : (to ? ('状态更新：' + to) : (from ? ('状态：' + from) : '状态更新'));
+      return head + (name ? (' · ' + name) : '');
+    }
     if (ev.action === 'reveal') return '敏感区块揭示留痕';
     if (ev.action === 'import') return '导入写入批次';
     return (ev.action || '事件') + ' · ' + (ev.object_type || '');
@@ -3159,6 +3174,99 @@
   }
   /* ---------- 导入中心 ---------- */
   var lastPlan = null, lastReport = null;
+  /* QA #424-1：预览必须按“当前文本”重新解析。三件事保证可辨识的新鲜度：
+     ① 每次点击生成先清空上一次的树/逐条预览，并标「解析中」；
+     ② 解析成功盖一条带字符数与摘要的戳（与上一次结果可区分）；
+     ③ 文本被改动即标「已过期」，确认写入被拦下，绝不按旧 plan 落库。 */
+  var importStale = false;
+  var zoPreviewTplRow = null;
+  /* 预览树的行模板：必须在清空前用 tmpl() 取一次，否则首次解析时 TPL_CACHE 会把
+     「正在解析…」提示行记成模板，后续所有行都克隆成提示行（自查发现并修复）。 */
+  function zoPreviewRowTplEnsure(tree) {
+    if (!zoPreviewTplRow && tree) { try { zoPreviewTplRow = tmpl(tree); } catch (e) { zoPreviewTplRow = null; } }
+    return zoPreviewTplRow;
+  }
+  function zoPreviewRowPaint(tree, text, badgeText) {
+    var tplRow = zoPreviewRowTplEnsure(tree);
+    if (!tplRow) return;
+    var row = tplRow.cloneNode(true);
+    row.className = 'preview-row';
+    var sp = qa('span', row);
+    if (sp[0]) sp[0].textContent = text;
+    var bd = q('.badge', row);
+    if (bd) { bd.textContent = badgeText || ''; bd.className = 'badge outline'; }
+    tree.appendChild(row);
+  }
+  function zoPreviewStampEnsure() {
+    var pv = q('#importPreview'); if (!pv) return null;
+    var el = q('#zfPreviewStamp', pv);
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zfPreviewStamp';
+      el.className = 'position-note';
+      el.style.cssText = 'margin:0 0 10px;font-size:11px';
+      var head = q('#importPreview .section-head', pv);
+      if (head && head.parentNode) head.parentNode.insertBefore(el, head.nextSibling);
+      else if (pv.firstChild) pv.insertBefore(el, pv.firstChild); else pv.appendChild(el);
+    }
+    return el;
+  }
+  function zoPreviewStamp(state, plan) {
+    var el = zoPreviewStampEnsure(); if (!el) return;
+    el.dataset.state = state;
+    if (state === 'parsing') { el.style.color = ''; el.textContent = '正在按当前文本重新解析…（上一次预览结果已清空）'; return; }
+    if (state === 'stale') { el.style.color = 'var(--red,#b42318)'; el.textContent = '文本已修改：当前预览已过期，请重新点「生成导入预览」后再确认写入。'; return; }
+    var text = (q('#importText') || {}).value || '';
+    var t = new Date();
+    var hh = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) + ':' + ('0' + t.getSeconds()).slice(-2);
+    el.style.color = 'var(--green,#0f7b4f)';
+    el.textContent = '本预览已按当前文本重新解析 · ' + text.length + ' 字符' +
+      (plan && plan.digest ? (' · 摘要 ' + plan.digest) : '') + ' · ' + hh;
+  }
+  function zoPreviewReset() {
+    var tree = q('#importPreview .preview-tree');
+    if (tree) {
+      zoPreviewRowTplEnsure(tree);
+      tree.innerHTML = '';
+      zoPreviewRowPaint(tree, '正在解析…', '解析中');
+      var note = document.createElement('div');
+      note.className = 'position-note';
+      note.id = 'zfPreviewParsing';
+      note.textContent = '正在按当前文本解析，上一次结果已清空…';
+      tree.appendChild(note);
+    }
+    var ed = q('#zfPlanEditor'); if (ed) ed.innerHTML = '';
+    var cf = q('#zfImportConflicts');
+    if (cf) { cf.innerHTML = ''; cf.hidden = true; }
+    qa('#importPreview .preview-metric strong').forEach(function (x) { x.textContent = '—'; });
+    zoPreviewStamp('parsing');
+  }
+  function zoPreviewFail(msg) {
+    lastPlan = null;
+    importStale = true;
+    var tree = q('#importPreview .preview-tree');
+    if (tree) {
+      zoPreviewRowTplEnsure(tree);
+      tree.innerHTML = '';
+      zoPreviewRowPaint(tree, '解析失败，无可用结构', '未生成');
+      var n = document.createElement('div');
+      n.className = 'position-note';
+      n.id = 'zfPreviewError';
+      n.style.color = 'var(--red,#b42318)';
+      n.textContent = '解析失败：' + msg + '（预览已清空，本次不会按上一次结果写入）';
+      tree.appendChild(n);
+    }
+    var ed = q('#zfPlanEditor');
+    if (ed) { ed.innerHTML = ''; var p = document.createElement('p'); p.style.cssText = 'font-size:12px;color:var(--muted);margin:0'; p.textContent = '没有可写入的节点行'; ed.appendChild(p); }
+    var el = zoPreviewStampEnsure();
+    if (el) { el.dataset.state = 'stale'; el.style.color = 'var(--red,#b42318)'; el.textContent = '解析失败：' + msg + '（请修正文本后重新生成）'; }
+  }
+  function zoPreviewMarkStale() {
+    if (!q('#importPreview')) return;
+    if (importStale) return;
+    importStale = true;
+    zoPreviewStamp('stale');
+  }
   /* 冲突清单：逐条列出导入行 + 候选落点，用户自己选，系统不猜（M2-F04 保守口径） */
   function renderImportConflicts(list) {
     var pv = q('#importPreview'); if (!pv) return;
@@ -3524,25 +3632,50 @@
     try { zoImportSideEffects(); } catch (e) { console.error(e); }
     return plan;
   }
+  /* QA #424-2：撤销回执必须可见且持久——成功把批次移出列表并留一条回执行，
+     失败把原因写在行内、按钮恢复可点，绝不静默。 */
+  var zoUndoNotes = [];
+  function zoUndoBatchId(b) { return b && (b.id || b.batch_id || b.batch || ''); }
+  function zoBatchLabel(b) {
+    var l = b && (b.label || '');
+    return l || ('批次 ' + String(zoUndoBatchId(b) || '').slice(0, 8));
+  }
   function renderBatches() {
     var host = q('#importBatchList');
     var tpl = tmpl(host);
     if (!host || !tpl) return;
+    /* 已撤销的批次不再占列表（撤销成功即消失），历史以回执行呈现 */
+    var live = (D.batches || []).filter(function (b) { return !(b && b.undone_at); });
     host.innerHTML = '';
-    if (!D.batches.length) {
+    zoUndoNotes.slice(0, 5).forEach(function (n) {
       var note = document.createElement('div');
-      note.className = 'position-note';
-      note.innerHTML = '<span><svg><use href="#i-check"/></svg></span><span><strong>暂无导入批次</strong> 每次确认写入都会生成批次与回执，可按批次精确撤销。</span>';
-      host.appendChild(note); return;
+      note.className = 'position-note zf-undo-receipt';
+      note.style.cssText = 'margin:0 0 8px;color:var(--green,#0f7b4f)';
+      var t = n.at || new Date();
+      note.textContent = '批次「' + (n.label || n.id) + '」已撤销 · ' +
+        (n.nodes != null ? ('回滚 ' + n.nodes + ' 个节点') : '该批写入已回滚') +
+        (n.blocks != null ? ('、' + n.blocks + ' 个区块') : '') +
+        ' · ' + ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) +
+        '（后续手写内容未受影响）';
+      host.appendChild(note);
+    });
+    if (!live.length) {
+      var empt = document.createElement('div');
+      empt.className = 'position-note';
+      empt.innerHTML = '<span><svg><use href="#i-check"/></svg></span><span><strong>暂无导入批次</strong> 每次确认写入都会生成批次与回执，可按批次精确撤销。</span>';
+      host.appendChild(empt);
+      return;
     }
-    D.batches.forEach(function (b) {
+    live.forEach(function (b) {
       var el = tpl.cloneNode(true);
-      set(el, '.version-copy strong', b.label || ('批次 ' + String(b.id).slice(0, 6)));
+      var bid = zoUndoBatchId(b);
+      set(el, '.version-copy strong', zoBatchLabel(b));
       var rc = b.receipt || {};
+      if (typeof rc === 'string') { try { rc = JSON.parse(rc); } catch (e) { rc = {}; } }
       /* BUG-087：回执必须带模板版本号 —— 顶层列（SQL #15 由 fn_batch_list 带出）优先，
          其次回执 json 里的 templateVersion；都没有就如实写「未记录」 */
       var tv = b.template_version || rc.template_version || rc.templateVersion || '';
-      set(el, '.version-copy small', when(b.created_at) + ' · 新建 ' + (rc.created || 0) + '、更新 ' + (rc.updated || 0) + ' · 模板 ' + (tv || '未记录') + (b.undone_at ? ' · 已撤销' : ''));
+      set(el, '.version-copy small', when(b.created_at) + ' · 新建 ' + (rc.created || 0) + '、更新 ' + (rc.updated || 0) + ' · 模板 ' + (tv || '未记录'));
       var tvBadge = document.createElement('span');
       tvBadge.className = 'badge ' + (tv ? 'green' : 'outline');
       tvBadge.setAttribute('data-zf-batch-tpl', '1');
@@ -3550,7 +3683,7 @@
       var strongEl = q('.version-copy strong', el);
       if (strongEl && strongEl.parentNode) strongEl.parentNode.insertBefore(tvBadge, strongEl.nextSibling);
       var btn = q('[data-undo-batch]', el);
-      if (btn) { btn.dataset.undoBatch = b.id; btn.disabled = !!b.undone_at; btn.textContent = b.undone_at ? '已撤销' : '按批次撤销'; }
+      if (btn) { btn.dataset.undoBatch = bid; btn.disabled = false; btn.textContent = '按批次撤销'; btn.dataset.undoDone = ''; btn.dataset.undoBusy = ''; }
       host.appendChild(el);
     });
   }
@@ -4205,7 +4338,8 @@
       var ta = q('#importText');
       if (!ta) return;
       ta.value = '# 模块名\n## 章节名\n#### 节点标题\n[位置说明] 这个节点解决什么问题、边界在哪\n[我的理解] 用自己的话写清楚\n[待确认] 还没想清楚的点\n[关联] 关联类型 ｜ 目标节点编号 ｜ 说明\n[来源] 来源类型 ｜ 出处 ｜ 时间 ｜ 可信度';
-      toast('已载入模板骨架：只有占位说明，不含任何示例数据');
+      zoPreviewMarkStale();
+      toast('已载入模板骨架：只有占位说明，不含任何示例数据（请重新生成预览）');
     },
     '#zfEmptyImportTpl': function () {
       /* BUG-113：入口复用既有链路 —— 先到导入中心，再触发既有「载入模板骨架」按钮；
@@ -4244,19 +4378,29 @@
     '#parseImportBtn': function () {
       if (!val('#importText')) { toast('请先粘贴整理稿'); return; }
       var pv = q('#importPreview'); if (pv) pv.hidden = false;
+      /* QA #424-1：先清空上一次结果再解析，任何失败都不会把旧预览留在界面上 */
+      importStale = false;
+      zoPreviewReset();
       buildPreview('append').then(function (plan) {
-        if (!plan) return;
+        if (!plan) { zoPreviewFail('解析器未返回可用结构'); return; }
+        importStale = false;
+        zoPreviewStamp('ok', plan);
         qa('#importStepper .step').forEach(function (s, i) { s.classList.toggle('active', i === 1); s.classList.toggle('done', i === 0); });
         toast('解析完成：新建 ' + lastReport.newNodes + '、更新 ' + lastReport.updateNodes +
               (lastReport.conflicts ? '、匹配键冲突 ' + lastReport.conflicts + '（需逐条指定落点）' : '') +
               '、未识别 ' + lastReport.unrecognized);
-      }).catch(fail);
+      }).catch(function (e) {
+        zoPreviewFail((e && e.message) || String(e || '解析异常'));
+        fail(e);
+      });
     },
     '#confirmImportBtn': function () {
       var cbtn = q('#confirmImportBtn');
       /* BUG-053：在途锁——同帧双击 / 连点只允许发起一次 fn_apply_import，回执返回后才恢复按钮 */
       if (importBusy) { toast('正在导入，请稍候'); return; }
       if (cbtn && cbtn.disabled) return;
+      /* QA #424-1：文本改动后旧 plan 已失效，必须先重新解析，绝不按旧结构写入 */
+      if (importStale) { toast('文本已修改：请重新点「生成导入预览」后再确认写入'); return; }
       if (!lastPlan) { toast('请先生成导入预览'); return; }
       var active = q('#strategyOptions .strategy-option.active');
       var sw = zoImportSwitches();
@@ -4595,8 +4739,49 @@
       API.restoreNode(el.dataset.restore).then(afterWrite('节点与关联已完整恢复')).catch(fail);
     }],
     ['[data-undo-batch]', function (el) {
-      if (el.disabled) return;
-      API.undoBatch(el.dataset.undoBatch).then(afterWrite('该批次写入已撤销，后续手写内容未受影响')).catch(fail);
+      function receipt(text, isErr) {
+        var row = el.closest ? el.closest('.version-row') : null;
+        var copy = row ? q('.version-copy', row) : null;
+        if (copy) {
+          var old = q('.zf-undo-msg', copy);
+          if (old && old.parentNode) old.parentNode.removeChild(old);
+          var m = document.createElement('small');
+          m.className = 'zf-undo-msg';
+          m.style.cssText = 'display:block;margin-top:4px;color:' + (isErr ? 'var(--red,#b42318)' : 'var(--green,#0f7b4f)');
+          m.textContent = text;
+          copy.appendChild(m);
+        }
+      }
+      var id = el.dataset.undoBatch || '';
+      if (!id || id === 'undefined' || id === 'null') {
+        receipt('撤销失败：批次标识缺失，请刷新后重试', true);
+        toast('撤销失败：批次标识缺失，请刷新后重试');
+        return;
+      }
+      if (el.dataset.undoDone === '1') { receipt('该批次已撤销，无需重复操作'); toast('该批次已撤销，无需重复操作'); return; }
+      if (el.dataset.undoBusy === '1') { receipt('正在撤销，请稍候…'); return; }
+      el.dataset.undoBusy = '1';
+      el.disabled = true;
+      el.textContent = '撤销中…';
+      receipt('正在按批次撤销…');
+      API.undoBatch(id).then(function (r) {
+        if (r && r.ok === false) throw new Error(r.message || r.error || '服务端拒绝撤销');
+        var nodes = r && (r.nodesRemoved != null ? r.nodesRemoved : (r.nodes != null ? r.nodes : null));
+        var blocks = r && (r.blocksRemoved != null ? r.blocksRemoved : (r.blocks != null ? r.blocks : null));
+        D.batches = (D.batches || []).filter(function (b) { return zoUndoBatchId(b) !== id; });
+        zoUndoNotes.unshift({ id: id, label: (q('.version-copy strong', el.closest('.version-row') || el) || {}).textContent || id, nodes: nodes, blocks: blocks, at: new Date() });
+        toast('批次已撤销：' + (nodes != null ? ('回滚 ' + nodes + ' 个节点') : '该批写入已回滚') +
+          (blocks != null ? ('、' + blocks + ' 个区块') : '') + '，后续手写内容未受影响');
+        renderBatches();
+        loadAll().then(renderAll).catch(function (e) { console.warn('撤销后重载失败：' + ((e && e.message) || e)); });
+      }).catch(function (e) {
+        var msg = (e && e.message) || String(e || '未知错误');
+        el.dataset.undoBusy = '';
+        el.disabled = false;
+        el.textContent = '按批次撤销';
+        receipt('撤销失败：' + msg + '（可再次点击重试）', true);
+        toast('撤销失败：' + msg);
+      });
     }],
     ['[data-reveal-material]', function (el) {
       API.revealMaterial(el.dataset.revealMaterial).then(function (r) {
@@ -4991,6 +5176,14 @@
   window.addEventListener('zf:unauth', function () {
     toast('会话已失效，请重新登录');
     showLock();
+  });
+
+  /* QA #424-1：导入文本一改，预览即标过期（含粘贴 / 载入骨架 / 手改三种入口） */
+  document.addEventListener('input', function (e) {
+    if (e.target && e.target.id === 'importText') zoPreviewMarkStale();
+  });
+  document.addEventListener('paste', function (e) {
+    if (e.target && e.target.id === 'importText') setTimeout(zoPreviewMarkStale, 0);
   });
 
   /* ================= 批次十二：外部 HTML 挂载与跳转 =================
