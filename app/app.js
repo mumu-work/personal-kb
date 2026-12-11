@@ -1391,6 +1391,9 @@
         '<p id="zfDelImpact"></p>',
         '<label class="field"><span>输入模块名称以确认</span><input id="zfDelName" type="text" autocomplete="off"></label>',
         '<p id="zfDelWant"></p>',
+        /* QA #416：服务端拦下删除时（例如「模块不存在或无内容」）、或返回 200 但业务失败时，
+           错误必须留在弹窗里可见，不能只闪一条 toast 让人以为界面卡住 */
+        '<p id="zfDelError" role="alert" aria-live="assertive" style="display:none;margin:12px 0 0;padding:9px 11px;border-radius:8px;background:#fff3f2;color:#b42318;font-size:12px;line-height:1.65"></p>',
         '</div>',
         '<div class="modal-foot"><button class="btn" id="zfDelCancel" type="button"><span>取消</span></button><button class="btn zf-mod-danger" id="zfDelConfirmBtn" type="button"><span>确认删除</span></button></div>',
         '</section>'
@@ -1479,6 +1482,7 @@
     var mod = curModule();
     if (!mod) { toast('当前没有可删除的模块'); return; }
     ensureModModals();
+    zoDelErrClear();
     var name = q('#zfDelName'), want = q('#zfDelWant'), imp = q('#zfDelImpact'), btn = q('#zfDelConfirmBtn');
     if (name) name.value = '';
     if (btn) btn.disabled = true;
@@ -1496,18 +1500,57 @@
       }
     }).catch(function () { if (imp) imp.textContent = '影响范围读取失败；删除仍按服务端规则执行并留痕。'; });
   }
-  function closeModDelete() { var m = q('#zfModDeleteModal'); if (m) m.hidden = true; }
+  function closeModDelete() {
+    zoDelErrClear();
+    var m = q('#zfModDeleteModal'); if (m) m.hidden = true;
+  }
+  /* QA #416：删除弹窗内的可见错误位（0 节点模块被服务端拦下时不再「卡住无提示」） */
+  function zoDelErrClear() {
+    var el = q('#zfDelError');
+    if (!el) return;
+    el.textContent = '';
+    el.style.display = 'none';
+  }
+  function zoDelErr(msg) {
+    var el = q('#zfDelError');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.display = 'block';
+    try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  }
+  function zoDelErrText(e) {
+    var msg = String((e && e.message) || e || '未知错误');
+    var code = String((e && e.code) || ((e && e.body) || {}).code || '');
+    if (/模块不存在或无内容/.test(msg)) {
+      return '这个模块里没有可删除的活跃节点，服务端按旧规则拦下了删除（数据库脚本 SQL #13 / #15 尚未执行时会出现）。'
+        + '可以先刷新页面确认模块是否已被归档；需要保留记录就走「归档」，不要重复点确认。';
+    }
+    if (code === 'PGRST202' || /fn_module_delete/.test(msg)) {
+      return '删除接口暂不可用（数据库脚本未执行或函数被撤销授权），本次没有改动任何数据。';
+    }
+    if (e && e.status === 403) return '当前账号没有删除模块的权限（服务端拒绝），本次没有改动任何数据。';
+    return '删除未执行：' + msg;
+  }
   function doModDelete() {
     var mod = curModule();
     if (!mod) return;
     var typed = val('#zfDelName');
     if (typed !== (mod.name || '')) {
+      zoDelErr('模块名不一致，未执行删除。请逐字输入「' + (mod.name || '') + '」。');
       toast('模块名不一致，未执行删除');
       var f = q('#zfDelName'); if (f) { f.focus(); f.select(); }
       return;
     }
     var btn = q('#zfDelConfirmBtn'); if (btn) btn.disabled = true;
+    zoDelErrClear();
     API.deleteModule(mod.module_id).then(function (r) {
+      var res = r || {};
+      /* 200 但业务失败：服务端若以 {ok:false} 形状回报，同样走错误分支，不能当成功关弹窗 */
+      if (res.ok === false || res.error) {
+        var e2 = new Error(String(res.error || res.message || '服务端未执行删除'));
+        e2.status = 400;
+        throw e2;
+      }
       closeModDelete();
       if (justCreatedModuleId === mod.module_id) justCreatedModuleId = '';
       return loadAll().then(function () {
@@ -1515,13 +1558,15 @@
           current.moduleId = D.modulesActive.length ? D.modulesActive[0].module_id : null;
         }
         renderAll();
-        var res = r || {};
         if (res.archivedOnly) toast('「' + mod.name + '」已归档（模块内无活跃节点，未产生快照）');
         else toast('已删除 ' + (((res.impact || {}).nodes) || 0) + ' 个节点（回收站可恢复），模块已归档' + (res.snapshotId ? '，删除前快照已留存' : ''));
       });
     }).catch(function (e) {
-      fail(e);
       var b = q('#zfDelConfirmBtn'); if (b) b.disabled = false;
+      var text = zoDelErrText(e);
+      zoDelErr(text);
+      toast('删除未执行：' + text);
+      var n2 = q('#zfDelName'); if (n2) { try { n2.focus(); n2.select(); } catch (x) {} }
     });
   }
 
