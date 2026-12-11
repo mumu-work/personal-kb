@@ -282,7 +282,7 @@
 
     exportMarkdown: function (opts) {
       return call('fn_export', {
-        p_opts: { moduleId: (opts && opts.moduleId) || '', includeMaterials: !!(opts && opts.includeMaterials), placeholder: true }
+        p_opts: { moduleId: (opts && opts.moduleId) || '', includeMaterials: !!(opts && opts.includeMaterials), placeholder: (opts && opts.placeholder !== undefined) ? !!opts.placeholder : true }
       });
     },
     backup: function () {
