@@ -12,6 +12,39 @@
   window.ZF_B86 = true;
 
   var U = ZM.u || {};
+  /* 公共层（mod-core）可能晚于本模块加载：自带等价实现，不让一条辅助方法拖垮整个模块 */
+  var LOCAL = {
+    esc: function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); },
+    openModal: function (id, title, bodyHtml) {
+      var wrap = document.createElement('div');
+      wrap.className = 'zfmod-backdrop'; wrap.id = id;
+      wrap.innerHTML = '<div class="zfmod-modal" role="dialog" aria-modal="true"><div class="zfmod-head"><h2></h2>' +
+        '<button type="button" class="zfmod-x" aria-label="关闭">×</button></div><div class="zfmod-body">' + (bodyHtml || '') + '</div></div>';
+      wrap.querySelector('h2').textContent = String(title == null ? '' : title);
+      document.body.appendChild(wrap);
+      wrap.addEventListener('click', function (e) { if (e.target === wrap) LOCAL.close(id); });
+      var x = wrap.querySelector('.zfmod-x');
+      if (x) x.addEventListener('click', function () { LOCAL.close(id); });
+      return wrap;
+    },
+    close: function (id) { var el = document.getElementById(id); if (el && el.parentNode) el.parentNode.removeChild(el); },
+    onAct: function (ns, fn) {
+      document.addEventListener('click', function (e) {
+        var t = e.target; var el = t && t.closest ? t.closest('[data-' + ns + '-act]') : null;
+        if (!el) return;
+        if (document.body && document.body.classList.contains('zf-locked')) return;
+        try { fn(el.getAttribute('data-' + ns + '-act'), el, e); } catch (err) { console.error('[mod:' + ns + ']', err); }
+      }, true);
+    },
+    localGet: function (k, dft) { try { var v = localStorage.getItem('zfmod.' + k); return v == null ? dft : JSON.parse(v); } catch (e) { return dft; } },
+    localSet: function (k, v) { try { localStorage.setItem('zfmod.' + k, JSON.stringify(v)); } catch (e) {} }
+  };
+  function Uesc(s) { return (U && U.esc) ? U.esc(s) : LOCAL.esc(s); }
+  function UopenModal(id, t, b) { return (U && U.openModal) ? UopenModal(id, t, b) : LOCAL.openModal(id, t, b); }
+  function Uclose(id) { if (U && U.close) { Uclose(id); } else { LOCAL.close(id); } }
+  function UonAct(ns, fn) { if (U && U.onAct) { UonAct(ns, fn); } else { LOCAL.onAct(ns, fn); } }
+  function UlocalGet(k, d) { return (U && U.localGet) ? U.localGet(k, d) : LOCAL.localGet(k, d); }
+  function UlocalSet(k, v) { if (U && U.localSet) { U.localSet(k, v); } else { LOCAL.localSet(k, v); } }
   var AGING_DAYS = 30;      /* M8-F10：超过 30 天未处理算老化 */
   var BACKUP_DAYS = 7;      /* M9-F22：超过 7 天未备份要提醒 */
   var BLOCK_TYPE = '原大纲'; /* 拆出节点的正文块类型（沿用 b76 同类型） */
@@ -27,13 +60,13 @@
   /* ---------------- 基础工具 ---------------- */
   function q(s, r) { return (r || document).querySelector(s); }
   function qa(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
-  function esc(s) { return U.esc ? U.esc(s) : String(s == null ? '' : s); }
+  function esc(s) { return Uesc(s); }
   function api() { return ZM.api; }
   function API() { return ZM.api.API; }
   function toast(m) { try { ZM.api.toast(m); } catch (e) { console.error(e); } }
   function D() { return (api() && api().D) || {}; }
-  function lsGet(k, d) { try { return U.localGet ? U.localGet(k, d) : d; } catch (e) { return d; } }
-  function lsSet(k, v) { try { if (U.localSet) U.localSet(k, v); } catch (e) {} }
+  function lsGet(k, d) { try { return UlocalGet(k, d); } catch (e) { return d; } }
+  function lsSet(k, v) { try { UlocalSet(k, v); } catch (e) {} }
   function errText(e) {
     if (!e) return '未知错误';
     if (typeof e === 'string') return e;
@@ -194,7 +227,7 @@
     }
     if (r.err) {
       var sens = r.err.indexOf('敏感') >= 0;
-      U.openModal('zfB86Split', '按模板拆分为知识目录',
+      UopenModal('zfB86Split', '按模板拆分为知识目录',
         '<p class="zfmod-note">' + esc(r.err) + '</p>' +
         (sens ? '<button type="button" class="zfmod-btn primary" data-b86-act="mat-reveal" data-b86-mid="' + esc(mid) + '">揭示正文并继续</button>' : ''));
       return;
@@ -213,7 +246,7 @@
       '<div style="display:flex;gap:8px;justify-content:flex-end">' +
       '<button type="button" class="zfmod-btn" data-b86-act="split-cancel">取消</button>' +
       '<button type="button" class="zfmod-btn primary" data-b86-act="split-confirm">确认拆出 ' + r.parsed.nodes.length + ' 个节点</button></div>';
-    U.openModal('zfB86Split', '按模板拆分为知识目录', body);
+    UopenModal('zfB86Split', '按模板拆分为知识目录', body);
     var ms = q('#zfB86SplitMod');
     if (ms) {
       ms.addEventListener('change', function () {
@@ -316,7 +349,7 @@
       ? '<p class="zfmod-note" style="color:#b91c1c">有 ' + failed.length + ' 行没成功：' + esc(failed.map(function (f) { return (f.title || '') + ' → ' + f.why; }).join('；')) + '</p>'
       : '';
     var same = created.length === state.stat.splitPreview;
-    U.openModal('zfB86SplitResult', '拆分结果',
+    UopenModal('zfB86SplitResult', '拆分结果',
       '<p>预览 <b>' + state.stat.splitPreview + '</b> 个节点，实际拆出 <b>' + created.length + '</b> 个 —— ' +
       (same ? '<b style="color:#15803d">与预览一致 ✓</b>' : '<b style="color:#b91c1c">与预览不一致 ✗</b>') + '</p>' +
       '<p class="zfmod-note">' + esc(note || '') + ' 原资料正文<b>原样保留</b>（未做任何改写）。拆出节点清单：</p>' +
@@ -379,7 +412,7 @@
   function openAgingModal() {
     var list = agingItems();
     if (!list.length) {
-      U.openModal('zfB86AgingModal', '收件箱老化条目',
+      UopenModal('zfB86AgingModal', '收件箱老化条目',
         '<p class="zfmod-note">当前没有超过 ' + AGING_DAYS + ' 天未处理的收件箱条目。</p>' +
         '<div style="display:flex;justify-content:flex-end"><button type="button" class="zfmod-btn primary" data-b86-act="aging-close">知道了</button></div>');
       return;
@@ -403,7 +436,7 @@
       '<div style="display:flex;gap:8px;justify-content:flex-end">' +
       '<button type="button" class="zfmod-btn" data-b86-act="aging-to-material">批量转为资料</button>' +
       '<button type="button" class="zfmod-btn primary" data-b86-act="aging-to-node">批量转为节点</button></div>';
-    U.openModal('zfB86AgingModal', '收件箱老化条目（' + list.length + '）', body);
+    UopenModal('zfB86AgingModal', '收件箱老化条目（' + list.length + '）', body);
     state.stat.agingBefore = list.length;
   }
   function pickedAging() {
@@ -449,7 +482,7 @@
       }
       ensureAgingPanel();
       state.stat.agingAfter = agingItems().length;
-      U.close('zfB86AgingModal');
+      Uclose('zfB86AgingModal');
       var msg = '已处理 ' + done + ' 条' + (errs.length ? '，' + errs.length + ' 条失败：' + errs.slice(0, 2).join('；') : '');
       toast(msg);
       try { api().refresh(); } catch (e) { console.error(e); }
@@ -693,24 +726,24 @@
     API().revealMaterial(mid).then(function (r) {
       var body = typeof r === 'string' ? r : (fld(r, 'body') || fld(r, 'content') || '');
       if (!body) { toast('揭示接口没有回正文，请到资料库点「本次查看」复制正文后再拆'); return; }
-      U.close('zfB86Split');
+      Uclose('zfB86Split');
       openMatSplit(mid, body);
     }).catch(function (e) {
       toast('揭示失败：' + errText(e));
     });
   }
-  U.onAct('b86', function (act, el) {
+  UonAct('b86', function (act, el) {
     try {
       switch (act) {
         case 'mat-split': openMatSplit(el.getAttribute('data-b86-mid')); break;
         case 'mat-reveal': doMatReveal(el.getAttribute('data-b86-mid')); break;
         case 'split-confirm': doMatSplit(el); break;
-        case 'split-cancel': U.close('zfB86Split'); break;
-        case 'split-result-close': U.close('zfB86SplitResult'); break;
+        case 'split-cancel': Uclose('zfB86Split'); break;
+        case 'split-result-close': Uclose('zfB86SplitResult'); break;
         case 'aging-open': openAgingModal(); break;
         case 'aging-all': setAgingCk(true); break;
         case 'aging-none': setAgingCk(false); break;
-        case 'aging-close': U.close('zfB86AgingModal'); break;
+        case 'aging-close': Uclose('zfB86AgingModal'); break;
         case 'aging-to-material': doAgingBatch('material', el); break;
         case 'aging-to-node': doAgingBatch('node', el); break;
         case 'backup-now': doBackupNow(el); break;
