@@ -638,6 +638,32 @@
       ZM.on('render', function () {
         try { decorateTree(); injectActions(); } catch (e) { console.error('[mod-b91] render 注入失败', e); }
       });
+      /* 批次九十五（BUG-188 / QA92 实测树行 draggable=false 未打标）：renderKnowledge→renderTree 重建树行
+         但不广播 render（openNodeRaw 只派 zf:node-open），'render' 钩子覆盖不到 → 打标永久丢失。
+         接线：MutationObserver 盯 tree-list（childList+subtree，setTimeout 防抖）——renderTree 以
+         list.innerHTML='' 重建，observer 必触发；decorateTree/injectActions 均幂等（已打标即跳过、
+         已有 [data-b91-act] 即 return），ensureTopZone 插在 list 之前（不在 observer 子树内），无自激循环。
+         兼听 zf:node-open + 首次兜底，三重入口保活。 */
+      var treeHost = q('#page-knowledge .tree-list');
+      if (treeHost && window.MutationObserver) {
+        var decoScheduled = false;
+        new MutationObserver(function () {
+          if (decoScheduled) return;
+          decoScheduled = true;
+          setTimeout(function () {
+            decoScheduled = false;
+            try { decorateTree(); injectActions(); } catch (e) { console.error('[mod-b91] 树重建重打标失败', e); }
+          }, 0);
+        }).observe(treeHost, { childList: true, subtree: true });
+      }
+      document.addEventListener('zf:node-open', function () {
+        setTimeout(function () {
+          try { decorateTree(); injectActions(); } catch (e) { console.error('[mod-b91] node-open 重打标失败', e); }
+        }, 0);
+      });
+      setTimeout(function () {
+        try { decorateTree(); injectActions(); } catch (e) { console.error('[mod-b91] 首次打标失败', e); }
+      }, 0);
       window.ZF_B91.ready = true;
     }
   });

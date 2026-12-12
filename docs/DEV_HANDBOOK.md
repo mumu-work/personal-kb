@@ -160,3 +160,7 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - 批次撞 turn 上限：产物半截、提交未推；断点续跑=进度按业务 key 落 progress.jsonl，下轮只处理差集。
 - 并行撞 HEAD：部署前重核远端 HEAD，不一致重定基线再提交，禁用旧基线覆盖远端；前端部署串行。
 - puppeteer：evaluate 不传参拿不到 Node 侧常量；DOM 写操作先查存在性防中途 crash。
+- 事件委托：app.js 行5300 一带的 document click 分发器是 capture 相位（`}, true);`），命中即 stopPropagation——index.html 内联脚本里同元素的手写 handler（如 #editNodeBtn toggle）是死代码、永不触发；window capture 先于 document capture，模块拦截器挂 window（mod-b95 治理按钮拦截即此模式）。
+- navigate()（index.html）纯切页不重渲：跳节点路径改 current.moduleId 后回模块页会 stale（标题旧模块 vs curModule() 新值/回退，QA92 漂移险误删即此）；进模块页后须校验标题与 current 同源（mod-b95 syncCheck），治理操作前再拦一道。
+- fillBlock 无 emptyOnMissing 的区块缺行时整节 hidden（含 block-head 编辑按钮），无任何首次录入入口；空态接管模式见 mod-b95（observer 盯 hidden 转 data-new-* 空态，走既有 fn_block_create 路径）。
+- 树行打标类注入只挂 'render' 广播不够：openNodeRaw 路径 renderTree 重建不广播 render（只派 zf:node-open），打标永久丢失（QA92 M2-F06）；须 MutationObserver 盯 tree-list childList+subtree 兜底（mod-b91 批次95 接线）。
