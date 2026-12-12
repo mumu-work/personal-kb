@@ -299,6 +299,13 @@
     blockSourcePageSet: function (blockId, page) {
       return call('fn_block_source_page_set', { p_block: blockId, p_page: page == null ? '' : String(page) });
     },
+    /* 批次七十（M3-F13）：区块来源四字段独立编辑（SQL #25 fn_block_source_set，白名单子集补丁；
+       expectRev 可空（SQL #20 乐观锁同范式）；未执行时 PGRST202 由调用方降级「来源功能未就绪」） */
+    blockSourceSet: function (blockId, patch, expectRev) {
+      var params = { p_block: blockId, p_patch: patch || {} };
+      if (expectRev != null) params.p_expect_rev = expectRev;
+      return call('fn_block_source_set', params);
+    },
     /* 批次三十五（BUG-087）：批次模板版本（batches.template_version + 回执 json，需 SQL #15） */
     batchSetTemplate: function (batchId, version) {
       return call('fn_batch_template_set', { p_batch: batchId, p_version: version == null ? '' : String(version) });
