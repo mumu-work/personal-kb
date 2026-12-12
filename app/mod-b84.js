@@ -296,6 +296,9 @@
         var sw = readSwitches();
         var plan = rebuildPlan();
         plan.strategy = readStrategy(sw);
+        /* 批次八十六（M9-F13 逐节点策略覆盖）：把逐条预览里改过的单行策略写回本次 plan，
+           后续 splitPlans 会按单行策略分批写入（全局策略仍只作默认值）。 */
+        try { if (typeof window.ZF_B86_APPLY_PLAN_OVERRIDES === 'function') window.ZF_B86_APPLY_PLAN_OVERRIDES(plan); } catch (e) { console.error(e); }
         /* BUG-088 同口径：预览里勾了「入箱」的行不写节点，改判进待确认 */
         var inboxOps = (plan.nodeOps || []).filter(function (o) { return !!o.toInbox; });
         if (inboxOps.length) {

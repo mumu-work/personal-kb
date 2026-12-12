@@ -1,667 +1,760 @@
-/* 知返 · 批次八十六（M8-F09 原始资料转目录 + M8-F10 收件箱老化与分流 + M9-F13 逐节点策略覆盖 + M9-F22 备份提醒与提前）
-   验收条文（需求表 tblnTU7B3NdBrM9W 原文口径）：
-     - M8-F09「加了模板标记的长文可按模板拆分为知识目录」
-       拆出节点数与预览一致；原文保留、并记下拆出节点清单。
-     - M8-F10「进箱超 30 天未处理的条目在首页汇总，支持批量转资料/转节点」
-       老化条数可点开；批量处理后计数即时减少〔S6〕。
-     - M9-F13「预览里可对个别节点单独指定策略（默认策略之外的例外）」
-       全局默认 + 3 个例外时，执行结果与逐条设定一致。
-     - M9-F22「超 7 天未备份顶部提示一次；首次导入成功后主动建议先备份一次」
-       提示仅一次、可关闭；备份后计时重置；首导后提示出现〔S9〕。
-   纪律：只读 v_* 与 fn_*，零表直写；index.html 零改动；app.js 只加一行 import（'b86'）。
-   命名空间 b86 独立。 */
+/* 批次八十六（b86）· 资料与备份增强四行
+   M8-F09 原始资料转目录：资料正文按模板解析 → 预览拆出节点 → 建节点并挂血缘（原文保留、记下拆出清单）
+   M8-F10 收件箱老化与分流：首页老化面板（> 30 天）→ 点开批量转资料 / 转节点
+   M9-F13 逐节点策略覆盖：导入预览里逐行策略真正生效（全局默认 + 例外）
+   M9-F22 备份提醒与提前：超过 7 天未备份顶部提示（仅一次、可关闭）+ 首导后主动建议备份
+   红线：读只走 v_* / RPC 只读函数，写只走 fn_*；不改 index.html；app.js 只加一行注册。 */
 (function () {
   'use strict';
-  var ZM = window.ZF_MOD; if (!ZM || !ZM.define) return;
-  if (window.ZF_B86) return;
+  var ZM = window.ZF_MOD;
+  if (!ZM || !ZM.define) { console.error('[mod-b86] 加载器未就绪，放弃初始化'); return; }
+  if (window.ZF_B86) { return; }
+  window.ZF_B86 = true;
+
   var U = ZM.u || {};
+  var AGING_DAYS = 30;      /* M8-F10：超过 30 天未处理算老化 */
+  var BACKUP_DAYS = 7;      /* M9-F22：超过 7 天未备份要提醒 */
+  var BLOCK_TYPE = '原大纲'; /* 拆出节点的正文块类型（沿用 b76 同类型） */
+
   var state = {
-    timer: null,
-    agingSig: '',         /* 老化面板签名 */
-    backupDismissed: false,  /* 备份提醒已关闭 */
-    firstImportDone: false   /* 首导标记 */
+    split: null,           /* M8-F09：当前预览 {mid, title, parsed, moduleId, parentId} */
+    aging: null,           /* M8-F10：当前分流面板上下文 */
+    strategy: { byIndex: {}, byKey: {}, digest: '' }, /* M9-F13：逐行策略覆盖 */
+    backup: { epoch: null, dismissed: null, sawReceipt: false }, /* M9-F22 */
+    stat: { splitPreview: 0, splitCreated: 0, agingBefore: 0, agingAfter: 0 }
   };
 
-  /* ---------- 基础工具 ---------- */
+  /* ---------------- 基础工具 ---------------- */
   function q(s, r) { return (r || document).querySelector(s); }
   function qa(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
-  function esc(s) { return U.esc ? U.esc(s) : String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function esc(s) { return U.esc ? U.esc(s) : String(s == null ? '' : s); }
   function api() { return ZM.api; }
   function API() { return ZM.api.API; }
   function toast(m) { try { ZM.api.toast(m); } catch (e) { console.error(e); } }
-  function val(s, r) { var el = q(s, r); return el ? String(el.value == null ? '' : el.value) : ''; }
-  function setText(el, txt) { if (el && el.textContent !== txt) el.textContent = txt; }
+  function D() { return (api() && api().D) || {}; }
+  function lsGet(k, d) { try { return U.localGet ? U.localGet(k, d) : d; } catch (e) { return d; } }
+  function lsSet(k, v) { try { if (U.localSet) U.localSet(k, v); } catch (e) {} }
   function errText(e) {
-    var b = (e && e.body) || {};
-    var m = e && (e.userMessage || e.message || b.message || b.hint || b.details);
-    m = String(m || '').trim();
-    return m.length > 150 ? m.slice(0, 150) + '…' : (m || '未知原因');
+    if (!e) return '未知错误';
+    if (typeof e === 'string') return e;
+    return String(e.message || e.code || e.error_description || e.details || e);
   }
   function isMissingFn(e) {
-    if (!e) return false;
-    if (e.code === 'PGRST202' || e.status === 404) return true;
-    var b = e.body || {};
-    return !!(b.code === 'PGRST202' || /PGRST202/.test(String(b.hint || '')));
+    var s = errText(e) + ' ' + ((e && e.code) ? e.code : '');
+    return /PGRST202|404|does not exist|not found|找不到|不存在|未就绪|未定义|无此函数/i.test(s);
   }
-  function activeNodes() { var D = api().D || {}; return D.active || D.nodes || []; }
-  function activeModules() { var D = api().D || {}; return D.modulesActive || D.modules || []; }
-  function stats() { var D = api().D || {}; return D.stats || {}; }
-  function nodeLabel(id) {
-    try { return api().nodeLabel(id) || String(id || '').slice(0, 8); } catch (e) { return String(id || '').slice(0, 8); }
+  /* 字段名兼容：库里视图/函数有的给驼峰、有的给下划线，这里两种都认 */
+  function fld(o, name) {
+    if (!o) return null;
+    var camel = String(name).replace(/_([a-z])/g, function (m, c) { return c.toUpperCase(); });
+    if (o[camel] !== undefined && o[camel] !== null) return o[camel];
+    if (o[name] !== undefined && o[name] !== null) return o[name];
+    return null;
   }
-  function nodeOptionsHtml(selectedId) {
-    var byMod = {}, out = [];
-    activeNodes().forEach(function (n) { (byMod[n.module_id] = byMod[n.module_id] || []).push(n); });
-    activeModules().forEach(function (m) {
-      var list = byMod[m.module_id] || [];
-      if (!list.length) return;
-      out.push('<optgroup label="' + esc(m.name) + '">');
-      list.forEach(function (n) {
-        out.push('<option value="' + esc(n.id) + '"' + (String(n.id) === String(selectedId) ? ' selected' : '') + '>' +
-          esc((n.number ? n.number + ' ' : '') + (n.title || '')) + '</option>');
-      });
-      out.push('</optgroup>');
-    });
-    if (!out.length) out.push('<option value="">（当前没有可用节点）</option>');
-    return out.join('');
+  function numTs(v) {
+    if (v == null) return NaN;
+    if (typeof v === 'number') return v < 1e12 ? v * 1000 : v;
+    var t = Date.parse(String(v));
+    return isNaN(t) ? NaN : t;
   }
-  function moduleOptionsHtml(selectedId) {
+  function daysSince(v) {
+    var t = numTs(v);
+    if (!isFinite(t)) return null;
+    return Math.floor((Date.now() - t) / 86400000);
+  }
+  function dateStr(v) {
+    var t = numTs(v);
+    if (!isFinite(t)) return '—';
+    var d = new Date(t);
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function modulesList() {
+    var d = D();
+    var list = d.modulesActive || d.modules || [];
     var out = [];
-    activeModules().forEach(function (m) {
-      out.push('<option value="' + esc(m.module_id) + '"' + (String(m.module_id) === String(selectedId) ? ' selected' : '') + '>' + esc(m.name) + '</option>');
+    list.forEach(function (m) {
+      if (!m) return;
+      var id = fld(m, 'module_id') || fld(m, 'id');
+      if (!id) return;
+      out.push({ id: id, name: fld(m, 'name') || '(未命名模块)' });
     });
-    if (!out.length) out.push('<option value="">（当前没有可用模块）</option>');
-    return out.join('');
+    return out;
   }
+  function nodesList() { return D().active || []; }
+  function nodeLabelOf(n) { return (fld(n, 'number') ? fld(n, 'number') + ' ' : '') + (fld(n, 'title') || ''); }
+  function moduleNameOf(id) {
+    var hit = modulesList().filter(function (m) { return String(m.id) === String(id); })[0];
+    return hit ? hit.name : '';
+  }
+  function optionsHtml(items, selected) {
+    return items.map(function (it) {
+      return '<option value="' + esc(it.id) + '"' + (String(it.id) === String(selected) ? ' selected' : '') + '>' + esc(it.label) + '</option>';
+    }).join('');
+  }
+  function moduleOptionsHtml(selected) {
+    return optionsHtml(modulesList().map(function (m) { return { id: m.id, label: m.name }; }), selected);
+  }
+  function nodeOptionsHtml(selected, moduleId) {
+    var items = nodesList().filter(function (n) {
+      if (!moduleId) return true;
+      var mid = fld(n, 'module_id');
+      return !mid || String(mid) === String(moduleId);
+    }).map(function (n) { return { id: fld(n, 'id'), label: nodeLabelOf(n) }; });
+    return optionsHtml(items, selected);
+  }
+  function parser() { return window.TemplateParser || window.Parser || null; }
+  function nowStamp() { return new Date().toISOString(); }
 
-/* ================= A · M8-F09 原始资料转目录 ================= */
-  function ensureMatSplitBtn() {
-    /* 资料详情弹窗里的"按模板拆分"按钮 */
-    var modals = qa('#zfMaterialDetail, .material-detail, [data-material-id]');
-    modals.forEach(function (el) {
-      if (el.getAttribute('data-b86-split')) return;
-      el.setAttribute('data-b86-split', '1');
-      var mid = el.getAttribute('data-material-id') || el.getAttribute('data-mat-id');
-      if (!mid) {
-        var h = q('h2, h3, .title', el);
-        if (h && h.textContent && h.textContent.indexOf('资料') >= 0) {
-          mid = el.getAttribute('data-id');
+
+  /* ============================================================
+   * A · M8-F09 原始资料转目录
+   * 资料正文按模板解析 → 预览拆出节点 → 建节点 → 挂血缘（原资料正文一字不改）
+   * ============================================================ */
+  function materialIdOf(card) {
+    if (!card) return '';
+    var c = q('.zf-mat-count[data-zf-mat-count]', card);
+    if (c) return c.getAttribute('data-zf-mat-count') || '';
+    var p = q('[data-zf-mat-panel]', card);
+    if (p) return p.getAttribute('data-zf-mat-panel') || '';
+    var o = q('[data-zf-material-open]', card);
+    if (o) return o.getAttribute('data-zf-material-open') || '';
+    var r = q('[data-reveal-material]', card);
+    if (r) return r.getAttribute('data-reveal-material') || '';
+    return '';
+  }
+  function matById(mid) {
+    var list = D().materials || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(fld(list[i], 'id')) === String(mid)) return list[i];
+    }
+    return null;
+  }
+  function matBodyOf(m) {
+    if (!m) return '';
+    var b = fld(m, 'body');
+    if (b == null) b = fld(m, 'content_masked');
+    if (b == null) b = fld(m, 'content');
+    return String(b == null ? '' : b);
+  }
+  function ensureMatButtons() {
+    qa('#resourceView .resource-card').forEach(function (card) {
+      if (q('.zf-b86-split-btn', card)) return;
+      var mid = materialIdOf(card);
+      if (!mid) return;
+      var copy = q('.resource-copy', card) || card;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'text-link zf-b86-split-btn';
+      b.setAttribute('data-b86-act', 'mat-split');
+      b.setAttribute('data-b86-mid', mid);
+      b.textContent = '按模板拆分为知识目录';
+      b.style.cssText = 'margin-top:6px;font-size:12px';
+      copy.appendChild(b);
+    });
+  }
+  function parseMatBody(mid) {
+    var m = matById(mid);
+    if (!m) return { err: '找不到这份资料（可能已被清理），请刷新后重试。' };
+    var body = matBodyOf(m);
+    if (!body.trim()) {
+      return { err: fld(m, 'is_sensitive') ? '这条资料含敏感内容，正文已遮蔽，需要先揭示正文才能按模板拆分。' : '这条资料没有正文，无法按模板拆分。' };
+    }
+    var P = parser();
+    if (!P || !P.parseTemplate) return { err: '模板解析器未加载，无法按模板拆分。' };
+    var parsed = P.parseTemplate(body, {});
+    if (!parsed || !parsed.nodes || !parsed.nodes.length) {
+      return { err: '这份正文里没解析出任何节点（模板只认 # 标题当节点），预览为空，没有写入任何节点。' };
+    }
+    return { m: m, body: body, parsed: parsed };
+  }
+  function previewRowsHtml(parsed) {
+    var rows = parsed.nodes.map(function (n) {
+      var lv = n.level || 1;
+      return '<tr><td style="padding:4px 6px;border-bottom:1px solid var(--line)">' + esc(n.number || '') + '</td>' +
+        '<td style="padding:4px 6px;border-bottom:1px solid var(--line)">' + esc(n.title || '') + '</td>' +
+        '<td style="padding:4px 6px;border-bottom:1px solid var(--line)">L' + esc(lv) + '</td>' +
+        '<td style="padding:4px 6px;border-bottom:1px solid var(--line)">' + esc(n.blocks ? n.blocks.length : 0) + ' 块</td></tr>';
+    }).join('');
+    return '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+      '<tr><th style="text-align:left;padding:4px 6px">编号</th><th style="text-align:left;padding:4px 6px">标题</th>' +
+      '<th style="text-align:left;padding:4px 6px">层级</th><th style="text-align:left;padding:4px 6px">正文</th></tr>' + rows + '</table>';
+  }
+  function openMatSplit(mid, bodyOverride) {
+    var r = bodyOverride ? { m: matById(mid), body: bodyOverride, parsed: null } : parseMatBody(mid);
+    if (bodyOverride) {
+      var P0 = parser();
+      if (!P0 || !P0.parseTemplate) { r = { err: '模板解析器未加载，无法按模板拆分。' }; }
+      else {
+        r.parsed = P0.parseTemplate(bodyOverride, {});
+        if (!r.parsed || !r.parsed.nodes || !r.parsed.nodes.length) {
+          r = { err: '揭示后的正文里没解析出任何节点（模板只认 # 标题当节点），未写入任何节点。' };
         }
       }
-      if (!mid) return;
-      var actions = q('.actions, .btn-row, .modal-actions', el);
-      if (!actions) {
-        actions = document.createElement('div');
-        actions.className = 'zf-b86-mat-actions';
-        actions.style.cssText = 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap';
-        el.appendChild(actions);
-      }
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-sm';
-      btn.setAttribute('data-b86-act', 'mat-split');
-      btn.setAttribute('data-b86-mid', mid);
-      btn.textContent = '按模板拆分为知识目录';
-      btn.title = 'M8-F09：把这份长文按模板标记拆成节点树，原文保留在资料库';
-      actions.appendChild(btn);
-    });
-  }
-
-  function parseTemplateText(text, moduleId) {
-    /* 复用站内 TemplateParser，如果不存在则降级为简单 # 解析 */
-    var P = window.TemplateParser;
-    if (P && typeof P.parseTemplate === 'function') {
-      try { return P.parseTemplate(text); } catch (e) { /* fall through */ }
     }
-    /* 降级：按 # 标题简单解析 */
-    var lines = String(text || '').split('\n');
-    var nodes = [], cur = null;
-    lines.forEach(function (line) {
-      var m = line.match(/^#{1,4}\s+(.+)/);
-      if (m) {
-        if (cur) nodes.push(cur);
-        cur = { title: m[1].trim(), depth: m[0].length, fields: {}, raw: line };
-      } else if (cur) {
-        var fm = line.match(/^\[(.+?)\]\s*(.*)/);
-        if (fm) { cur.fields[fm[1]] = fm[2]; }
-        cur.raw = (cur.raw || '') + '\n' + line;
-      }
-    });
-    if (cur) nodes.push(cur);
-    return { modules: [{ name: '默认', tmp: '_def', sections: nodes }] };
-  }
-
-  function matSplitModalHtml(material, parsed) {
-    var secs = [];
-    var modMap = {};
-    if (parsed && parsed.modules) {
-      parsed.modules.forEach(function (m) {
-        (m.sections || []).forEach(function (s, i) {
-          secs.push({ modName: m.name, modTmp: m.tmp, idx: i, title: (s.title || ''), depth: s.depth || 1 });
-          modMap[m.tmp] = m.name;
-        });
+    if (r.err) {
+      var sens = r.err.indexOf('敏感') >= 0;
+      U.openModal('zfB86Split', '按模板拆分为知识目录',
+        '<p class="zfmod-note">' + esc(r.err) + '</p>' +
+        (sens ? '<button type="button" class="zfmod-btn primary" data-b86-act="mat-reveal" data-b86-mid="' + esc(mid) + '">揭示正文并继续</button>' : ''));
+      return;
+    }
+    var mods = modulesList();
+    if (!mods.length) { toast('还没有可用模块，先建一个模块再拆资料'); return; }
+    var defMod = (D().current && D().current.moduleId) || mods[0].id;
+    state.split = { mid: mid, title: fld(r.m, 'title'), parsed: r.parsed, moduleId: defMod, parentId: '' };
+    var body = '<p class="zfmod-note">资料《<b>' + esc(state.split.title) + '</b>》按模板解析出 <b>' + r.parsed.nodes.length +
+      '</b> 个节点。确认后按这份清单建节点并挂上「拆出来源」血缘；<b>原资料正文不会被改动</b>。</p>' +
+      '<div style="max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px">' + previewRowsHtml(r.parsed) + '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<label style="flex:1;min-width:180px">目标模块<br><select id="zfB86SplitMod" style="width:100%">' + moduleOptionsHtml(defMod) + '</select></label>' +
+      '<label style="flex:1;min-width:180px">挂到父节点<br><select id="zfB86SplitParent" style="width:100%"><option value="">模块根</option>' +
+      nodeOptionsHtml('', defMod) + '</select></label></div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+      '<button type="button" class="zfmod-btn" data-b86-act="split-cancel">取消</button>' +
+      '<button type="button" class="zfmod-btn primary" data-b86-act="split-confirm">确认拆出 ' + r.parsed.nodes.length + ' 个节点</button></div>';
+    U.openModal('zfB86Split', '按模板拆分为知识目录', body);
+    var ms = q('#zfB86SplitMod');
+    if (ms) {
+      ms.addEventListener('change', function () {
+        state.split.moduleId = ms.value;
+        var ps = q('#zfB86SplitParent');
+        if (ps) ps.innerHTML = '<option value="">模块根</option>' + nodeOptionsHtml('', ms.value);
       });
     }
-    if (!secs.length) {
-      secs = [{ modName: '默认', idx: 0, title: material.title || '资料全文', depth: 1 }];
-    }
-    var rows = secs.map(function (s, i) {
-      return '<tr><td>' + (i + 1) + '</td><td>' + esc(s.modName) + '</td><td>' + esc(s.title) + '</td>' +
-        '<td>' + (s.depth === 1 ? 'H1 模块' : s.depth === 2 ? 'H2 章节' : 'H' + s.depth) + '</td></tr>';
-    }).join('');
-    var modOpts = moduleOptionsHtml('');
-    return '' +
-      '<div class="zf-b86-split">' +
-      '<p class="zf-b86-split-intro">将资料 <b>' + esc(material.title || '') + '</b> 按模板标记拆分为知识目录。' +
-      '以下为解析预览（共 <b>' + secs.length + '</b> 个节点）。' +
-      '拆分后原文保留在资料库，拆出节点会记录回链。</p>' +
-      '<div class="zf-b86-split-table" style="max-height:260px;overflow-y:auto;margin-bottom:12px">' +
-      '<table class="zf-table"><thead><tr><th>#</th><th>模块</th><th>标题</th><th>层级</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-      '</div>' +
-      '<div class="zf-b86-row"><label>默认所属模块</label><select id="zfB86SplitMod">' + modOpts + '</select></div>' +
-      '<div class="zf-b86-actions"><button type="button" class="btn btn-sm btn-primary" data-b86-act="split-confirm" data-b86-mid="' + esc(material.id) + '">确认拆分（' + secs.length + ' 个节点）</button></div>' +
-      '<p class="zf-b86-split-note">拆分后，所有节点会挂载到资料「' + esc(material.title || '') + '」下，资料拆解状态自动更新。</p>' +
-      '</div>';
+    var ps2 = q('#zfB86SplitParent');
+    if (ps2) ps2.addEventListener('change', function () { state.split.parentId = ps2.value || ''; });
   }
-
-  function openMatSplit(btn) {
-    var mid = btn.getAttribute('data-b86-mid');
-    if (!mid) return;
-    API().materials().then(function (list) {
-      var mat = null;
-      (list || []).forEach(function (m) { if (String(m.id) === String(mid)) mat = m; });
-      if (!mat) { toast('未找到这份资料'); return; }
-      var body = String(mat.body || '');
-      var parsed;
-      try { parsed = parseTemplateText(body, null); } catch (e) { /* fall through */ }
-      U.openModal('zfB86Split', '按模板拆分 · ' + esc(mat.title || ''), matSplitModalHtml(mat, parsed));
-    }).catch(function (e) { toast('读取资料失败：' + errText(e)); });
+  function nodeIdOf(r) {
+    if (!r) return '';
+    var n = r.node || r.data || r;
+    return fld(n, 'id') || '';
   }
-
   function doMatSplit(btn) {
-    var mid = btn.getAttribute('data-b86-mid');
-    var moduleId = val('#zfB86SplitMod');
-    if (!mid) return;
-    btn.disabled = true;
-    API().materials().then(function (list) {
-      var mat = null;
-      (list || []).forEach(function (m) { if (String(m.id) === String(mid)) mat = m; });
-      if (!mat) throw new Error('未找到这份资料');
-      var parsed = parseTemplateText(String(mat.body || ''), moduleId);
-      var secs = [];
-      if (parsed && parsed.modules) {
-        parsed.modules.forEach(function (m) {
-          (m.sections || []).forEach(function (s) {
-            secs.push({ title: s.title || '', depth: s.depth || 1, fields: s.fields || {}, moduleId: moduleId });
-          });
-        });
-      }
-      if (!secs.length) throw new Error('解析不到任何节点，请确认资料正文包含模板标记（如 # 标题）');
-      /* 逐个建节点，收集 nodeIds */
-      var nodeIds = [];
-      var chain = Promise.resolve();
-      secs.forEach(function (s) {
-        chain = chain.then(function () {
-          return API().createNode({
-            moduleId: s.moduleId, parentId: null, number: null,
-            title: s.title, path: null, status: '未整理', mastery: '未学'
-          }).then(function (node) {
-            var nid = (node && (node.id || node.node_id));
-            if (nid) nodeIds.push(nid);
-            /* 如果有字段内容，写进第一个区块 */
-            var fieldText = Object.keys(s.fields).map(function (k) { return '[' + k + '] ' + s.fields[k]; }).join('\n');
-            if (fieldText && nid) {
-              return API().createBlock(nid, { type: '原大纲', title: null, content: fieldText, sensitive: false });
-            }
-          });
-        });
-      });
-      return chain.then(function () {
-        if (!nodeIds.length) throw new Error('没有成功创建任何节点');
-        return API().materialSplit(mid, nodeIds, false);
-      }).then(function () {
-        U.close('zfB86Split');
-        toast('已拆分：创建 ' + nodeIds.length + ' 个节点（预览 ' + secs.length + ' 个），资料标「已拆解」');
-        return api().refresh();
-      });
-    }).catch(function (e) {
-      btn.disabled = false;
-      toast(isMissingFn(e) ? '拆分接口未就绪（库侧 fn_material_split 不存在），本次未写入' : ('拆分失败：' + errText(e)));
+    if (!state.split) { toast('预览已失效，请重新点开拆分'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = '正在拆出…'; }
+    var sp = state.split;
+    var parsed = sp.parsed;
+    var moduleId = sp.moduleId;
+    var parentId = sp.parentId || null;
+    /* 同模块内编号已占用的行不硬塞编号，避免服务端撞号 */
+    var usedNum = {};
+    nodesList().forEach(function (n) {
+      if (String(fld(n, 'module_id')) !== String(moduleId)) return;
+      var num = fld(n, 'number');
+      if (num) usedNum[String(num)] = true;
     });
-  }
-
-  function matListSplitBtn() {
-    /* 资料列表页也注入拆分按钮 */
-    var rows = qa('#resourceView .resource-row, .material-row, [data-material-row]');
-    rows.forEach(function (row) {
-      if (row.getAttribute('data-b86-matsplit')) return;
-      row.setAttribute('data-b86-matsplit', '1');
-      var mid = row.getAttribute('data-material-id') || row.getAttribute('data-id');
-      if (!mid) {
-        var a = q('a, [data-nav]', row);
-        if (a) mid = a.getAttribute('data-material-id') || a.getAttribute('data-id');
-      }
-      if (!mid) return;
-      var actions = q('.row-actions, .actions', row);
-      if (!actions) return;
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-sm';
-      btn.setAttribute('data-b86-act', 'mat-split');
-      btn.setAttribute('data-b86-mid', mid);
-      btn.textContent = '按模板拆分';
-      btn.title = 'M8-F09';
-      btn.style.cssText = 'font-size:11px';
-      actions.appendChild(btn);
-    });
-  }
-
-/* ================= B · M8-F10 收件箱老化与分流 ================= */
-  function DAYS_AGO(n) { return new Date(Date.now() - n * 86400000).toISOString(); }
-
-  function ensureAgingPanel() {
-    var host = q('#page-inbox, #inboxView');
-    if (!host) return null;
-    var box = q('#zfB86Aging');
-    if (box) return box;
-    box = document.createElement('section');
-    box.id = 'zfB86Aging';
-    box.className = 'panel';
-    box.setAttribute('data-b86-aging', '1');
-    box.innerHTML = '<div class="section-head"><div class="section-title">' +
-      '<h2>超 30 天未处理（老化收件箱）</h2>' +
-      '<small>进箱超过 30 天仍未处理的条目，可批量转为资料或新建节点。处理完计数即时减少。</small>' +
-      '</div></div>' +
-      '<div class="zf-b86-aging-list" id="zfB86AgingList">读取中…</div>' +
-      '<div class="zf-b86-aging-actions" id="zfB86AgingActions" style="display:none;margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
-      '<button type="button" class="btn btn-sm" data-b86-act="aging-to-material">全选批量转资料</button>' +
-      '<button type="button" class="btn btn-sm" data-b86-act="aging-to-node">全选批量新建节点</button>' +
-      '<button type="button" class="btn btn-sm" data-b86-act="aging-select-all">全选</button>' +
-      '<button type="button" class="btn btn-sm" data-b86-act="aging-deselect-all">取消全选</button>' +
-      '</div>';
-    /* 插入到收件箱面板之后 */
-    var inboxPanel = q('.panel, #inboxView .section, #pendingFullList', host);
-    if (inboxPanel && inboxPanel.parentNode) {
-      inboxPanel.parentNode.insertBefore(box, inboxPanel.nextSibling);
-    } else {
-      host.appendChild(box);
-    }
-    return box;
-  }
-
-  function renderAgingPanel(force) {
-    var list = q('#zfB86AgingList');
-    var actions = q('#zfB86AgingActions');
-    if (!list) return;
-    API().pending().then(function (items) {
-      items = items || [];
-      var aging = [];
-      var cutoff = DAYS_AGO(30);
-      items.forEach(function (it) {
-        if (it.resolved_at) return; /* 已处理跳过 */
-        if (it.deleted_at) return; /* 已删除跳过 */
-        if (it.created_at && it.created_at < cutoff) aging.push(it);
+    var created = [], failed = [], idByTmp = {};
+    var chain = Promise.resolve();
+    parsed.nodes.forEach(function (n) {
+      chain = chain.then(function () {
+        var pid = parentId;
+        if (n.parentTmp && idByTmp[n.parentTmp]) pid = idByTmp[n.parentTmp];
+        var num = n.number && !usedNum[String(n.number)] ? n.number : null;
+        if (num) usedNum[String(num)] = true;
+        return API().createNode({ moduleId: moduleId, parentId: pid, number: num, title: n.title || '(未命名)', status: '未整理' })
+          .then(function (r) {
+            var nid = nodeIdOf(r);
+            if (!nid) throw new Error('建节点没有返回节点标识');
+            idByTmp[n.tmp] = nid;
+            created.push({ id: nid, number: n.number || '', title: n.title || '', tmp: n.tmp });
+            var blocks = n.blocks || [];
+            var bc = Promise.resolve();
+            blocks.forEach(function (b) {
+              bc = bc.then(function () {
+                return API().createBlock(nid, { type: BLOCK_TYPE, title: b.title || null, content: b.content || '' })
+                  .catch(function (e) { failed.push({ title: n.title, why: '正文块写入失败：' + errText(e) }); });
+              });
+            });
+            return bc;
+          })
+          .catch(function (e) {
+            failed.push({ title: (n.number ? n.number + ' ' : '') + (n.title || ''), why: errText(e) });
+          });
       });
-      var sig = aging.map(function (it) { return it.id; }).join('|');
-      if (!force && sig === state.agingSig) return;
-      state.agingSig = sig;
-      list.innerHTML = '';
-      if (actions) actions.style.display = aging.length ? 'flex' : 'none';
-      if (!aging.length) {
-        var e = document.createElement('p');
-        e.className = 'zf-b86-empty';
-        e.style.cssText = 'color:var(--muted,#7b8781);font-size:12px;padding:8px 0';
-        e.textContent = '没有超 30 天未处理的收件箱条目。';
-        list.appendChild(e);
+    });
+    chain.then(function () {
+      var ids = created.map(function (c) { return c.id; });
+      if (!ids.length) {
+        showSplitResult(sp, [], failed, '没有建成任何节点，原资料未改动。');
         return;
       }
-      aging.forEach(function (it) {
-        var row = document.createElement('div');
-        row.className = 'zf-b86-aging-row';
-        row.setAttribute('data-b86-aging-id', it.id);
-        row.style.cssText = 'display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid var(--line,#e3e6df)';
-        var cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.className = 'zf-b86-aging-cb';
-        cb.setAttribute('data-b86-aging-id', it.id);
-        row.appendChild(cb);
-        var body = document.createElement('div');
-        body.style.cssText = 'flex:1;min-width:0';
-        var t = document.createElement('div');
-        t.style.cssText = 'font-size:12.5px;line-height:1.5;word-break:break-word';
-        t.textContent = String(it.text || '').slice(0, 200) + (String(it.text || '').length > 200 ? '…' : '');
-        body.appendChild(t);
-        var meta = document.createElement('div');
-        meta.style.cssText = 'font-size:11px;color:var(--muted,#7b8781);margin-top:3px';
-        var days = it.created_at ? Math.floor((Date.now() - new Date(it.created_at).getTime()) / 86400000) : '?';
-        meta.textContent = '进箱 ' + (it.created_at ? String(it.created_at).slice(0, 10) : '') + ' · 已 ' + days + ' 天';
-        if (it.source_note) meta.textContent += ' · 来源：' + String(it.source_note).slice(0, 60);
-        body.appendChild(meta);
-        row.appendChild(body);
-        list.appendChild(row);
-      });
-      setText(q('#zfB86Aging .section-head small'), '共 ' + aging.length + ' 条超 30 天未处理 · 可批量转为资料或新建节点');
-    }).catch(function (e) {
-      setText(list, '老化列表读取失败：' + errText(e));
-    });
-  }
-
-  function checkedAgingIds() {
-    return qa('.zf-b86-aging-cb:checked').map(function (cb) { return cb.getAttribute('data-b86-aging-id'); });
-  }
-
-  function doAgingToMaterial() {
-    var ids = checkedAgingIds();
-    if (!ids.length) { toast('没有选中任何条目'); return; }
-    /* 弹确认窗 */
-    var pendingItems = [];
-    ids.forEach(function (pid) {
-      var row = q('[data-b86-aging-id="' + pid + '"]');
-      if (row) {
-        var t = q('div', row);
-        pendingItems.push({ id: pid, text: t ? (t.textContent || '').slice(0, 80) : '' });
-      }
-    });
-    U.openModal('zfB86AgingMat', '批量转资料（' + ids.length + ' 条）',
-      '<p>将以下收件箱条目逐条存为原始资料（不解析、不建节点）：</p>' +
-      '<div style="max-height:200px;overflow-y:auto;margin:8px 0"><ul>' +
-      pendingItems.map(function (x) { return '<li style="font-size:12px">' + esc(x.text) + '</li>'; }).join('') +
-      '</ul></div>' +
-      '<div style="margin-top:10px"><label><input type="checkbox" id="zfB86AgingSensitive" /> 标为敏感内容</label></div>' +
-      '<div style="margin-top:12px"><button type="button" class="btn btn-sm btn-primary" data-b86-act="aging-mat-confirm">确认转资料</button></div>');
-  }
-
-  function doAgingMatConfirm() {
-    var ids = checkedAgingIds();
-    var sensitive = !!(q('#zfB86AgingSensitive') && q('#zfB86AgingSensitive').checked);
-    var done = 0, total = ids.length;
-    ids.reduce(function (chain, pid, i) {
-      return chain.then(function () {
-        return API().pending().then(function (items) {
-          var it = null;
-          (items || []).forEach(function (x) { if (String(x.id) === String(pid)) it = x; });
-          if (!it) return;
-          var title = (String(it.text || '').split('\n')[0] || '未命名').slice(0, 80);
-          return API().materialAdd(title, String(it.text || ''), sensitive, 'doc').then(function () {
-            return API().resolvePending({ id: pid });
-          });
-        }).then(function () { done++; });
-      });
-    }, Promise.resolve()).then(function () {
-      U.close('zfB86AgingMat');
-      toast('已转 ' + done + ' / ' + total + ' 条为原始资料，计数已减少');
-      state.agingSig = '';
-      api().refresh();
-      setTimeout(function () { renderAgingPanel(true); }, 600);
-    }).catch(function (e) { toast('批量转资料失败：' + errText(e)); });
-  }
-
-  function doAgingToNode() {
-    var ids = checkedAgingIds();
-    if (!ids.length) { toast('没有选中任何条目'); return; }
-    U.openModal('zfB86AgingNode', '批量新建节点（' + ids.length + ' 条）',
-      '<p>将以下收件箱条目逐条新建为节点（每条建一个节点）：</p>' +
-      '<div class="zf-b86-row"><label>所属模块</label><select id="zfB86AgingMod">' + moduleOptionsHtml('') + '</select></div>' +
-      '<div class="zf-b86-row"><label>父节点</label><select id="zfB86AgingParent"><option value="">（顶层节点）</option>' + nodeOptionsHtml('') + '</select></div>' +
-      '<div style="margin-top:12px"><button type="button" class="btn btn-sm btn-primary" data-b86-act="aging-node-confirm">确认新建节点</button></div>');
-  }
-
-  function doAgingNodeConfirm() {
-    var ids = checkedAgingIds();
-    var moduleId = val('#zfB86AgingMod');
-    var parentId = val('#zfB86AgingParent') || null;
-    if (!moduleId) { toast('先选所属模块'); return; }
-    var done = 0, total = ids.length;
-    ids.reduce(function (chain, pid) {
-      return chain.then(function () {
-        return API().pending().then(function (items) {
-          var it = null;
-          (items || []).forEach(function (x) { if (String(x.id) === String(pid)) it = x; });
-          if (!it) return;
-          var title = (String(it.text || '').split('\n')[0] || '未命名').slice(0, 80);
-          return API().createNode({ moduleId: moduleId, parentId: parentId, number: null, title: title, path: null, status: '未整理', mastery: '未学' })
-            .then(function (node) {
-              var nid = (node && (node.id || node.node_id));
-              if (nid) {
-                return API().createBlock(nid, { type: '原大纲', title: null, content: String(it.text || ''), sensitive: false });
-              }
-            }).then(function () {
-              return API().resolvePending({ id: pid });
-            });
-        }).then(function () { done++; });
-      });
-    }, Promise.resolve()).then(function () {
-      U.close('zfB86AgingNode');
-      toast('已新建 ' + done + ' / ' + total + ' 个节点，原收件箱条目已处理');
-      state.agingSig = '';
-      api().refresh();
-      setTimeout(function () { renderAgingPanel(true); }, 600);
-    }).catch(function (e) { toast('批量建节点失败：' + errText(e)); });
-  }
-
-  function doAgingSelectAll() {
-    qa('.zf-b86-aging-cb').forEach(function (cb) { cb.checked = true; });
-  }
-  function doAgingDeselectAll() {
-    qa('.zf-b86-aging-cb').forEach(function (cb) { cb.checked = false; });
-  }
-
-/* ================= C · M9-F13 逐节点策略覆盖 ================= */
-  function ensureNodeStrategyOverrides() {
-    /* 在导入预览计划编辑器（#zfPlanEditor）中注入逐节点策略下拉框 */
-    var plans = qa('#zfPlanEditor [data-zf-plan-row]');
-    if (!plans.length) return;
-    plans.forEach(function (row) {
-      if (row.getAttribute('data-b86-strategy')) return;
-      row.setAttribute('data-b86-strategy', '1');
-      /* 在现有 select 列后加策略覆盖列 */
-      var cells = qa('td, .zf-plan-cell', row);
-      var stratCol = cells.length >= 4 ? cells[3] : null; /* 通常第 4 列是策略 */
-      if (!stratCol) {
-        /* 没有策略列就加一个 */
-        var td = document.createElement('td');
-        td.className = 'zf-plan-cell';
-        td.setAttribute('data-b86-strat', '1');
-        row.appendChild(td);
-        stratCol = td;
-      }
-      if (stratCol.getAttribute('data-b86-strat-injected')) return;
-      stratCol.setAttribute('data-b86-strat-injected', '1');
-      var existingSel = q('select', stratCol);
-      var currentVal = existingSel ? existingSel.value : '';
-      var sel = document.createElement('select');
-      sel.className = 'zf-b86-strat-sel';
-      sel.setAttribute('data-b86-strat', '1');
-      sel.style.cssText = 'font-size:11px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);max-width:120px';
-      sel.innerHTML = '' +
-        '<option value="_default">跟随全局默认</option>' +
-        '<option value="supplement"' + (currentVal === 'supplement' ? ' selected' : '') + '>追加补充</option>' +
-        '<option value="fill"' + (currentVal === 'fill' ? ' selected' : '') + '>仅填补空白</option>' +
-        '<option value="replace"' + (currentVal === 'replace' ? ' selected' : '') + '>完全替换</option>' +
-        '<option value="skip"' + (currentVal === 'skip' ? ' selected' : '') + '>跳过此节点</option>';
-      stratCol.appendChild(sel);
-      /* 同步覆盖值到宿主控件 */
-      sel.addEventListener('change', function () {
-        if (existingSel && sel.value !== '_default') {
-          existingSel.value = sel.value;
-          existingSel.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-      });
-    });
-  }
-
-  function collectNodeStrategyOverrides() {
-    /* 收集所有逐节点策略覆盖，返回 { nodeKey: strategy } 映射 */
-    var overrides = {};
-    qa('#zfPlanEditor [data-zf-plan-row]').forEach(function (row) {
-      var sel = q('[data-b86-strat]', row);
-      if (!sel || sel.value === '_default') return;
-      /* 取节点标识：通常是第 1 列的文本或 data 属性 */
-      var keyCell = q('td:first-child, .zf-plan-cell:first-child', row);
-      var key = '';
-      if (keyCell) {
-        key = keyCell.getAttribute('data-node-key') || keyCell.getAttribute('data-plan-key') || String(keyCell.textContent || '').trim();
-      }
-      if (key) overrides[key] = sel.value;
-    });
-    return overrides;
-  }
-
-  function applyNodeStrategyOverrides() {
-    /* 在导入执行前，把覆盖策略写入宿主计划数据 */
-    var overrides = collectNodeStrategyOverrides();
-    var count = Object.keys(overrides).length;
-    if (count > 0) {
-      window.ZF_B86_STRAT_OVERRIDES = overrides;
-      toast('已收集 ' + count + ' 条逐节点策略覆盖（执行时会与全局默认合并）');
-    }
-  }
-
-/* ================= D · M9-F22 备份提醒与提前 ================= */
-  var BACKUP_LS_KEY = 'zf.b86.backupDismissed.v1';
-  var FIRST_IMPORT_LS_KEY = 'zf.b86.firstImportDone.v1';
-
-  function loadBackupState() {
-    try { state.backupDismissed = localStorage.getItem(BACKUP_LS_KEY) === '1'; } catch (e) {}
-    try { state.firstImportDone = localStorage.getItem(FIRST_IMPORT_LS_KEY) === '1'; } catch (e) {}
-  }
-
-  function saveBackupDismissed() {
-    try { localStorage.setItem(BACKUP_LS_KEY, '1'); } catch (e) {}
-    state.backupDismissed = true;
-  }
-
-  function markFirstImportDone() {
-    if (state.firstImportDone) return;
-    state.firstImportDone = true;
-    try { localStorage.setItem(FIRST_IMPORT_LS_KEY, '1'); } catch (e) {}
-  }
-
-  function daysSinceLastBackup() {
-    var s = stats();
-    var at = s.lastBackupAt;
-    if (!at) return Infinity;
-    try {
-      if (typeof at === 'object' && at.value) at = at.value;
-      var ts = Date.parse(at);
-      if (isNaN(ts)) return Infinity;
-      return (Date.now() - ts) / 86400000;
-    } catch (e) { return Infinity; }
-  }
-
-  function ensureBackupBanner() {
-    if (state.backupDismissed) return;
-    var days = daysSinceLastBackup();
-    if (days <= 7) return;
-    /* 在首页或全局顶部注入备份提醒横幅 */
-    var host = q('.content, .app, #main');
-    if (!host) return;
-    if (q('#zfB86BackupBanner')) return;
-    var banner = document.createElement('div');
-    banner.id = 'zfB86BackupBanner';
-    banner.setAttribute('data-b86-backup', '1');
-    banner.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;margin:0 0 12px 0;background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.15);border-radius:10px;color:#b91c1c;font-size:12.5px;line-height:1.5;flex-wrap:wrap';
-    var msg = days === Infinity
-      ? '你还没有做过全量备份。建议立即备份，防止数据丢失。'
-      : '上次备份距今已 ' + Math.floor(days) + ' 天，建议立即备份。';
-    banner.innerHTML = '<span style="flex:1;min-width:200px"><b>备份提醒</b> ' + msg + '</span>' +
-      '<span style="display:flex;gap:8px;flex-shrink:0">' +
-      '<button type="button" class="btn btn-sm btn-primary" data-b86-act="backup-now">现在备份</button>' +
-      '<button type="button" class="btn btn-sm" data-b86-act="backup-dismiss">' + String.fromCharCode(10005) + '</button>' +
-      '</span>';
-    host.insertBefore(banner, host.firstChild);
-  }
-
-  function ensureFirstImportBanner() {
-    if (state.firstImportDone) return;
-    /* 检查是否已有数据（有模块或节点），暗示已有过导入 */
-    var mods = activeModules();
-    if (!mods || !mods.length) return;
-    if (q('#zfB86FirstImportBanner')) return;
-    var host = q('.content, .app, #main');
-    if (!host) return;
-    var banner = document.createElement('div');
-    banner.id = 'zfB86FirstImportBanner';
-    banner.setAttribute('data-b86-first', '1');
-    banner.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;margin:0 0 12px 0;background:rgba(36,91,75,.06);border:1px solid rgba(36,91,75,.15);border-radius:10px;color:var(--green,#245b4b);font-size:12.5px;line-height:1.5;flex-wrap:wrap';
-    banner.innerHTML = '<span style="flex:1;min-width:200px"><b>首次导入建议</b> 你已经导入了知识内容，建议立即做一次全量备份，保护你的数据。</span>' +
-      '<span style="display:flex;gap:8px;flex-shrink:0">' +
-      '<button type="button" class="btn btn-sm btn-primary" data-b86-act="backup-now">立即备份</button>' +
-      '<button type="button" class="btn btn-sm" data-b86-act="first-import-dismiss">知道了</button>' +
-      '</span>';
-    host.insertBefore(banner, host.firstChild);
-  }
-
-  function doBackupNow() {
-    try {
-      API().call('fn_backup_full', { p_note: '批次86备份提醒触发' }).then(function (r) {
-        /* 备份成功：关闭 dismiss 状态，下次会重新计时 */
-        state.backupDismissed = false;
-        try { localStorage.removeItem(BACKUP_LS_KEY); } catch (e) {}
-        var b1 = q('#zfB86BackupBanner');
-        if (b1) b1.remove();
-        var b2 = q('#zfB86FirstImportBanner');
-        if (b2) b2.remove();
-        markFirstImportDone();
-        toast('备份完成！计时已重置。');
-        api().refresh();
+      return API().materialSplit(sp.mid, ids, false).then(function () {
+        showSplitResult(sp, created, failed, '已挂上「拆出来源」血缘（material_links）。');
       }).catch(function (e) {
-        toast(isMissingFn(e) ? '备份接口未就绪（库侧 fn_backup_full 不存在），请使用页面备份按钮' : ('备份失败：' + errText(e)));
+        if (isMissingFn(e)) {
+          /* 库里没有 fn_material_split：退回到逐条 fn_material_link（同一张血缘表） */
+          var c2 = Promise.resolve();
+          ids.forEach(function (id) {
+            c2 = c2.then(function () {
+              return API().materialLink(sp.mid, id, 'derived', 'M8-F09 按模板拆分')
+                .catch(function (e2) { failed.push({ title: id, why: '血缘写入失败：' + errText(e2) }); });
+            });
+          });
+          return c2.then(function () {
+            showSplitResult(sp, created, failed, '库里缺 fn_material_split，已逐条用 fn_material_link 挂血缘（功能等价，需总调度补 SQL 才是一等公民）。');
+          });
+        }
+        failed.push({ title: '（血缘）', why: errText(e) });
+        showSplitResult(sp, created, failed, '节点已建，血缘挂载失败——原资料正文未改动。');
       });
-    } catch (e) {
-      toast('备份调用失败：' + String(e.message || e));
-    }
+    }).catch(function (e) {
+      failed.push({ title: '（批次）', why: errText(e) });
+      showSplitResult(sp, created, failed, '过程出错，已建节点见下表。');
+    }).then(function () {
+      try { api().refresh(); } catch (e) { console.error(e); }
+    });
+  }
+  function showSplitResult(sp, created, failed, note) {
+    state.stat.splitPreview = sp && sp.parsed ? sp.parsed.nodes.length : 0;
+    state.stat.splitCreated = created.length;
+    var listHtml = created.map(function (c) {
+      return '<li style="font-size:12px">' + (c.number ? esc(c.number) + ' ' : '') + esc(c.title) +
+        ' <span style="color:var(--muted,#6b7280)">（' + esc(String(c.id).slice(0, 8)) + '）</span></li>';
+    }).join('');
+    var failHtml = (failed && failed.length)
+      ? '<p class="zfmod-note" style="color:#b91c1c">有 ' + failed.length + ' 行没成功：' + esc(failed.map(function (f) { return (f.title || '') + ' → ' + f.why; }).join('；')) + '</p>'
+      : '';
+    var same = created.length === state.stat.splitPreview;
+    U.openModal('zfB86SplitResult', '拆分结果',
+      '<p>预览 <b>' + state.stat.splitPreview + '</b> 个节点，实际拆出 <b>' + created.length + '</b> 个 —— ' +
+      (same ? '<b style="color:#15803d">与预览一致 ✓</b>' : '<b style="color:#b91c1c">与预览不一致 ✗</b>') + '</p>' +
+      '<p class="zfmod-note">' + esc(note || '') + ' 原资料正文<b>原样保留</b>（未做任何改写）。拆出节点清单：</p>' +
+      (listHtml ? '<ul style="margin:0;padding-left:18px">' + listHtml + '</ul>' : '<p class="zfmod-note">（空）</p>') +
+      failHtml +
+      '<div style="display:flex;justify-content:flex-end"><button type="button" class="zfmod-btn primary" data-b86-act="split-result-close">知道了</button></div>');
   }
 
-  /* ---------- 统一事件委托 ---------- */
-  function onDocClick(e) {
-    var t = e.target;
-    var act = t.getAttribute && t.getAttribute('data-b86-act');
-    if (!act) {
-      /* 可能是子元素 */
-      var p = t.closest && t.closest('[data-b86-act]');
-      if (p) { act = p.getAttribute('data-b86-act'); t = p; }
-    }
-    if (!act) return;
 
-    switch (act) {
-      /* M8-F09 */
-      case 'mat-split': openMatSplit(t); break;
-      case 'split-confirm': doMatSplit(t); break;
-      /* M8-F10 */
-      case 'aging-to-material': doAgingToMaterial(); break;
-      case 'aging-to-node': doAgingToNode(); break;
-      case 'aging-mat-confirm': doAgingMatConfirm(); break;
-      case 'aging-node-confirm': doAgingNodeConfirm(); break;
-      case 'aging-select-all': doAgingSelectAll(); break;
-      case 'aging-deselect-all': doAgingDeselectAll(); break;
-      /* M9-F22 */
-      case 'backup-now': doBackupNow(); break;
-      case 'backup-dismiss': saveBackupDismissed(); var b1 = q('#zfB86BackupBanner'); if (b1) b1.remove(); break;
-      case 'first-import-dismiss': markFirstImportDone(); var b2 = q('#zfB86FirstImportBanner'); if (b2) b2.remove(); break;
+  /* ============================================================
+   * B · M8-F10 收件箱老化与分流
+   * 首页面板显示「超过 30 天未处理」的收件箱条目，点开可批量转资料 / 转节点
+   * ============================================================ */
+  function pendingItems() { return D().pending || []; }
+  function agingItems() {
+    var out = [];
+    pendingItems().forEach(function (it) {
+      if (!it) return;
+      if (fld(it, 'deleted_at')) return;
+      if (fld(it, 'handled_as')) return;
+      var st = fld(it, 'source_type');
+      if (st && String(st) !== 'inbox') return;
+      var age = daysSince(fld(it, 'created_at'));
+      if (age == null || age <= AGING_DAYS) return;
+      out.push({ item: it, id: fld(it, 'id'), text: String(fld(it, 'text') || ''), age: age, created: fld(it, 'created_at') });
+    });
+    out.sort(function (a, b) { return b.age - a.age; });
+    return out;
+  }
+  function agingTitle(text) {
+    var t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t) return '(无标题条目)';
+    return t.length > 42 ? t.slice(0, 42) + '…' : t;
+  }
+  function ensureAgingPanel() {
+    var host = q('#page-dashboard');
+    if (!host) return null;
+    var box = q('#zfB86Aging');
+    var list = agingItems();
+    if (!box) {
+      box = document.createElement('section');
+      box.className = 'panel zf-b86-aging';
+      box.id = 'zfB86Aging';
+      var anchor = q('#page-dashboard .dashboard-grid') || q('#page-dashboard .stats-grid');
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
+      else host.appendChild(box);
     }
+    var oldest = list.length ? list[0].age : 0;
+    box.innerHTML = '<div class="section-head"><div class="section-title"><h2>收件箱老化提醒</h2>' +
+      '<small>超过 ' + AGING_DAYS + ' 天没处理的收件箱条目</small></div></div>' +
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+      '<button type="button" class="zf-b86-aging-count" data-b86-act="aging-open" style="font-size:20px;font-weight:600;' +
+      'background:var(--surface-2,#f3f4f6);border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:4px 12px;cursor:pointer">' +
+      list.length + ' 条</button>' +
+      '<span style="font-size:13px;color:var(--muted,#6b7280)">' +
+      (list.length ? '点开可批量转资料或转节点' : '目前没有老化条目') +
+      (oldest ? ' · 最老的一条已放 ' + oldest + ' 天' : '') + '</span></div>';
+    return box;
+  }
+  function openAgingModal() {
+    var list = agingItems();
+    if (!list.length) {
+      U.openModal('zfB86Aging', '收件箱老化条目',
+        '<p class="zfmod-note">当前没有超过 ' + AGING_DAYS + ' 天未处理的收件箱条目。</p>' +
+        '<div style="display:flex;justify-content:flex-end"><button type="button" class="zfmod-btn primary" data-b86-act="aging-close">知道了</button></div>');
+      return;
+    }
+    var mods = modulesList();
+    var defMod = (D().current && D().current.moduleId) || (mods[0] && mods[0].id) || '';
+    state.aging = { picked: {} };
+    var rows = list.map(function (a, i) {
+      return '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line,#e5e7eb)">' +
+        '<input type="checkbox" class="zf-b86-aging-ck" data-b86-ck="' + esc(a.id) + '" checked style="margin-top:3px">' +
+        '<span style="flex:1"><span style="font-size:13px">' + esc(agingTitle(a.text)) + '</span>' +
+        '<br><small style="color:var(--muted,#6b7280)">已放 ' + a.age + ' 天 · 入库 ' + esc(dateStr(a.created)) + '</small></span></label>';
+    }).join('');
+    var body = '<p class="zfmod-note">共 <b>' + list.length + '</b> 条超过 ' + AGING_DAYS + ' 天的收件箱条目。勾选后批量分流：' +
+      '转资料＝原文进资料库（正文不改写），转节点＝在目标模块下建节点并把原文写进「原大纲」区块。</p>' +
+      '<div style="display:flex;gap:8px;margin-bottom:6px">' +
+      '<button type="button" class="zfmod-btn" data-b86-act="aging-all">全选</button>' +
+      '<button type="button" class="zfmod-btn" data-b86-act="aging-none">取消全选</button></div>' +
+      '<div style="max-height:44vh;overflow:auto;border:1px solid var(--line,#e5e7eb);border-radius:8px;padding:8px">' + rows + '</div>' +
+      '<label style="display:block">转节点时的目标模块<br><select id="zfB86AgingMod" style="width:100%">' + moduleOptionsHtml(defMod) + '</select></label>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+      '<button type="button" class="zfmod-btn" data-b86-act="aging-to-material">批量转为资料</button>' +
+      '<button type="button" class="zfmod-btn primary" data-b86-act="aging-to-node">批量转为节点</button></div>';
+    U.openModal('zfB86Aging', '收件箱老化条目（' + list.length + '）', body);
+    state.stat.agingBefore = list.length;
+  }
+  function pickedAging() {
+    return qa('#zfB86Aging .zf-b86-aging-ck').filter(function (el) { return el.checked; })
+      .map(function (el) { return el.getAttribute('data-b86-ck'); });
+  }
+  function doAgingBatch(kind, btn) {
+    var ids = pickedAging();
+    if (!ids.length) { toast('没有勾选任何条目'); return; }
+    var list = agingItems().filter(function (a) { return ids.indexOf(String(a.id)) >= 0; });
+    if (btn) { btn.disabled = true; btn.textContent = '处理中…'; }
+    var modSel = q('#zfB86AgingMod');
+    var moduleId = modSel ? modSel.value : ((D().current && D().current.moduleId) || '');
+    var done = 0, errs = [];
+    var chain = Promise.resolve();
+    list.forEach(function (a) {
+      chain = chain.then(function () {
+        if (kind === 'material') {
+          return API().materialAdd(agingTitle(a.text), a.text, false, 'doc')
+            .then(function () { return API().resolvePending({ id: a.id }); })
+            .then(function () { done++; })
+            .catch(function (e) { errs.push(agingTitle(a.text) + ' → ' + errText(e)); });
+        }
+        return API().createNode({ moduleId: moduleId, title: agingTitle(a.text), status: '未整理' })
+          .then(function (r) {
+            var nid = nodeIdOf(r);
+            if (!nid) throw new Error('建节点没有返回节点标识');
+            return API().createBlock(nid, { type: BLOCK_TYPE, title: null, content: a.text })
+              .then(function () { return API().resolvePending({ id: a.id }); })
+              .then(function () { done++; })
+              .catch(function (e) { errs.push(agingTitle(a.text) + ' → ' + errText(e)); });
+          })
+          .catch(function (e) { errs.push(agingTitle(a.text) + ' → ' + errText(e)); });
+      });
+    });
+    chain.then(function () {
+      /* 计数即时减少：先把本次处理掉的条目从本地视图里去掉，面板立刻重画 */
+      var handled = {};
+      list.forEach(function (a) { handled[String(a.id)] = true; });
+      var d = D();
+      if (Array.isArray(d.pending)) {
+        d.pending = d.pending.filter(function (it) { return !handled[String(fld(it, 'id'))]; });
+      }
+      ensureAgingPanel();
+      state.stat.agingAfter = agingItems().length;
+      U.close('zfB86Aging');
+      var msg = '已处理 ' + done + ' 条' + (errs.length ? '，' + errs.length + ' 条失败：' + errs.slice(0, 2).join('；') : '');
+      toast(msg);
+      try { api().refresh(); } catch (e) { console.error(e); }
+    });
   }
 
-  /* ---------- 周期性巡检：DOM 变化时重新注入 ---------- */
+
+  /* ============================================================
+   * C · M9-F13 逐节点策略覆盖
+   * 全局策略只作默认值；逐条预览里每行可单独改策略，写入时按行生效（b84 按单行策略分批）
+   * ============================================================ */
+  var STRAT_LABEL = { append: '追加（不改写）', fill: '填补（只补空）', replace: '替换' };
+  function opKey(o) {
+    if (!o) return '';
+    return (fld(o, 'number') ? fld(o, 'number') + ' ' : '') + (fld(o, 'title') || '');
+  }
+  function stripMode(txt) {
+    return String(txt || '').replace(/（(新建|更新)）\s*$/, '').trim();
+  }
+  function rowKeyOf(tr) {
+    if (!tr) return '';
+    var td = q('td', tr);
+    return stripMode(td ? td.textContent : '');
+  }
+  function importText() { var el = q('#importText'); return el ? String(el.value || '') : ''; }
+  function importDigest() {
+    var t = importText();
+    var P = parser();
+    if (P && P.hash) { try { return String(P.hash(t)); } catch (e) { /* 哈希不可用就退化成长度+前缀 */ } }
+    return t.length + ':' + t.slice(0, 64);
+  }
+  function globalStrategy() {
+    var active = q('#strategyOptions .strategy-option.active');
+    if (!active) return 'append';
+    var tx = active.textContent || '';
+    return /填补/.test(tx) ? 'fill' : /替换/.test(tx) ? 'replace' : 'append';
+  }
+  function captureStrategy(e) {
+    var el = e && e.target;
+    if (!el || !el.getAttribute) return;
+    var attr = el.getAttribute('data-zf-plan-strategy');
+    if (attr == null) return;
+    var idx = parseInt(attr, 10);
+    if (isNaN(idx)) return;
+    var tr = el.closest ? el.closest('tr[data-zf-plan-row]') : null;
+    var key = rowKeyOf(tr);
+    state.strategy.byIndex[String(idx)] = { strategy: el.value, key: key };
+    if (key) state.strategy.byKey[key] = { strategy: el.value, index: idx };
+    state.strategy.digest = importDigest();
+    renderStrategyPanel();
+  }
+  function readDomStrategies() {
+    var out = { byIndex: {}, byKey: {} };
+    qa('#zfPlanEditor select[data-zf-plan-strategy]').forEach(function (sel) {
+      var idx = parseInt(sel.getAttribute('data-zf-plan-strategy'), 10);
+      if (isNaN(idx)) return;
+      var tr = sel.closest ? sel.closest('tr[data-zf-plan-row]') : null;
+      var key = rowKeyOf(tr);
+      out.byIndex[String(idx)] = { strategy: sel.value, key: key };
+      if (key) out.byKey[key] = { strategy: sel.value, index: idx };
+    });
+    return out;
+  }
+  function overrideMap() {
+    var dom = readDomStrategies();
+    var map = { byIndex: {}, byKey: {} };
+    Object.keys(state.strategy.byIndex).forEach(function (k) { map.byIndex[k] = state.strategy.byIndex[k]; });
+    Object.keys(state.strategy.byKey).forEach(function (k) { map.byKey[k] = state.strategy.byKey[k]; });
+    Object.keys(dom.byIndex).forEach(function (k) { map.byIndex[k] = dom.byIndex[k]; });
+    Object.keys(dom.byKey).forEach(function (k) { map.byKey[k] = dom.byKey[k]; });
+    return map;
+  }
+  function ensureStrategyPanel() {
+    var host = q('#importPreview');
+    if (!host) return null;
+    var box = q('#zfB86Strategy');
+    if (box) return box;
+    box = document.createElement('div');
+    box.id = 'zfB86Strategy';
+    box.className = 'panel';
+    box.style.cssText = 'margin:12px 0;font-size:12px;line-height:1.7';
+    var editor = q('#zfPlanEditor', host);
+    if (editor && editor.parentNode) editor.parentNode.insertBefore(box, editor.nextSibling);
+    else host.appendChild(box);
+    return box;
+  }
+  function renderStrategyPanel() {
+    var box = ensureStrategyPanel();
+    if (!box) return;
+    var map = overrideMap();
+    var keys = Object.keys(map.byIndex);
+    if (!keys.length) {
+      box.innerHTML = '<div class="section-head"><div class="section-title"><h3>逐行策略（M9-F13）</h3>' +
+        '<small>全局策略只作默认值；这里改过的行会单独按自己的策略写入</small></div></div>' +
+        '<div>全局默认：<b>' + esc(STRAT_LABEL[globalStrategy()] || globalStrategy()) + '</b> ｜ 逐行例外：<b>0</b> 行' +
+        '（在「逐条预览」表的「策略」列改一行，这里就会列出来）</div>';
+      return;
+    }
+    var items = keys.map(function (k) {
+      var v = map.byIndex[k];
+      return '<li style="font-size:12px">第 ' + (parseInt(k, 10) + 1) + ' 行 · ' + esc(v.key || '(未命名行)') +
+        ' → <b>' + esc(STRAT_LABEL[v.strategy] || v.strategy) + '</b></li>';
+    }).join('');
+    box.innerHTML = '<div class="section-head"><div class="section-title"><h3>逐行策略（M9-F13）</h3>' +
+      '<small>全局策略只作默认值；这里改过的行会单独按自己的策略写入</small></div></div>' +
+      '<div>全局默认：<b>' + esc(STRAT_LABEL[globalStrategy()] || globalStrategy()) + '</b> ｜ 逐行例外：<b>' + keys.length + '</b> 行</div>' +
+      '<ul style="margin:6px 0 0;padding-left:18px">' + items + '</ul>' +
+      '<div style="color:var(--muted,#6b7280);margin-top:4px">写入时按策略分批提交：每批只带自己的那几行，逐行设定与执行结果一致。</div>';
+  }
+  /* 预览重出后（DOM 重建），把之前逐行设定的策略回填到同名行 */
+  function applyOverridesToDom() {
+    var dom = readDomStrategies();
+    var same = state.strategy.digest && state.strategy.digest === importDigest();
+    if (!same) return 0;
+    var n = 0;
+    qa('#zfPlanEditor select[data-zf-plan-strategy]').forEach(function (sel) {
+      var idx = parseInt(sel.getAttribute('data-zf-plan-strategy'), 10);
+      if (isNaN(idx)) return;
+      var tr = sel.closest ? sel.closest('tr[data-zf-plan-row]') : null;
+      var key = rowKeyOf(tr);
+      var rec = state.strategy.byKey[key] || state.strategy.byIndex[String(idx)];
+      if (!rec || !rec.strategy) return;
+      if (sel.value === rec.strategy) return;
+      sel.value = rec.strategy;
+      try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+      n++;
+    });
+    return n;
+  }
+  /* b84 写库前的钩子：把逐行策略写回本次 plan，后续按单行策略分批写入 */
+  window.ZF_B86_APPLY_PLAN_OVERRIDES = function (plan) {
+    if (!plan || !plan.nodeOps) return [];
+    var map = overrideMap();
+    var ops = plan.nodeOps;
+    var applied = [];
+    ops.forEach(function (o, i) {
+      var key = opKey(o);
+      var rec = map.byKey[key] || map.byIndex[String(i)];
+      if (!rec || !rec.strategy) return;
+      if (!STRAT_LABEL[rec.strategy]) return;   /* 只认 append / fill / replace 三种 */
+      o.strategy = rec.strategy;
+      applied.push({ index: i, key: key, strategy: rec.strategy });
+    });
+    plan.__b86Strategy = applied;
+    return applied;
+  };
+
+
+  /* ============================================================
+   * D · M9-F22 备份提醒与提前
+   * 超过 7 天没备份 → 顶部提示（只出一次、可关闭）；备份后计时重置；导入过但没备份 → 主动建议备份
+   * ============================================================ */
+  function backupInfo() {
+    var st = D().stats || {};
+    var at = fld(st, 'lastBackupAt') || fld(st, 'last_backup_at') || null;
+    var days = daysSince(at);
+    var imported = !!((D().batches && D().batches.length) || state.backup.sawReceipt || lsGet('b86.importSeen', false));
+    var epoch = at ? String(at) : 'never';
+    var overdue = (days == null) ? imported : days > BACKUP_DAYS;
+    var firstImport = imported && days == null;
+    return { at: at, days: days, imported: imported, epoch: epoch, overdue: overdue, firstImport: firstImport };
+  }
+  function backupBannerText(info) {
+    if (info.firstImport) {
+      return '你已经导入过内容，但还没有做过一次完整备份。现在导一份（含清单与附件记录），后面误删误改都能回退。';
+    }
+    if (info.days == null) {
+      return '还没有备份记录。备份一次（含清单与附件记录），后面的误删误改才有回退余地。';
+    }
+    return '距离上次备份已经 ' + info.days + ' 天（上次：' + dateStr(info.at) + '）。超过 ' + BACKUP_DAYS + ' 天不备份，误删或误改就难以回退。';
+  }
+  function ensureBackupBanner() {
+    var host = q('.content') || document.body;
+    if (!host) return null;
+    var info = backupInfo();
+    var box = q('#zfB86BackupBanner');
+    var dismissed = lsGet('b86.backup.dismissed', null);
+    var want = (info.overdue || info.firstImport) && String(dismissed) !== String(info.epoch);
+    if (!want) { if (box) box.remove(); return null; }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'zfB86BackupBanner';
+      box.className = 'zf-b86-banner';
+      box.style.cssText = 'margin:0 0 12px;padding:10px 14px;border:1px solid #f59e0b;border-radius:10px;background:#fffbeb;' +
+        'display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;line-height:1.6';
+      var anchor = q('.content .page');
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
+      else host.insertBefore(box, host.firstChild);
+    }
+    box.innerHTML = '<span style="flex:1;min-width:220px">⏰ ' + esc(backupBannerText(info)) + '</span>' +
+      '<button type="button" class="zfmod-btn primary" data-b86-act="backup-now">现在备份</button>' +
+      '<button type="button" class="zfmod-btn" data-b86-act="backup-dismiss">知道了</button>';
+    return box;
+  }
+  function dismissBackup() {
+    var info = backupInfo();
+    lsSet('b86.backup.dismissed', info.epoch);
+    var box = q('#zfB86BackupBanner');
+    if (box) box.remove();
+    toast('已关闭本次备份提醒；下次备份后或超过 ' + BACKUP_DAYS + ' 天会重新提醒。');
+  }
+  function doBackupNow(btn) {
+    if (btn) { btn.disabled = true; btn.textContent = '备份中…'; }
+    API().backupFull('备份提醒 · 手动导出').then(function (r) {
+      if (!r || !r.manifest || !r.payload) throw new Error('备份响应结构不完整（缺 manifest/payload）');
+      var sv = (D().stats && D().stats.schemaVersion) || '';
+      if (sv && r.manifest.schemaVersion == null) r.manifest.schemaVersion = sv;
+      var stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      var blob = new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'zhifan-backup-full-' + stamp + '.json';
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      lsSet('b86.backup.dismissed', null);
+      return api().refresh().then(function () {
+        ensureBackupBanner();
+        toast('完整备份已导出（' + ((r.manifest && r.manifest.tables) || []).length + ' 表清单），备份计时已重置。');
+      });
+    }).catch(function (e) {
+      if (isMissingFn(e)) toast('完整备份未就绪：请先在数据库执行备份清单补丁（fn_backup_full），暂不提供旧版无清单备份');
+      else toast('备份失败：' + errText(e));
+    }).then(function () {
+      if (btn) { btn.disabled = false; btn.textContent = '现在备份'; }
+    });
+  }
+  function detectImportReceipt() {
+    var rc = q('#zfB84Receipt');
+    if (!rc) return;
+    if (state.backup.sawReceipt) return;
+    state.backup.sawReceipt = true;
+    lsSet('b86.importSeen', true);
+    ensureBackupBanner();
+  }
+
+  /* ---------------- 入口：点击分发 ---------------- */
+  function setAgingCk(on) {
+    qa('#zfB86Aging .zf-b86-aging-ck').forEach(function (el) { el.checked = !!on; });
+  }
+  function doMatReveal(mid) {
+    API().revealMaterial(mid).then(function (r) {
+      var body = typeof r === 'string' ? r : (fld(r, 'body') || fld(r, 'content') || '');
+      if (!body) { toast('揭示接口没有回正文，请到资料库点「本次查看」复制正文后再拆'); return; }
+      U.close('zfB86Split');
+      openMatSplit(mid, body);
+    }).catch(function (e) {
+      toast('揭示失败：' + errText(e));
+    });
+  }
+  U.onAct('b86', function (act, el) {
+    try {
+      switch (act) {
+        case 'mat-split': openMatSplit(el.getAttribute('data-b86-mid')); break;
+        case 'mat-reveal': doMatReveal(el.getAttribute('data-b86-mid')); break;
+        case 'split-confirm': doMatSplit(el); break;
+        case 'split-cancel': U.close('zfB86Split'); break;
+        case 'split-result-close': U.close('zfB86SplitResult'); break;
+        case 'aging-open': openAgingModal(); break;
+        case 'aging-all': setAgingCk(true); break;
+        case 'aging-none': setAgingCk(false); break;
+        case 'aging-close': U.close('zfB86Aging'); break;
+        case 'aging-to-material': doAgingBatch('material', el); break;
+        case 'aging-to-node': doAgingBatch('node', el); break;
+        case 'backup-now': doBackupNow(el); break;
+        case 'backup-dismiss': dismissBackup(); break;
+        default: break;
+      }
+    } catch (err) { console.error('[mod-b86]', err); }
+  });
+  document.addEventListener('change', captureStrategy, true);
+
+  /* ---------------- 巡检：按需注入，不重复挂 ---------------- */
+  var lastSig = { strat: '', rows: -1 };
   function scan() {
     try {
-      ensureMatSplitBtn();         /* M8-F09 */
-      matListSplitBtn();           /* M8-F09 列表页 */
-      var agingEl = ensureAgingPanel();
-      if (agingEl) renderAgingPanel(false);  /* M8-F10 */
-      ensureNodeStrategyOverrides(); /* M9-F13 */
-      ensureBackupBanner();        /* M9-F22 */
-      ensureFirstImportBanner();   /* M9-F22 首导提示 */
-    } catch (e) { /* 巡检异常不中断定时器 */ }
+      ensureMatButtons();
+      ensureAgingPanel();
+      var pv = q('#importPreview');
+      if (pv) {
+        var rows = qa('#zfPlanEditor tr[data-zf-plan-row]').length;
+        if (rows && rows !== lastSig.rows) { lastSig.rows = rows; applyOverridesToDom(); }
+        var sig = rows + '|' + globalStrategy() + '|' + Object.keys(overrideMap().byIndex).map(function (k) {
+          return k + ':' + overrideMap().byIndex[k].strategy;
+        }).join(',');
+        if (sig !== lastSig.strat) { lastSig.strat = sig; renderStrategyPanel(); }
+      }
+      ensureBackupBanner();
+      detectImportReceipt();
+    } catch (e) { console.error('[mod-b86] scan', e); }
+  }
+  var timer = setInterval(scan, 1500);
+  scan();
+  if (window.MutationObserver) {
+    try {
+      new MutationObserver(function () { scan(); }).observe(document.body, { childList: true, subtree: true });
+    } catch (e) { console.error(e); }
   }
 
-  function start() {
-    loadBackupState();
-    document.addEventListener('click', onDocClick, true);
-    state.timer = setInterval(scan, 2500);
-    scan();
-  }
-
-  ZM.define('b86', { init: start });
-  window.ZF_B86 = true;
+  /* 调试/自检把手：只读状态，不做任何写入 */
+  window.ZF_B86_INFO = {
+    version: 'b86',
+    agingItems: agingItems,
+    backupInfo: backupInfo,
+    state: state,
+    applyOverrides: window.ZF_B86_APPLY_PLAN_OVERRIDES
+  };
+  ZM.define('b86', { init: function () { scan(); } });
 })();
