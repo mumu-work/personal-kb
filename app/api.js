@@ -517,7 +517,14 @@
         p_query: String(q == null ? '' : q), p_limit: limit || 20, p_offset: offset || 0
       });
     },
-    projectStats: function () { return call('fn_project_stats', {}); }
+    projectStats: function () { return call('fn_project_stats', {}); },
+    /* ---------- 批次八十七：M6-F02 自定义字段（SQL #29 配套；PGRST202/404 → 模块内降级） ---------- */
+    projectFields: function (projectId) {
+      return read('v_project_fields', 'select=*&project_id=eq.' + pjq(projectId) +
+        '&order=sort_index.asc,created_at.asc').then(function (r) { return r || []; });
+    },
+    projectFieldUpsert: function (p) { return call('fn_project_field_upsert', { p: p || {} }); },
+    projectFieldDelete: function (id) { return call('fn_project_field_delete', { p_field: id }); }
   });
 
   /* 批次四十九（Batch B / IT-02~12）：把底层 read/call/list 暴露给模块层 ——
