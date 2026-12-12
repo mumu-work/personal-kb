@@ -60,11 +60,23 @@
     return [{ idx: 0, title: raw.slice(0, 120), body: raw }];
   }
 
+  /* M6 内部状态访问器。
+     ★ window.ZF_M6 是 mod-project.js 暴露的公开门面（openDetail / view() / _state…），
+       真正的运行态（view / detail / nodeNames）挂在 window.ZF_M6._state 上；
+       早期版本曾把状态直接摊在 window.ZF_M6 上，故两处都兼容读取。 */
+  function m6State() {
+    var m = window.ZF_M6;
+    if (!m) return null;
+    return m._state || m;
+  }
+
   function currentProjectId() {
     try {
-      if (window.ZF_M6 && window.ZF_M6.view) {
+      if (window.ZF_M6 && typeof window.ZF_M6.view === 'function') {
         var v = window.ZF_M6.view();
         if (v && v.kind === 'detail' && v.id) return v.id;
+      } else if (window.ZF_M6 && window.ZF_M6.view && window.ZF_M6.view.kind === 'detail') {
+        return window.ZF_M6.view.id || null;
       }
     } catch (e) { /* fallthrough */ }
     var h = String(location.hash || '');
@@ -92,24 +104,16 @@
     }
     if (!targetSec) return;
 
-    /* 从 M6.detail 取原始 deliverables 文本 */
-    var p = null;
-    try {
-      if (window.ZF_M6 && window.ZF_M6.detail) p = window.ZF_M6.detail.project;
-    } catch (e) {}
+    /* 从 M6 内部状态取项目与引用 */
+    var st = m6State();
+    var p = st && st.detail ? st.detail.project : null;
     if (!p) return;
     var items = parseDeliverables(p.deliverables);
     if (!items.length) return;
 
     /* 读取现有项目级引用 */
-    var nodeRefs = [];
-    var qRefs = [];
-    try {
-      if (window.ZF_M6 && window.ZF_M6.detail) {
-        nodeRefs = window.ZF_M6.detail.nodeLinks || [];
-        qRefs = window.ZF_M6.detail.qLinks || [];
-      }
-    } catch (e) {}
+    var nodeRefs = (st.detail && st.detail.nodeLinks) || [];
+    var qRefs = (st.detail && st.detail.qLinks) || [];
 
     var sec = document.createElement('div');
     sec.className = 'zf-m6-sec';
@@ -131,7 +135,8 @@
         if (nodeRefs.length) {
           html += '<div style="margin-top:4px">知识节点：';
           nodeRefs.slice(0, 5).forEach(function (nr) {
-            var nm = window.ZF_M6 && window.ZF_M6.nodeNames ? window.ZF_M6.nodeNames[nr.to_node] : null;
+            var st2 = m6State();
+            var nm = st2 && st2.nodeNames ? st2.nodeNames[nr.to_node] : null;
             var label = nm ? ((nm.number || '') + ' ' + nm.title) : String(nr.to_node).slice(0, 8);
             html += '<span class="zf-m6-badge" style="margin:2px">' + esc(label) + '</span>';
           });
@@ -307,9 +312,10 @@
       var pid = currentProjectId() || '';
       var pname = '';
       try {
-        if (window.ZF_M6 && window.ZF_M6.detail && window.ZF_M6.detail.project) {
-          pid = window.ZF_M6.detail.project.id || pid;
-          pname = window.ZF_M6.detail.project.name || '';
+        var st = m6State();
+        if (st && st.detail && st.detail.project) {
+          pid = st.detail.project.id || pid;
+          pname = st.detail.project.name || '';
         }
       } catch (e) {}
       var title = prompt('条目名称（必填）：', '');
@@ -332,11 +338,12 @@
     var pid = currentProjectId();
     if (!pid) return;
 
-    var p = null;
-    try {
-      if (window.ZF_M6 && window.ZF_M6.detail) p = window.ZF_M6.detail.project;
-    } catch (e) {}
+    var st = m6State();
+    var p = st && st.detail ? st.detail.project : null;
     if (!p || !p.archived_at) return;
+
+    var nodeRefs = (st.detail && st.detail.nodeLinks) || [];
+    var qRefs = (st.detail && st.detail.qLinks) || [];
 
     var banner = document.createElement('div');
     banner.id = 'zfM6xArchiveBanner';
@@ -346,7 +353,8 @@
     banner.innerHTML = '<span style="font-weight:600">📦 项目已归档</span>' +
       '<span>归档于 ' + esc(String(p.archived_at).slice(0, 10)) + '</span>' +
       '<span style="flex:1"></span>' +
-      '<span style="color:var(--muted,#7b8781);font-size:11px">关联知识与引用关系保持有效，不受归档影响</span>';
+      '<span style="color:var(--muted,#7b8781);font-size:11px">关联保持有效：' +
+      nodeRefs.length + ' 个知识节点 · ' + qRefs.length + ' 个面试问题引用（归档不失效）</span>';
 
     if (host.firstChild) {
       host.insertBefore(banner, host.firstChild);
@@ -355,21 +363,21 @@
     }
   }
 
-  /* 确保归档项目详情页的关联区（节点/问题）照常展示。
-     mod-project.js 的 loadDetail 已无条件拉取 projectNodeLinks + projectQuestionLinks，
-     不受 archived_at 影响，此处做防御性确认：
-     若详情页加载完成后发现关联分区缺失，重新触发渲染。 */
+  /* 核对归档项目的关联分区确实照常渲染（不重绘、不改数据，只做防御性确认）。
+     mod-project.js 的 loadDetail 无条件拉取 projectNodeLinks + projectQuestionLinks，
+     不受 archived_at 影响；此处在横幅里回读分区是否到位，缺失时如实标注，不伪装修复。 */
   function ensureArchiveRelations() {
     var host = q('#zfM6Detail');
     if (!host || !host.firstChild) return;
     var pid = currentProjectId();
     if (!pid) return;
 
-    var p = null;
-    try {
-      if (window.ZF_M6 && window.ZF_M6.detail) p = window.ZF_M6.detail.project;
-    } catch (e) {}
+    var st = m6State();
+    var p = st && st.detail ? st.detail.project : null;
     if (!p || !p.archived_at) return;
+
+    var banner = q('#zfM6xArchiveBanner', host);
+    if (!banner) return;
 
     /* 检查节点/问题关联分区是否已渲染 */
     var secs = qa('.zf-m6-sec', host);
@@ -382,13 +390,15 @@
       return h3 && /被引用的面试问题/.test(h3.textContent);
     });
 
-    /* 如果缺失，触发重新加载（保留现有内容，仅刷新关联数据） */
     if (!hasNodeSec || !hasQSec) {
-      try {
-        if (window.ZF_M6 && typeof window.ZF_M6.openDetail === 'function') {
-          window.ZF_M6.openDetail(pid);
-        }
-      } catch (e) {}
+      var note = q('#zfM6xArchiveNote', banner);
+      if (!note) {
+        note = document.createElement('span');
+        note.id = 'zfM6xArchiveNote';
+        note.style.cssText = 'flex-basis:100%;color:#a4221a;font-size:11px';
+        note.textContent = '⚠ 关联分区未渲染完成（关联数据可能仍在加载），请刷新后重看。';
+        banner.appendChild(note);
+      }
     }
   }
 
