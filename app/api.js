@@ -524,7 +524,10 @@
         '&order=sort_index.asc,created_at.asc').then(function (r) { return r || []; });
     },
     projectFieldUpsert: function (p) { return call('fn_project_field_upsert', { p: p || {} }); },
-    projectFieldDelete: function (id) { return call('fn_project_field_delete', { p_field: id }); }
+    projectFieldDelete: function (id) { return call('fn_project_field_delete', { p_field: id }); },
+    nodeMove: function (id, parent, expectRev) { return call('fn_node_move', { p_node: id, p_new_parent: parent || null, p_expect_rev: expectRev || null }); },
+    nodeCopy: function (id, parent, mode, renames, dryRun) { return call('fn_node_copy', { p_node: id, p_target_parent: parent || null, p_mode: mode || 'full', p_renames: renames || null, p_dry_run: !!dryRun }); },
+    nodeMerge: function (source, target, keepBlocks, expectRev) { return call('fn_node_merge', { p_source: source, p_target: target, p_keep_blocks: keepBlocks && keepBlocks.length ? keepBlocks : null, p_expect_rev: expectRev || null }); }
   });
 
   /* 批次四十九（Batch B / IT-02~12）：把底层 read/call/list 暴露给模块层 ——

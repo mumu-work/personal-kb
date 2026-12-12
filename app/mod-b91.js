@@ -1,0 +1,644 @@
+/* 批次九十一（b91）· 节点树核心操作四行（SQL #30 配套；拆分纯前端编排零新 SQL）
+   M2-F06 跨层级拖拽：树内拖拽 + 确认弹窗 + 移到顶层区；乐观锁三态；客户端预检 + 服务端循环防护；
+        移动只改 parent_id——内部 ID 不变，关联端点不动天然双向可跳；原父节点子节点数相应减少
+   M2-F07 复制节点或子树：fn_node_copy 两模式（structure 仅目录 / full 结构+内容）；副本全新内部 ID；
+        dry-run 预检计划，编号重号时才要求重命名（无重号零打扰）
+   M3-F17 节点拆分：块内选区浮动按钮 → 弹窗（标题/编号/预览）→ 文本守恒编排
+        （createNode → createBlock → saveBlock 余文；源块最后写，失败只重不丢）
+   M3-F18 节点合并：fn_node_merge 目标选择 + 保留区块勾选（默认全保留）+ 关联全量过户
+        + 舍弃块进 blocks_trash + 源节点进回收站可查
+   红线：写只走 fn_*；读走 D 缓存；不改 index.html；app.js 只加一行注册。 */
+(function () {
+  'use strict';
+  var ZM = window.ZF_MOD;
+  if (!ZM || !ZM.define) { console.error('[mod-b91] 加载器未就绪，放弃初始化'); return; }
+  if (window.ZF_B91) { return; }
+  window.ZF_B91 = { version: 'b91', ready: false };
+
+  var LOCAL = {
+    esc: function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); },
+    openModal: function (id, title, bodyHtml) {
+      var wrap = document.createElement('div');
+      wrap.className = 'zfmod-backdrop'; wrap.id = id;
+      wrap.innerHTML = '<div class="zfmod-modal" role="dialog" aria-modal="true"><div class="zfmod-head"><h2></h2>' +
+        '<button type="button" class="zfmod-x" aria-label="关闭">×</button></div><div class="zfmod-body">' + (bodyHtml || '') + '</div></div>';
+      wrap.querySelector('h2').textContent = String(title == null ? '' : title);
+      document.body.appendChild(wrap);
+      wrap.addEventListener('click', function (e) { if (e.target === wrap) LOCAL.close(id); });
+      var x = wrap.querySelector('.zfmod-x');
+      if (x) x.addEventListener('click', function () { LOCAL.close(id); });
+      return wrap;
+    },
+    close: function (id) { var el = document.getElementById(id); if (el && el.parentNode) el.parentNode.removeChild(el); },
+    onAct: function (ns, fn) {
+      document.addEventListener('click', function (e) {
+        var t = e.target; var el = t && t.closest ? t.closest('[data-' + ns + '-act]') : null;
+        if (!el) return;
+        if (document.body && document.body.classList.contains('zf-locked')) return;
+        try { fn(el.getAttribute('data-' + ns + '-act'), el, e); } catch (err) { console.error('[mod:' + ns + ']', err); }
+      }, true);
+    }
+  };
+  function A() { return ZM.api; }
+  function Uu() { return (ZM && ZM.u) || {}; }
+  function Uesc(s) { var u = Uu(); return (u && u.esc) ? u.esc(s) : LOCAL.esc(s); }
+  function UopenModal(id, t, b) { var u = Uu(); return (u && u.openModal) ? u.openModal(id, t, b) : LOCAL.openModal(id, t, b); }
+  function Uclose(id) { var u = Uu(); if (u && u.close) { u.close(id); } else { LOCAL.close(id); } }
+  function UonAct(ns, fn) { var u = Uu(); if (u && u.onAct) { u.onAct(ns, fn); } else { LOCAL.onAct(ns, fn); } }
+  function q(s, r) { return (r || document).querySelector(s); }
+  function qa(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  function toast(m) { try { A().toast(m); } catch (e) {} }
+  function errText(e) {
+    if (!e) return '未知错误';
+    if (typeof e === 'string') return e;
+    return String(e.message || e.hint || e.details || e.code || e);
+  }
+  function isMissingRpc(e) {
+    var m = errText(e);
+    return m.indexOf('PGRST202') >= 0 || m.indexOf('Could not find') >= 0 || /\b404\b/.test(m);
+  }
+
+  var S = {
+    probe: { move: null, copy: null, merge: null },   /* null=未探测 true=就绪 false=缺 SQL 降级 */
+    pendingMove: null,   /* {id, target|null} */
+    copyCtx: null,       /* {src, pre} */
+    mergeCtx: null,      /* {src} */
+    splitCtx: null       /* {blockId, nodeId, full, start, end, sel, type} */
+  };
+
+  function probe(key, rpc, params) {
+    if (S.probe[key] != null) return Promise.resolve(S.probe[key]);
+    return A().API.call(rpc, params).then(function () {
+      S.probe[key] = true; return true;
+    }, function (e) {
+      S.probe[key] = !isMissingRpc(e);
+      return S.probe[key];
+    });
+  }
+  function probeAll() {
+    probe('move', 'fn_node_move', { p_node: null, p_new_parent: null, p_expect_rev: null });
+    probe('copy', 'fn_node_copy', { p_node: null, p_target_parent: null, p_mode: 'full', p_renames: null, p_dry_run: true });
+    probe('merge', 'fn_node_merge', { p_source: null, p_target: null, p_keep_blocks: null, p_expect_rev: null });
+  }
+  function degradedHtml(key) {
+    if (S.probe[key] === false) {
+      return '<div class="zf-b91-degraded">该操作的服务端数据层（SQL #30）尚未执行，当前不可用。' +
+        '执行后点「重新探测」激活。<button type="button" class="btn small" data-b91-act="reprobe-' + key + '">重新探测</button></div>';
+    }
+    return '';
+  }
+  function nodeLabelOf(id) {
+    var n = A().nodeById(id);
+    if (!n) return '（未知节点）';
+    return (n.number ? n.number + ' ' : '') + (n.title || '未命名');
+  }
+  /* 子孙判定：walk target 的祖先链，命中 src 即 target 在 src 子树内 */
+  function inSubtreeOf(id, rootId) {
+    var nodes = (A().D && A().D.nodes) || [];
+    var byId = {}; nodes.forEach(function (n) { byId[n.id] = n; });
+    var p = id, g = 0;
+    while (p && g++ < 200) {
+      if (p === rootId) return true;
+      p = byId[p] ? byId[p].parent_id : null;
+    }
+    return false;
+  }
+  function subtreeCount(rootId) {
+    var nodes = (A().D && A().D.nodes) || [];
+    var seen = {}; seen[rootId] = 1;
+    var frontier = [rootId], cnt = 0, g = 0;
+    while (frontier.length && g++ < 5000) {
+      var cur = frontier.pop();
+      for (var i = 0; i < nodes.length; i++) {
+        var x = nodes[i];
+        if (x && x.parent_id === cur && !seen[x.id]) { seen[x.id] = 1; cnt++; frontier.push(x.id); }
+      }
+    }
+    return cnt;
+  }
+
+  /* ================= M2-F06 跨层级拖拽 ================= */
+  var dragId = null;
+  function ensureTopZone() {
+    var list = q('#page-knowledge .tree-list');
+    if (!list || !list.parentNode) return null;
+    var zone = q('#zfB91TopDrop');
+    if (!zone) {
+      zone = document.createElement('div');
+      zone.id = 'zfB91TopDrop';
+      zone.className = 'zf-b91-topdrop';
+      zone.textContent = '放到这里：移到顶层';
+      list.parentNode.insertBefore(zone, list);
+    }
+    return zone;
+  }
+  function decorateTree() {
+    var rows = qa('#page-knowledge .tree-list .zf-tree-row');
+    rows.forEach(function (row) {
+      if (row.getAttribute('data-b91-drag') === '1') return;
+      row.setAttribute('data-b91-drag', '1');
+      row.draggable = true;
+    });
+    ensureTopZone();
+  }
+  function clearDropMarks() {
+    qa('.zf-b91-dropover').forEach(function (el) { el.classList.remove('zf-b91-dropover'); });
+  }
+  function dragTargetRow(e) {
+    var t = e.target;
+    var row = t && t.closest ? t.closest('#page-knowledge .tree-list .zf-tree-row') : null;
+    if (!row) return null;
+    var btn = q('.tree-node', row);
+    return btn && btn.dataset ? (btn.dataset.nodeId || null) : null;
+  }
+  function bindDrag() {
+    document.addEventListener('dragstart', function (e) {
+      var id = dragTargetRow(e);
+      if (!id) return;
+      dragId = id;
+      try { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; } catch (err) {}
+      document.body.classList.add('zf-b91-dragging');
+    }, true);
+    document.addEventListener('dragover', function (e) {
+      if (!dragId) return;
+      var zone = e.target && e.target.closest ? e.target.closest('#zfB91TopDrop') : null;
+      if (zone) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; clearDropMarks(); zone.classList.add('zf-b91-dropover'); return; }
+      var id = dragTargetRow(e);
+      clearDropMarks();
+      if (!id || id === dragId || inSubtreeOf(id, dragId)) { return; }
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      var row = e.target.closest('.zf-tree-row');
+      if (row) row.classList.add('zf-b91-dropover');
+    }, true);
+    document.addEventListener('drop', function (e) {
+      if (!dragId) return;
+      var zone = e.target && e.target.closest ? e.target.closest('#zfB91TopDrop') : null;
+      var id = dragTargetRow(e);
+      var src = dragId;
+      if (zone || (id && id !== src && !inSubtreeOf(id, src))) {
+        e.preventDefault();
+        openMoveConfirm(src, zone ? null : id);
+      }
+      endDrag();
+    }, true);
+    document.addEventListener('dragend', function () { endDrag(); }, true);
+  }
+  function endDrag() {
+    dragId = null;
+    document.body.classList.remove('zf-b91-dragging');
+    clearDropMarks();
+  }
+  function openMoveConfirm(srcId, targetId) {
+    if (S.probe.move === false) {
+      UopenModal('zfB91Move', '移动节点', degradedHtml('move'));
+      return;
+    }
+    var kids = subtreeCount(srcId);
+    S.pendingMove = { id: srcId, target: targetId };
+    var body = '<p>将 <b>' + Uesc(nodeLabelOf(srcId)) + '</b>' + (kids ? '（含 ' + kids + ' 个子孙节点）' : '') +
+      ' 移动到 ' + (targetId ? '<b>' + Uesc(nodeLabelOf(targetId)) + '</b> 之下' : '<b>顶层</b>') + '？</p>' +
+      '<p class="zf-b91-note">移动后内部 ID 不变，既有关联仍双向可跳。</p>' +
+      '<div class="zf-b91-actions"><button type="button" class="btn primary" data-b91-act="move-confirm">确认移动</button>' +
+      '<button type="button" class="btn" data-b91-act="move-cancel">取消</button></div>';
+    UopenModal('zfB91Move', '移动节点（跨层级拖拽）', body);
+  }
+  function doMove() {
+    var p = S.pendingMove;
+    if (!p) { Uclose('zfB91Move'); return; }
+    var n = A().nodeById(p.id);
+    var rev = n && typeof n.rev === 'number' ? n.rev : null;
+    var el = q('#zfB91Move [data-b91-act="move-confirm"]');
+    if (el) { el.disabled = true; el.textContent = '移动中…'; }
+    A().API.nodeMove(p.id, p.target, rev).then(function (r) {
+      Uclose('zfB91Move'); S.pendingMove = null;
+      if (r && r.conflict) {
+        toast('节点已被他人修改（当前版本 ' + r.currentRev + '），已为你刷新，请重试');
+      } else if (r && r.moved) {
+        toast('已移动：' + nodeLabelOf(p.id) + (p.target ? '' : '（已置于顶层）'));
+      } else {
+        toast('移动未完成，请刷新后重试');
+      }
+      A().refresh();
+    }, function (e) {
+      Uclose('zfB91Move'); S.pendingMove = null;
+      toast('移动失败：' + errText(e));
+    });
+  }
+
+  /* ================= M2-F07 复制节点或子树 ================= */
+  function copyTargetOptions(srcId, selected) {
+    var a = A();
+    var nodes = a.moduleNodes(a.current.moduleId) || [];
+    var list = nodes.filter(function (n) { return !inSubtreeOf(n.id, srcId); });
+    list.sort(function (x, y) {
+      return String(x.number || '').localeCompare(String(y.number || ''), 'zh-Hans-CN') ||
+        String(x.title || '').localeCompare(String(y.title || ''), 'zh-Hans-CN');
+    });
+    var html = '<option value="">（顶层）</option>';
+    list.forEach(function (n) {
+      var sel = selected === n.id ? ' selected' : '';
+      html += '<option value="' + n.id + '"' + sel + '>' + Uesc((n.number ? n.number + ' ' : '') + n.title) + '</option>';
+    });
+    return html;
+  }
+  function openCopyModal() {
+    var a = A();
+    var src = a.current.nodeId;
+    if (!src) { toast('请先打开要复制的节点'); return; }
+    S.copyCtx = { src: src, pre: null };
+    var body = degradedHtml('copy') ||
+      ('<p>复制 <b>' + Uesc(nodeLabelOf(src)) + '</b>（含 ' + subtreeCount(src) + ' 个子孙节点）</p>' +
+      '<div class="zf-b91-field"><label>复制模式</label>' +
+      '<label class="zf-b91-radio"><input type="radio" name="zfB91Mode" value="full" checked> 结构 + 内容（正文区块一并复制）</label>' +
+      '<label class="zf-b91-radio"><input type="radio" name="zfB91Mode" value="structure"> 仅目录结构（不带正文）</label></div>' +
+      '<div class="zf-b91-field"><label>复制到</label><select id="zfB91CopyTarget">' + copyTargetOptions(src, null) + '</select></div>' +
+      '<div id="zfB91CopyPlan" class="zf-b91-plan">尚未预检</div>' +
+      '<div id="zfB91CopyRename"></div>' +
+      '<div class="zf-b91-actions"><button type="button" class="btn" data-b91-act="copy-precheck">预检</button>' +
+      '<button type="button" class="btn primary" data-b91-act="copy-confirm">确认复制</button>' +
+      '<button type="button" class="btn" data-b91-act="copy-cancel">取消</button></div>');
+    UopenModal('zfB91Copy', '复制节点或子树', body);
+    if (S.probe.copy == null) {
+      probe('copy', 'fn_node_copy', { p_node: null, p_target_parent: null, p_mode: 'full', p_renames: null, p_dry_run: true })
+        .then(function (ok) { if (!ok && q('#zfB91Copy')) openCopyModal(); });
+    }
+  }
+  function copyMode() {
+    var r = q('#zfB91Copy input[name="zfB91Mode"]:checked');
+    return r ? r.value : 'full';
+  }
+  function copyTarget() {
+    var s = q('#zfB91CopyTarget');
+    return s && s.value ? s.value : null;
+  }
+  function renderCopyPlan(pre) {
+    var plan = q('#zfB91CopyPlan');
+    var rn = q('#zfB91CopyRename');
+    if (!plan) return;
+    var conflicts = (pre && pre.conflicts) || [];
+    plan.innerHTML = '预检：将复制 <b>' + (pre.nodeCount || 0) + '</b> 个节点' +
+      (copyMode() === 'full' ? '、<b>' + (pre.blockCount || 0) + '</b> 个正文区块' : '（仅目录结构，不带正文）') +
+      (conflicts.length ? '；<span class="zf-b91-warn">编号重号 ' + conflicts.length + ' 处</span>' : '；编号无重号，可直接复制');
+    if (rn) {
+      if (conflicts.length) {
+        var c = conflicts[0];
+        rn.innerHTML = '<div class="zf-b91-field"><label>新副本编号（与「' + Uesc(c.conflictTitle || '既有节点') +
+          '」重号「' + Uesc(c.number || '') + '」，需改名）</label>' +
+          '<input type="text" id="zfB91CopyNewNumber" placeholder="为新副本起一个新编号" value="' + Uesc((c.number || '') + '-副本') + '"></div>';
+      } else { rn.innerHTML = ''; }
+    }
+  }
+  function doCopyPrecheck() {
+    var ctx = S.copyCtx; if (!ctx) return;
+    var plan = q('#zfB91CopyPlan');
+    if (plan) plan.textContent = '预检中…';
+    A().API.nodeCopy(ctx.src, copyTarget(), copyMode(), null, true).then(function (r) {
+      ctx.pre = r || {};
+      renderCopyPlan(ctx.pre);
+    }, function (e) {
+      if (isMissingRpc(e)) { S.probe.copy = false; Uclose('zfB91Copy'); openCopyModal(); return; }
+      if (plan) plan.textContent = '预检失败：' + errText(e);
+    });
+  }
+  function doCopy() {
+    var ctx = S.copyCtx; if (!ctx) return;
+    var renames = null;
+    var conflicts = (ctx.pre && ctx.pre.conflicts) || [];
+    var newNumEl = q('#zfB91CopyNewNumber');
+    if (conflicts.length) {
+      var newNum = newNumEl ? (newNumEl.value || '').trim() : '';
+      if (!newNum) { toast('编号重号：请为新副本填写新编号'); if (newNumEl) newNumEl.focus(); return; }
+      renames = {}; renames[conflicts[0].node] = { number: newNum };
+    }
+    var mode = copyMode();
+    var btn = q('#zfB91Copy [data-b91-act="copy-confirm"]');
+    if (btn) { btn.disabled = true; btn.textContent = '复制中…'; }
+    A().API.nodeCopy(ctx.src, copyTarget(), mode, renames, false).then(function (r) {
+      Uclose('zfB91Copy');
+      if (r && r.copied) {
+        toast('已复制 ' + (r.nodeCount || 0) + ' 个节点' + (mode === 'full' ? '、' + (r.blockCount || 0) + ' 个区块' : '') +
+          '：副本已生成新内部 ID');
+        A().refresh().then(function () { if (r.rootId) A().openNode(r.rootId); });
+      } else {
+        toast('复制未完成，请刷新后重试'); A().refresh();
+      }
+      S.copyCtx = null;
+    }, function (e) {
+      var m = errText(e);
+      if (m.indexOf('重号') >= 0) {
+        /* 实跑撞重号（预检后目标位置又被人建了同编号）：就地展开重命名区 */
+        toast(m);
+        doCopyPrecheck();
+        if (btn) { btn.disabled = false; btn.textContent = '确认复制'; }
+        return;
+      }
+      Uclose('zfB91Copy'); S.copyCtx = null;
+      toast('复制失败：' + m);
+    });
+  }
+
+  /* ================= M3-F17 节点拆分（纯前端编排，零新 SQL） ================= */
+  function offsetIn(root, node, off) {
+    if (!root || !node) return null;
+    if (node === root) {
+      var s = 0;
+      for (var i = 0; i < off && i < root.childNodes.length; i++) s += (root.childNodes[i].textContent || '').length;
+      return s;
+    }
+    var sum = 0, found = false;
+    (function walk(el) {
+      var ch = el.childNodes;
+      for (var i = 0; i < ch.length; i++) {
+        if (found) return;
+        var c = ch[i];
+        if (c === node) {
+          if (c.nodeType === 3) { sum += off; }
+          else { for (var j = 0; j < off && j < c.childNodes.length; j++) sum += (c.childNodes[j].textContent || '').length; }
+          found = true; return;
+        }
+        if (c.nodeType === 1 && c.contains && c.contains(node)) { walk(c); }
+        else { sum += (c.textContent || '').length; }
+      }
+    })(root);
+    return found ? sum : null;
+  }
+  function splitBlockOfSelection() {
+    var sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+    var range = sel.getRangeAt(0);
+    function blockOf(node) {
+      if (!node) return null;
+      var el = node.nodeType === 3 ? node.parentNode : node;
+      return el && el.closest ? el.closest('#page-knowledge .block-content') : null;
+    }
+    var b1 = blockOf(range.startContainer), b2 = blockOf(range.endContainer);
+    if (!b1 || b1 !== b2 || !b1.dataset || !b1.dataset.blockId) return null;
+    var start = offsetIn(b1, range.startContainer, range.startOffset);
+    var end = offsetIn(b1, range.endContainer, range.endOffset);
+    if (start == null || end == null) return null;
+    if (start > end) { var t = start; start = end; end = t; }
+    if (end - start < 1) return null;
+    var full = b1.textContent || '';
+    if (end > full.length) return null;
+    return { blockEl: b1, blockId: b1.dataset.blockId, full: full, start: start, end: end, range: range };
+  }
+  function hideSplitBtn() {
+    var b = q('#zfB91SplitBtn');
+    if (b) b.style.display = 'none';
+  }
+  function maybeShowSplitBtn() {
+    var info = splitBlockOfSelection();
+    var btn = q('#zfB91SplitBtn');
+    if (!info) { hideSplitBtn(); return; }
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button'; btn.id = 'zfB91SplitBtn'; btn.className = 'zf-b91-splitbtn';
+      btn.textContent = '拆分为子节点';
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      btn.addEventListener('click', function () { openSplitModal(); });
+      document.body.appendChild(btn);
+    }
+    var rect = info.range.getBoundingClientRect();
+    btn.style.display = 'block';
+    btn.style.left = Math.max(8, rect.left + window.scrollX) + 'px';
+    btn.style.top = (rect.bottom + window.scrollY + 6) + 'px';
+    var blocks = A().blocksOf(A().current.nodeId) || [];
+    var srcBlock = null;
+    for (var i = 0; i < blocks.length; i++) { if (blocks[i].id === info.blockId) { srcBlock = blocks[i]; break; } }
+    S.splitCtx = {
+      blockId: info.blockId, nodeId: A().current.nodeId,
+      full: info.full, start: info.start, end: info.end,
+      sel: info.full.slice(info.start, info.end),
+      type: srcBlock ? srcBlock.type : '我的理解'
+    };
+  }
+  function openSplitModal() {
+    var ctx = S.splitCtx;
+    if (!ctx || !ctx.sel) { toast('请先在区块里选中要拆出的内容'); return; }
+    hideSplitBtn();
+    var preview = ctx.sel.length > 200 ? ctx.sel.slice(0, 200) + '…' : ctx.sel;
+    var dftTitle = ctx.sel.replace(/\s+/g, ' ').trim().slice(0, 20) || '拆出的内容';
+    var body = '<p>从当前区块拆出 <b>' + ctx.sel.length + '</b> 字，建成当前节点的子节点：</p>' +
+      '<div class="zf-b91-preview">' + Uesc(preview) + '</div>' +
+      '<div class="zf-b91-field"><label>新子节点标题</label><input type="text" id="zfB91SplitTitle" value="' + Uesc(dftTitle) + '"></div>' +
+      '<div class="zf-b91-field"><label>编号（可空）</label><input type="text" id="zfB91SplitNumber" placeholder="如 3.1"></div>' +
+      '<p class="zf-b91-note">拆分后两段内容之和不丢字（拆出内容 + 原文余下 = 原文）；原节点内部 ID 不变，新子节点获得新内部 ID。</p>' +
+      '<div class="zf-b91-actions"><button type="button" class="btn primary" data-b91-act="split-confirm">确认拆分</button>' +
+      '<button type="button" class="btn" data-b91-act="split-cancel">取消</button></div>';
+    UopenModal('zfB91Split', '节点拆分（选区出块）', body);
+  }
+  function doSplit() {
+    var ctx = S.splitCtx; if (!ctx) { Uclose('zfB91Split'); return; }
+    var titleEl = q('#zfB91SplitTitle'), numEl = q('#zfB91SplitNumber');
+    var title = titleEl ? (titleEl.value || '').trim() : '';
+    if (!title) { toast('请填写新子节点标题'); if (titleEl) titleEl.focus(); return; }
+    var number = numEl ? (numEl.value || '').trim() : '';
+    /* 文本守恒前置断言：区块内容在选区截取后不得被改动，否则中止（零写入） */
+    var host = q('#page-knowledge .block-content[data-block-id="' + ctx.blockId + '"]');
+    var nowFull = host ? (host.textContent || '') : null;
+    if (nowFull === null || nowFull !== ctx.full) {
+      toast('区块内容已变化，请重新选择后再拆分');
+      Uclose('zfB91Split'); S.splitCtx = null; return;
+    }
+    var head = ctx.full.slice(0, ctx.start), tail = ctx.full.slice(ctx.end);
+    if (head + ctx.sel + tail !== ctx.full) {
+      toast('文本守恒校验未通过，已中止（未写入任何内容）');
+      Uclose('zfB91Split'); S.splitCtx = null; return;
+    }
+    var btn = q('#zfB91Split [data-b91-act="split-confirm"]');
+    if (btn) { btn.disabled = true; btn.textContent = '拆分中…'; }
+    var a = A();
+    var newId = null;
+    /* 顺序：建节点 → 写拆出块 → 回写余文。任何一步失败都是「内容重复」而非「内容丢失」 */
+    a.API.createNode({ moduleId: a.current.moduleId, parentId: ctx.nodeId, number: number || null, title: title, path: null })
+      .then(function (r) {
+        newId = r && (r.id || (r.node && r.node.id));
+        if (!newId) throw new Error('建节点返回缺少 id');
+        return a.API.createBlock(newId, { type: ctx.type, title: null, content: ctx.sel });
+      })
+      .then(function () {
+        return a.API.saveBlock(ctx.blockId, head + tail);
+      })
+      .then(function () {
+        Uclose('zfB91Split'); S.splitCtx = null;
+        toast('已拆分为子节点（两段内容之和不丢字）');
+        a.refresh().then(function () { if (newId) a.openNode(newId); });
+      })
+      .catch(function (e) {
+        Uclose('zfB91Split');
+        if (newId) {
+          toast('拆分中断：子节点已创建但原区块未完全更新，内容有重复无丢失，请检查（' + errText(e) + '）');
+          S.splitCtx = null; a.refresh();
+        } else {
+          toast('拆分失败：' + errText(e) + '（原内容未改动）');
+          if (btn) { btn.disabled = false; btn.textContent = '确认拆分'; }
+        }
+      });
+  }
+
+  /* ================= M3-F18 节点合并 ================= */
+  function openMergeModal() {
+    var a = A();
+    var src = a.current.nodeId;
+    if (!src) { toast('请先打开要合并的节点'); return; }
+    S.mergeCtx = { src: src };
+    var blocks = a.blocksOf(src) || [];
+    var blkHtml;
+    if (blocks.length) {
+      blkHtml = '<div class="zf-b91-field"><label>保留哪些区块到保留方（默认全部保留；未勾选的进区块回收站，可还原）</label>';
+      blocks.forEach(function (b) {
+        var label = '[' + (b.type || '区块') + '] ' + ((b.title || '').trim() || (b.content || '').replace(/\s+/g, ' ').slice(0, 30) || '（空）');
+        blkHtml += '<label class="zf-b91-radio"><input type="checkbox" class="zfB91Keep" value="' + b.id + '" checked> ' + Uesc(label) + '</label>';
+      });
+      blkHtml += '</div>';
+    } else {
+      blkHtml = '<p class="zf-b91-note">当前节点没有正文区块。</p>';
+    }
+    var kids = subtreeCount(src);
+    var body = degradedHtml('merge') ||
+      ('<p>把 <b>' + Uesc(nodeLabelOf(src)) + '</b> 合并到：</p>' +
+      '<div class="zf-b91-field"><label>保留方（合并后只留它）</label><select id="zfB91MergeTarget">' +
+      copyTargetOptions(src, null).replace('（顶层）', '（请选择保留方）').replace('value=""', 'value="" disabled') + '</select></div>' +
+      blkHtml +
+      '<p class="zf-b91-note">合并后：两边内容都在保留方；' + (kids ? kids + ' 个子节点过继给保留方；' : '') +
+      '原关联全部指向保留方（撞号/自环的关联标记失效不删行）；待连接/别名/资料/附件跟随；' +
+      '被合并方进回收站，内部 ID 可查、30 天内可恢复。</p>' +
+      '<div class="zf-b91-actions"><button type="button" class="btn primary" data-b91-act="merge-confirm">确认合并</button>' +
+      '<button type="button" class="btn" data-b91-act="merge-cancel">取消</button></div>');
+    UopenModal('zfB91Merge', '节点合并', body);
+    if (S.probe.merge == null) {
+      probe('merge', 'fn_node_merge', { p_source: null, p_target: null, p_keep_blocks: null, p_expect_rev: null })
+        .then(function (ok) { if (!ok && q('#zfB91Merge')) openMergeModal(); });
+    }
+  }
+  function doMerge() {
+    var ctx = S.mergeCtx; if (!ctx) { Uclose('zfB91Merge'); return; }
+    var sel = q('#zfB91MergeTarget');
+    var target = sel && sel.value ? sel.value : null;
+    if (!target) { toast('请选择保留方节点'); if (sel) sel.focus(); return; }
+    if (target === ctx.src) { toast('保留方不能是被合并方自己'); return; }
+    var keep = qa('#zfB91Merge .zfB91Keep').filter(function (c) { return c.checked; })
+      .map(function (c) { return c.value; });
+    var n = A().nodeById(target);
+    var rev = n && typeof n.rev === 'number' ? n.rev : null;
+    var btn = q('#zfB91Merge [data-b91-act="merge-confirm"]');
+    if (btn) { btn.disabled = true; btn.textContent = '合并中…'; }
+    A().API.nodeMerge(ctx.src, target, keep, rev).then(function (r) {
+      Uclose('zfB91Merge'); S.mergeCtx = null;
+      if (r && r.conflict) {
+        toast('保留方已被他人修改（当前版本 ' + r.currentRev + '），已刷新，请重试');
+        A().refresh(); return;
+      }
+      if (r && r.merged) {
+        toast('合并完成：保留 ' + (r.keptBlocks || 0) + ' 块、舍弃 ' + (r.trashedBlocks || 0) +
+          ' 块（进回收站）、过继子节点 ' + (r.childrenMoved || 0) + ' 个、关联过户 ' + (r.relationsMoved || 0) +
+          ' 条/失效 ' + (r.relationsInvalidated || 0) + ' 条；被合并方已进回收站');
+      } else {
+        toast('合并未完成，请刷新后重试');
+      }
+      A().refresh().then(function () { A().openNode(target); });
+    }, function (e) {
+      var m = errText(e);
+      if (isMissingRpc(e)) { S.probe.merge = false; Uclose('zfB91Merge'); openMergeModal(); return; }
+      Uclose('zfB91Merge'); S.mergeCtx = null;
+      toast('合并失败：' + m);
+      A().refresh();
+    });
+  }
+
+  /* ================= 节点页按钮注入（不占用 it22 的「更多节点操作」桩） ================= */
+  function injectActions() {
+    var host = q('#page-knowledge .node-title-actions');
+    if (!host || q('[data-b91-act="copy-open"]', host)) return;
+    function mk(act, text, title) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'icon-btn small';
+      b.setAttribute('data-b91-act', act);
+      b.title = title;
+      b.textContent = text;
+      host.appendChild(b);
+    }
+    mk('copy-open', '复制', '复制节点或子树（M2-F07）');
+    mk('merge-open', '合并', '合并到其他节点（M3-F18）');
+  }
+
+  /* ================= 样式 ================= */
+  function injectStyle() {
+    if (q('#zfB91Style')) return;
+    var st = document.createElement('style');
+    st.id = 'zfB91Style';
+    st.textContent =
+      '.zf-b91-topdrop{display:none;margin:4px 8px;padding:8px 10px;border:1.5px dashed var(--border,#888);border-radius:8px;' +
+        'font-size:12px;color:var(--text-2,#666);text-align:center}' +
+      'body.zf-b91-dragging .zf-b91-topdrop{display:block}' +
+      '.zf-b91-topdrop.zf-b91-dropover{border-color:var(--green,#2a7);color:var(--green,#2a7);background:var(--surface-2,#f4f4f4)}' +
+      '.zf-tree-row.zf-b91-dropover>.tree-node{box-shadow:inset 0 0 0 2px var(--green,#2a7);border-radius:6px}' +
+      '.zf-b91-splitbtn{display:none;position:absolute;z-index:9000;padding:4px 10px;font-size:12px;border-radius:6px;' +
+        'border:1px solid var(--border,#888);background:var(--surface-1,#fff);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.15)}' +
+      '.zf-b91-field{margin:10px 0}.zf-b91-field>label{display:block;font-size:12px;color:var(--text-2,#666);margin-bottom:4px}' +
+      '.zf-b91-field input[type=text],.zf-b91-field select{width:100%;box-sizing:border-box;padding:6px 8px}' +
+      '.zf-b91-radio{display:block;margin:4px 0;font-weight:400}' +
+      '.zf-b91-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}' +
+      '.zf-b91-note{font-size:12px;color:var(--text-2,#666)}' +
+      '.zf-b91-plan{font-size:13px;margin:10px 0;padding:8px;border-radius:6px;background:var(--surface-2,#f4f4f4)}' +
+      '.zf-b91-warn{color:#b26a00}' +
+      '.zf-b91-preview{max-height:120px;overflow:auto;font-size:12px;padding:8px;border:1px solid var(--border,#ddd);' +
+        'border-radius:6px;white-space:pre-wrap;background:var(--surface-2,#f8f8f8)}' +
+      '.zf-b91-degraded{font-size:13px;line-height:1.8}' +
+      '@media (max-width:480px){.zf-b91-actions .btn{flex:1;min-width:0}}';
+    (document.head || document.documentElement).appendChild(st);
+  }
+
+  /* ================= 动作分发 ================= */
+  UonAct('b91', function (act) {
+    if (act === 'move-confirm') doMove();
+    else if (act === 'move-cancel') { S.pendingMove = null; Uclose('zfB91Move'); }
+    else if (act === 'copy-open') openCopyModal();
+    else if (act === 'copy-precheck') doCopyPrecheck();
+    else if (act === 'copy-confirm') doCopy();
+    else if (act === 'copy-cancel') { S.copyCtx = null; Uclose('zfB91Copy'); }
+    else if (act === 'merge-open') openMergeModal();
+    else if (act === 'merge-confirm') doMerge();
+    else if (act === 'merge-cancel') { S.mergeCtx = null; Uclose('zfB91Merge'); }
+    else if (act === 'split-confirm') doSplit();
+    else if (act === 'split-cancel') { S.splitCtx = null; Uclose('zfB91Split'); }
+    else if (act === 'reprobe-move' || act === 'reprobe-copy' || act === 'reprobe-merge') {
+      var key = act.slice(8);
+      S.probe[key] = null;
+      var rpc = key === 'move' ? 'fn_node_move' : key === 'copy' ? 'fn_node_copy' : 'fn_node_merge';
+      var params = key === 'move' ? { p_node: null, p_new_parent: null, p_expect_rev: null }
+        : key === 'copy' ? { p_node: null, p_target_parent: null, p_mode: 'full', p_renames: null, p_dry_run: true }
+        : { p_source: null, p_target: null, p_keep_blocks: null, p_expect_rev: null };
+      probe(key, rpc, params).then(function (ok) {
+        Uclose('zfB91Move'); Uclose('zfB91Copy'); Uclose('zfB91Merge');
+        toast(ok ? '数据层已就绪，功能已激活' : '仍未检测到数据层（SQL #30 未执行）');
+      });
+    }
+  });
+
+  /* ================= 注册 ================= */
+  ZM.define('b91', {
+    init: function () {
+      injectStyle();
+      bindDrag();
+      probeAll();
+      document.addEventListener('mouseup', function () {
+        setTimeout(maybeShowSplitBtn, 0);
+      });
+      document.addEventListener('keyup', function (e) {
+        if (e.key === 'Escape') { hideSplitBtn(); return; }
+        if (e.shiftKey || e.key.indexOf('Arrow') === 0) setTimeout(maybeShowSplitBtn, 0);
+      });
+      document.addEventListener('mousedown', function (e) {
+        var b = q('#zfB91SplitBtn');
+        if (b && e.target !== b && !b.contains(e.target)) hideSplitBtn();
+      }, true);
+      ZM.on('render', function () {
+        try { decorateTree(); injectActions(); } catch (e) { console.error('[mod-b91] render 注入失败', e); }
+      });
+      window.ZF_B91.ready = true;
+    }
+  });
+})();
