@@ -379,7 +379,7 @@
   function openAgingModal() {
     var list = agingItems();
     if (!list.length) {
-      U.openModal('zfB86Aging', '收件箱老化条目',
+      U.openModal('zfB86AgingModal', '收件箱老化条目',
         '<p class="zfmod-note">当前没有超过 ' + AGING_DAYS + ' 天未处理的收件箱条目。</p>' +
         '<div style="display:flex;justify-content:flex-end"><button type="button" class="zfmod-btn primary" data-b86-act="aging-close">知道了</button></div>');
       return;
@@ -403,11 +403,11 @@
       '<div style="display:flex;gap:8px;justify-content:flex-end">' +
       '<button type="button" class="zfmod-btn" data-b86-act="aging-to-material">批量转为资料</button>' +
       '<button type="button" class="zfmod-btn primary" data-b86-act="aging-to-node">批量转为节点</button></div>';
-    U.openModal('zfB86Aging', '收件箱老化条目（' + list.length + '）', body);
+    U.openModal('zfB86AgingModal', '收件箱老化条目（' + list.length + '）', body);
     state.stat.agingBefore = list.length;
   }
   function pickedAging() {
-    return qa('#zfB86Aging .zf-b86-aging-ck').filter(function (el) { return el.checked; })
+    return qa('#zfB86AgingModal .zf-b86-aging-ck').filter(function (el) { return el.checked; })
       .map(function (el) { return el.getAttribute('data-b86-ck'); });
   }
   function doAgingBatch(kind, btn) {
@@ -449,7 +449,7 @@
       }
       ensureAgingPanel();
       state.stat.agingAfter = agingItems().length;
-      U.close('zfB86Aging');
+      U.close('zfB86AgingModal');
       var msg = '已处理 ' + done + ' 条' + (errs.length ? '，' + errs.length + ' 条失败：' + errs.slice(0, 2).join('；') : '');
       toast(msg);
       try { api().refresh(); } catch (e) { console.error(e); }
@@ -687,7 +687,7 @@
 
   /* ---------------- 入口：点击分发 ---------------- */
   function setAgingCk(on) {
-    qa('#zfB86Aging .zf-b86-aging-ck').forEach(function (el) { el.checked = !!on; });
+    qa('#zfB86AgingModal .zf-b86-aging-ck').forEach(function (el) { el.checked = !!on; });
   }
   function doMatReveal(mid) {
     API().revealMaterial(mid).then(function (r) {
@@ -710,7 +710,7 @@
         case 'aging-open': openAgingModal(); break;
         case 'aging-all': setAgingCk(true); break;
         case 'aging-none': setAgingCk(false); break;
-        case 'aging-close': U.close('zfB86Aging'); break;
+        case 'aging-close': U.close('zfB86AgingModal'); break;
         case 'aging-to-material': doAgingBatch('material', el); break;
         case 'aging-to-node': doAgingBatch('node', el); break;
         case 'backup-now': doBackupNow(el); break;
