@@ -209,23 +209,30 @@
   function injectBlindPanel() {
     var page = q('#page-projects');
     if (!page) return;
-    if (q('#zfM6xBlindPanel', page)) return;
 
     var items = readBlindItems();
     var pending = items.filter(function (it) { return !it.resolved; });
 
-    var panel = document.createElement('div');
-    panel.id = 'zfM6xBlindPanel';
-    panel.className = 'zf-m6-wrap';
-    panel.style.marginTop = '16px';
+    /* 内容指纹：待确认集合变化才重绘，避免每次扫描都重建 DOM */
+    var sig = pending.map(function (it) { return it.id; }).join('|') + '#' + pending.length;
+    var panel = q('#zfM6xBlindPanel', page);
+    if (panel && panel.getAttribute('data-zf-m6x-sig') === sig) return;
 
-    /* 找到列表容器之后的位置 */
-    var list = q('#zfM6List', page);
-    if (list && list.parentNode) {
-      list.parentNode.insertBefore(panel, list.nextSibling);
-    } else {
-      page.appendChild(panel);
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'zfM6xBlindPanel';
+      panel.className = 'zf-m6-wrap';
+      panel.style.marginTop = '16px';
+
+      /* 找到列表容器之后的位置 */
+      var list = q('#zfM6List', page);
+      if (list && list.parentNode) {
+        list.parentNode.insertBefore(panel, list.nextSibling);
+      } else {
+        page.appendChild(panel);
+      }
     }
+    panel.setAttribute('data-zf-m6x-sig', sig);
 
     if (!pending.length) {
       panel.innerHTML = '<div class="zf-m6-sec" style="border-style:dashed">' +
