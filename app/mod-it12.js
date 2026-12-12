@@ -1,6 +1,7 @@
-/* 批次四十二 B · IT-12：自测入口（挂在「问答对」区块标题右侧，不新开页）
-   条件：该节点确有问答对条目才出按钮（无条目不出，避免假控件，对齐 M3-F25②）。
-   自测只做最小答题：逐题看答案 → 自评会/不会；不评分、不留存、不落库。 */
+/* 批次四十二 B · IT-12：自测入口（挂在「问答对」区块与「原有检验标准」区块标题右侧）
+   条件：问答对区块有条目才出按钮；检验标准区块常驻按钮（M3-F25 常驻动作区）。
+   问答对自测：逐题看答案 → 自评会/不会；不评分、不留存、不落库。
+   检验标准自测：按钮预留，功能不在本轮做（批次九十三）。 */
 (function () {
   var ZM = window.ZF_MOD; if (!ZM) return;
   var U = ZM.u || {};
@@ -21,22 +22,42 @@
       var bid = sec.getAttribute('data-block-id');
       var b = null;
       for (var i = 0; i < blocks.length; i++) if (String(blocks[i].id) === String(bid)) b = blocks[i];
-      if (!b || String(b.type || '') !== '问答对') return;
-      var items = itemsOf(bid);
+      if (!b) return;
+      var btype = String(b.type || '');
       var actions = sec.querySelector('.block-actions');
-      if (!items.length) {
-        var old = sec.querySelector('[data-it12-act]');
-        if (old) old.parentNode.removeChild(old);
+      if (!actions) return;
+
+      /* 问答对：有条目才出按钮 */
+      if (btype === '问答对') {
+        var items = itemsOf(bid);
+        if (!items.length) {
+          var oldQ = sec.querySelector('[data-it12-act="quiz"]');
+          if (oldQ) oldQ.parentNode.removeChild(oldQ);
+          return;
+        }
+        if (sec.querySelector('[data-it12-act="quiz"]')) return;
+        var btnQ = document.createElement('button');
+        btnQ.className = 'icon-btn small';
+        btnQ.setAttribute('data-it12-act', 'quiz');
+        btnQ.setAttribute('data-it12-block', bid);
+        btnQ.title = '按这块问答对自测（不评分、不留存）';
+        btnQ.innerHTML = '<span class="it12-txt">自测 ' + items.length + '</span>';
+        actions.appendChild(btnQ);
         return;
       }
-      if (!actions || sec.querySelector('[data-it12-act]')) return;
-      var btn = document.createElement('button');
-      btn.className = 'icon-btn small';
-      btn.setAttribute('data-it12-act', 'quiz');
-      btn.setAttribute('data-it12-block', bid);
-      btn.title = '按这块问答对自测（不评分、不留存）';
-      btn.innerHTML = '<span class="it12-txt">自测 ' + items.length + '</span>';
-      actions.appendChild(btn);
+
+      /* 原有检验标准（原大纲）：常驻自测入口（M3-F25 常驻动作区），功能不在本轮做 */
+      if (btype === '原大纲') {
+        if (sec.querySelector('[data-it12-act="orig-quiz"]')) return;
+        var btnO = document.createElement('button');
+        btnO.className = 'icon-btn small';
+        btnO.setAttribute('data-it12-act', 'orig-quiz');
+        btnO.setAttribute('data-it12-block', bid);
+        btnO.title = '自测（功能暂未开放）';
+        btnO.innerHTML = '<span class="it12-txt muted">自测</span>';
+        actions.appendChild(btnO);
+        return;
+      }
     });
   }
 
@@ -94,6 +115,7 @@
       U = ZM.u;
       U.style('zfIt12Css',
         '.it12-txt{font-size:11px;color:var(--green)}' +
+        '.it12-txt.muted{color:var(--muted)}' +
         '.it12-q{font-size:15px;font-weight:600;margin:8px 0 14px;line-height:1.5}' +
         '.it12-a{font-size:13px;line-height:1.7;background:var(--surface-2);border:1px solid var(--line);' +
         'border-radius:10px;padding:10px 12px;margin-bottom:10px;white-space:pre-wrap}' +
@@ -103,6 +125,7 @@
       document.addEventListener('zf:node-open', paint);
       U.onAct('it12', function (act, el) {
         if (act === 'quiz') openQuiz(el.getAttribute('data-it12-block'));
+        if (act === 'orig-quiz') ZM.api.toast('自测功能暂未开放，仅预留入口。');
       });
       U.extLoad().then(paint);
     }

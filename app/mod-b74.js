@@ -256,6 +256,7 @@
     if (old && !q('#zf22LoadTplBtn')) {
       var btn = old.cloneNode(true);
       btn.setAttribute('id', 'zf22LoadTplBtn');
+      btn.setAttribute('data-b74-act', 'tpl-load');
       if (old.parentNode) old.parentNode.replaceChild(btn, old);
     }
     var b = q('#zf22LoadTplBtn');
@@ -273,6 +274,7 @@
     if (old && !q('#zf22EmptyImportTpl')) {
       var btn = old.cloneNode(true);
       btn.setAttribute('id', 'zf22EmptyImportTpl');
+      btn.setAttribute('data-b74-act', 'empty-import');
       if (old.parentNode) old.parentNode.replaceChild(btn, old);
     }
     var box = q('#zfModuleEmpty');
