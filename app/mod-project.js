@@ -834,7 +834,7 @@
       '选中一条 → 填项目名称 → 一次建成「项目档案 + 问题→项目关联」。</p>' +
       '<div id="zfM6RvList"></div>' +
       field('项目名称（必填）', '<input id="zfM6RvName" placeholder="例如：江门工厂装配线节拍优化">') +
-      field('关联说明（选填）', '<textarea id="zfM6RvNote" placeholder="这道题为什么归到这个项目？"></textarea>') +
+      field('关联说明（必填）', '<textarea id="zfM6RvNote" placeholder="这道题为什么归到这个项目？"></textarea>') +
       '</div>';
     q('.modal-foot', host).innerHTML = '<button type="button" class="zf-m6-btn" data-zf-m6-close>取消</button>' +
       '<button type="button" class="zf-m6-btn primary" id="zfM6RvSubmit" disabled>建项目并关联</button>';
@@ -871,6 +871,7 @@
     setMsg('zfM6RvErr', '');
     if (!pick) { setMsg('zfM6RvErr', '请选择一条面试问题'); return; }
     if (!name) { setMsg('zfM6RvErr', '项目名称必填（服务端 fn_project_upsert 同样强制）'); return; }
+    if (!note) { setMsg('zfM6RvErr', '关联说明必填（服务端 fn_project_link_node 同样强制）'); return; }
     var btn = q('#zfM6RvSubmit'); if (btn) btn.disabled = true;
     var pid = null;
     api().projectUpsert({ name: name, client_request_id: uuid() }).then(function (row) {
@@ -901,7 +902,7 @@
         REL_TYPES.map(function (t) {
           return '<option value="' + esc(t) + '"' + (t === '实战案例应用' ? ' selected' : '') + '>' + esc(t) + '</option>';
         }).join('') + '</select>') +
-      field('关联说明（选填）', '<textarea id="zfM6QLNote" placeholder="这道题和这个项目的关系"></textarea>');
+      field('关联说明（必填）', '<textarea id="zfM6QLNote" placeholder="这道题和这个项目的关系"></textarea>');
     q('.modal-foot', host).innerHTML = '<button type="button" class="zf-m6-btn" data-zf-m6-close>取消</button>' +
       '<button type="button" class="zf-m6-btn primary" id="zfM6QLSubmit">建立关联</button>';
     setMsg('zfM6QLErr', '');

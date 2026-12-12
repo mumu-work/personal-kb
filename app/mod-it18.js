@@ -488,10 +488,33 @@
   }
 
   /* ================= 总览最近足迹 ================= */
+  /* M3-F16（QA批次97）：连续相同排序事件去重——同对象连续多条 sortIndex 变更，
+     只保留第一条（±10s 窗口内同 object_id + 同 changed 字段含 sortIndex）。 */
+  function dedupSortConsecutive(events) {
+    if (!events || events.length < 2) return events;
+    var out = [events[0]];
+    for (var i = 1; i < events.length; i++) {
+      var prev = out[out.length - 1];
+      var cur = events[i];
+      var sameObj = String(prev.object_id || '') === String(cur.object_id || '');
+      if (!sameObj) { out.push(cur); continue; }
+      var tPrev = Date.parse(prev.created_at || '') || 0;
+      var tCur = Date.parse(cur.created_at || '') || 0;
+      if (Math.abs(tCur - tPrev) > 10000) { out.push(cur); continue; }
+      var chPrev = changedList(prev), chCur = changedList(cur);
+      if (chPrev.length === 1 && chCur.length === 1 &&
+          chPrev[0] === 'sortIndex' && chCur[0] === 'sortIndex') {
+        /* 连续相同排序事件——只保留第一条，跳过当前 */
+        continue;
+      }
+      out.push(cur);
+    }
+    return out;
+  }
   function paintFeed() {
     var act = q('#page-dashboard .activity-list');
     if (!act) return;
-    var feed = (D().events || []).filter(function (ev) { return ev.action !== 'delete'; });
+    var feed = dedupSortConsecutive((D().events || []).filter(function (ev) { return ev.action !== 'delete'; }));
     if (!feed.length) return;
     var items = qa('.activity-item', act);
     feed.slice(0, 5).forEach(function (ev, i) {

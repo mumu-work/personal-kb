@@ -243,7 +243,7 @@
       if (type === 'text/markdown;charset=utf-8' && parts && parts.length > 0) {
         var content = String(parts[0]);
         /* 仅对 Markdown 模板（首行是 # / ## 模块标题，且不含已有版本号行）追加版本号 */
-        if (/^#+\s/.test(content) && content.indexOf('[模板版本]') === -1) {
+        if (/^#+\s/.test(content) && content.indexOf('[模板版本]') === -1 && content.indexOf('# 知返 · 主题速查包') === -1) {
           parts = ['[模板版本] ' + TEMPLATE_VERSION + '\n' + content];
         }
       }

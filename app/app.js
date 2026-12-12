@@ -6412,7 +6412,7 @@
     var add = panel.querySelector('button[data-toast]');
     if (add) add.remove();
     var note = panel.querySelector('.dictionary-note');
-    if (note) note.innerHTML = '<span>当前没有字典表：区块类型、关联类型、对象类型都由代码白名单固定（后端 fn_block_create / fn_relation_create 校验），改类型需要改脚本、不走界面配置。下面只剩两项真实读数。</span>';
+    if (note) note.innerHTML = '<span>区块类型由前端字典管理（类型字典页可增删），关联类型与对象类型由代码白名单固定（后端 fn_relation_create 校验），改关联/对象类型需要改脚本。下面只剩两项真实读数。</span>';
     var head = panel.querySelector('.section-title small');
     if (head) head.textContent = '只有真实读数，无假字典';
     var cards = panel.querySelectorAll('.access-card');
@@ -7193,8 +7193,9 @@
       return;
     }
     if (ZO_EXPORT_MODE === 'flash') {
-      var md2 = zoFlashcardsBuild();
-      if (!md2) { toast('没有可纳入速查包的区块'); return; }
+      var parts2 = zoFlashcardsBuild();
+      if (!parts2 || !parts2.length) { toast('没有可纳入速查包的区块'); return; }
+      var md2 = parts2.map(function (p) { return p.content; }).join('\n\n---\n\n');
       zoExportPreviewShow('主题速查包 · 本地组装（只读预览，不落库）', md2);
       return;
     }
@@ -7240,36 +7241,169 @@
     var hint = q('#exportHint');
     if (hint) hint.setAttribute('data-zf-export-mode', mode);
   }
-  /* 主题速查包：本地按「理解 / 结论 / 案例」区块生成，只读、不写库；敏感区块按导出纪律剔除并注明条数。
-     BUG-167（QA-38）：组装与下载拆开——预览与下载共用同一组装（zoFlashcardsBuild），口径一致 */
+  /* 主题速查包：本地按「理解 / 结论 / 案例 / 升级版回答」区块生成，只读、不写库；敏感区块按导出纪律剔除并注明条数。
+     BUG-167（QA-38）：组装与下载拆开——预览与下载共用同一组装（zoFlashcardsBuild），口径一致。
+     M9-F20（QA批次92）：读取导出面板的 scope/sort/switch 控件；
+       - 范围：按 #exportScope 过滤模块
+       - 排序：按节点编号 / 按标签与主题 / 按最近更新
+       - 内容：含关联项目、升级版回答、区块取首段（到空行为止）
+       - 分文件：按主题（模块）分文件，打包为 ZIP */
+  function _zoFlashExportSortSel() {
+    var labels = qa('[data-tab-panel-id="export"] .field-grid .field span');
+    for (var i = 0; i < labels.length; i++) {
+      if (labels[i].textContent.trim() === '排序方式') {
+        return labels[i].parentNode.querySelector('select');
+      }
+    }
+    return null;
+  }
+  function _zoFlashExportSwitchOn(labelText) {
+    var rows = qa('[data-tab-panel-id="export"] .switch-row');
+    for (var i = 0; i < rows.length; i++) {
+      var sp = rows[i].querySelector('span');
+      if (sp && sp.textContent.trim() === labelText) {
+        var cb = rows[i].querySelector('input[type="checkbox"]');
+        return cb ? cb.checked : true;
+      }
+    }
+    return true;
+  }
   function zoFlashcardsBuild() {
-    var mods = (D.modulesActive && D.modulesActive.length) ? D.modulesActive : (D.modules || []);
-    var lines = ['# 知返 · 主题速查包', '', '> 本地生成，仅供阅读，不可回灌。', ''];
-    var seen = 0, masked = 0;
+    var scope = val('#exportScope');
+    var sortSel = _zoFlashExportSortSel();
+    var sortMode = sortSel ? sortSel.value : '按节点编号';
+    var incProjects = _zoFlashExportSwitchOn('包含关联项目与面试');
+    var incSource = _zoFlashExportSwitchOn('包含来源与可信度标记');
+    var exclSensitive = _zoFlashExportSwitchOn('排除敏感内容');
+
+    var modsAll = (D.modulesActive && D.modulesActive.length) ? D.modulesActive : (D.modules || []);
+    var mods = scope ? modsAll.filter(function (m) { return m.module_id === scope; }) : modsAll;
+    if (!mods.length && modsAll.length) mods = modsAll; /* scope filter empty fallback */
+
+    /* Sort nodes */
+    function sortNodes(nodes) {
+      if (sortMode === '按标签与主题') {
+        return nodes.slice().sort(function (a, b) {
+          var ta = (a.tags || []).join(',') || '\uffff', tb = (b.tags || []).join(',') || '\uffff';
+          if (ta !== tb) return ta < tb ? -1 : 1;
+          var na = (a.number || '') + (a.title || ''), nb = (b.number || '') + (b.title || '');
+          return na < nb ? -1 : na > nb ? 1 : 0;
+        });
+      }
+      if (sortMode === '按最近更新') {
+        return nodes.slice().sort(function (a, b) {
+          return (Date.parse(b.updated_at || b.created_at || '') || 0) - (Date.parse(a.updated_at || a.created_at || '') || 0);
+        });
+      }
+      /* default: 按节点编号 */
+      return nodes.slice().sort(function (a, b) {
+        var na = a.number || '', nb = b.number || '';
+        if (na !== nb) return na < nb ? -1 : 1;
+        return (a.sort_index || 0) - (b.sort_index || 0);
+      });
+    }
+
+    /* 取首段：到第一个空行（连续两个换行）或 5 行以内 */
+    function firstPara(text) {
+      var s = String(text || '');
+      var parts = s.split(/\n\s*\n/);
+      var p = parts[0].trim();
+      if (p) return p;
+      /* 没有空行分隔：取前 3 行 */
+      return s.split('\n').slice(0, 3).join('\n').trim();
+    }
+
+    /* 收集每模块产出 */
+    var parts = [];
     mods.forEach(function (m) {
-      var nodes = (D.active || []).filter(function (n) { return n.module_id === m.module_id; });
-      if (!nodes.length) return;
-      lines.push('# ' + (m.name || '未命名模块'));
+      var nodesAll = (D.active || []).filter(function (n) { return n.module_id === m.module_id; });
+      if (!nodesAll.length) return;
+      var nodes = sortNodes(nodesAll);
+      var lines = [];
+      var seen = 0, masked = 0;
+
       nodes.forEach(function (n) {
         var blocks = (D.blocks[n.id] || []);
-        var pick = blocks.filter(function (b) { return b.type === '我的理解' || b.type === '回答结论' || b.type === '例子与案例'; });
+        var types = ['我的理解', '回答结论', '例子与案例', '升级版回答'];
+        var pick = blocks.filter(function (b) { return types.indexOf(b.type) >= 0; });
+
         lines.push('## ' + (n.number ? n.number + ' ' : '') + (n.title || '（无标题）'));
-        if (!pick.length) { lines.push('- （暂无理解/结论/案例区块）'); }
+        if (n.status) lines.push('- 整理状态：' + n.status);
+        if (n.tags && n.tags.length) lines.push('- 标签：' + n.tags.join('、'));
+
+        if (!pick.length) { lines.push('- （暂无理解/结论/案例/升级版回答区块）'); }
+
         pick.forEach(function (b) {
-          if (b.is_sensitive) { masked++; lines.push('- [' + b.type + '] （敏感内容已按导出纪律过滤）'); return; }
+          if (b.is_sensitive && exclSensitive) { masked++; lines.push('- [' + b.type + '] （敏感内容已按导出纪律过滤）'); return; }
           seen++;
-          lines.push('- [' + b.type + '] ' + String(b.content || '').split('\n')[0]);
+          lines.push('- [' + b.type + '] ' + firstPara(b.content));
+          if (incSource && b.source_type != null) {
+            var src = [b.source_type, b.source_ref, b.source_time, b.source_credibility || '待核实'].filter(Boolean).join('｜');
+            if (src) lines.push('  来源：' + src);
+          }
         });
+
+        /* 关联项目 */
+        if (incProjects) {
+          var rels = (D.relations || []).filter(function (r) {
+            return (r.from_node === n.id || r.to_node === n.id) && r.type && r.type.indexOf('项目') >= 0;
+          });
+          /* Also check project links via v_projects / relations to projects */
+          var projRels = (D.relations || []).filter(function (r) {
+            return (r.from_node === n.id || r.to_node === n.id);
+          }).filter(function (r) {
+            var toN = nodeById(r.from_node === n.id ? r.to_node : r.from_node);
+            return toN && toN.title && /项目/.test(toN.title || '');
+          });
+          var projAll = rels.concat(projRels.filter(function (pr) { return rels.indexOf(pr) < 0; }));
+          projAll.forEach(function (r) {
+            var otherId = r.from_node === n.id ? r.to_node : r.from_node;
+            var other = nodeById(otherId) || {};
+            lines.push('- 关联项目：' + (other.title || otherId || r.to_title || '') + (r.note ? '（' + r.note + '）' : ''));
+          });
+        }
+
         lines.push('');
       });
+
+      if (seen + masked === 0) return;
+      var head = '# ' + (m.name || '未命名模块') + '\n\n> 本地生成 · 主题速查包 · 只读不可回灌\n';
+      var body = head + lines.join('\n');
+      parts.push({ filename: (m.name || '未命名模块') + '.md', content: body, module: m.name, seen: seen, masked: masked });
     });
-    if (seen + masked === 0) return '';
-    return lines.join('\n');
+
+    if (!parts.length) return null;
+    return parts;
   }
   function zoExportFlashcards() {
-    var md = zoFlashcardsBuild();
-    if (!md) { toast('没有可纳入速查包的区块'); return; }
-    download('知返-主题速查包.md', md, 'text/markdown;charset=utf-8');
+    var parts = zoFlashcardsBuild();
+    if (!parts || !parts.length) { toast('没有可纳入速查包的区块'); return; }
+    if (parts.length === 1) {
+      download('知返-' + parts[0].filename, parts[0].content, 'text/markdown;charset=utf-8');
+    } else {
+      /* 多主题 → ZIP */
+      if (typeof JSZip === 'undefined') {
+        /* 降级：全部拼成一份 */
+        var all = parts.map(function (p) { return p.content; }).join('\n\n---\n\n');
+        download('知返-主题速查包.md', all, 'text/markdown;charset=utf-8');
+        toast('主题速查包已导出（JSZip 未就绪，合并为单文件）');
+        return;
+      }
+      var zip = new JSZip();
+      parts.forEach(function (p) { zip.file(p.filename, p.content); });
+      zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } }).then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = '知返-主题速查包.zip'; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        toast('主题速查包已导出（' + parts.length + ' 个主题 · ZIP）');
+      }).catch(function () {
+        var all2 = parts.map(function (p) { return p.content; }).join('\n\n---\n\n');
+        download('知返-主题速查包.md', all2, 'text/markdown;charset=utf-8');
+        toast('主题速查包已导出（ZIP 生成失败，合并为单文件）');
+      });
+      return;
+    }
     toast('主题速查包已导出（仅阅读）');
   }
   function zoExportButtonsEnsure() {
@@ -7426,7 +7560,7 @@
 
   /* BUG-093：手工新增区块入口（M3-F25「可增」）。@区块内 类型下拉沿用模板字段白名单，
      选「自定义」可手填类型；正文必填，空值前端先提示、后端 fn_block_create 也会拒。 */
-  var ZF_BLOCK_TYPES = ['原大纲', '我的理解', '易混淆', '例子与案例', '回答结论', '待确认', '位置说明', '自定义'];
+  var ZF_BLOCK_TYPES = ['原大纲', '我的理解', '易混淆', '例子与案例', '回答结论', '待确认', '位置说明', '问答对', '自定义'];
   function zoBlockAddEnsure() {
     var secs = qa('#page-knowledge .knowledge-block');
     var old = q('#zfNewBlock');
