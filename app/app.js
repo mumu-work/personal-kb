@@ -288,6 +288,10 @@
     D.modules = r[0] || []; D.nodes = r[1] || [];
     D.blocks = {};
     (r[2] || []).forEach(function (b) { (D.blocks[b.node_id] = D.blocks[b.node_id] || []).push(b); });
+    /* M3-F10：区块按 sort_index 排序，确保渲染顺序与数据一致，移动后重载保持 */
+    Object.keys(D.blocks).forEach(function (k) {
+      D.blocks[k].sort(function (a, b) { return (a.sort_index || 0) - (b.sort_index || 0); });
+    });
     D.relations = r[3] || []; D.pending = r[4] || []; D.materials = r[5] || [];
     D.events = r[6] || []; D.stats = r[7] || {}; D.versions = r[8] || [];
     D.batches = r[9] || []; D.links = r[10] || [];
@@ -3191,6 +3195,10 @@
   }
   function gotoHit(it) {
     if (!it) return;
+    /* M9-F26：搜索结果跳转前保存查询词到 b77 探针，供 scrollToHitBlock 做命中高亮定位 */
+    var inp = document.querySelector('#mainSearchInput');
+    var q = inp ? inp.value.trim() : '';
+    if (q && window.ZF_BT77) window.ZF_BT77._lastQuery = q;
     if (it.type === '模块' || it.moduleId) { gotoModule(it.moduleId || it.id); return; }
     if (it.nodeId) { openNode(it.nodeId); return; }
     /* 批次四十一（BUG-061 欠账）：面试问题命中必须落到 V3 具体题，不能只回列表页 */
@@ -3256,7 +3264,18 @@
       }
       API.search(qtext).then(function (r) {
         searchRaw = r;
-        paintSearch();
+        /* M9-F26b：面试内容不在 fn_search 索引中，需单独调 fn_interview_search 合并 */
+        return API.ivSearch(qtext).then(function (iv) {
+          if (iv && iv.length) {
+            var others = (searchRaw && searchRaw.groups && searchRaw.groups.others) || [];
+            searchRaw = searchRaw || { groups: {} };
+            searchRaw.groups = searchRaw.groups || {};
+            searchRaw.groups.others = others.concat(iv.map(function (qitem) {
+              return { id: qitem.questionId || qitem.id, questionId: qitem.questionId || qitem.id, title: qitem.question || qitem.title || '', snippet: (qitem.answer || '').slice(0, 160), type: '面试问题', route: 'interview-question', field: '面试问答' };
+            }));
+          }
+          paintSearch();
+        }).catch(function () { paintSearch(); });
       }).catch(function (e) { toast('搜索失败：' + e.message); });
     }, 260);
   }
@@ -5322,12 +5341,25 @@
     for (var i = 0; i < DELEGATED.length; i++) {
       var sel = DELEGATED[i][0], fn = DELEGATED[i][1];
       var el = t.closest ? t.closest(sel) : null;
-      if (el && fn) { e.stopPropagation(); e.preventDefault(); fn(el, e); return; }
+      if (el && fn) {
+        e.stopPropagation(); e.preventDefault();
+        /* M3-F10/M9-F26 联动：html scroll-behavior:smooth 在视口外按钮点击时与浏览器焦点滚动竞态，临时切为 auto */
+        var _sb, _html = document.documentElement;
+        if (_html) { _sb = _html.style.scrollBehavior; _html.style.scrollBehavior = 'auto'; }
+        try { fn(el, e); } finally { if (_html) _html.style.scrollBehavior = _sb || ''; }
+        return;
+      }
     }
     var keys = Object.keys(CLICK);
     for (var k = 0; k < keys.length; k++) {
       var node = t.closest ? t.closest(keys[k]) : null;
-      if (node) { e.stopPropagation(); CLICK[keys[k]]({ el: node, target: t }); return; }
+      if (node) {
+        e.stopPropagation();
+        var _sb, _html = document.documentElement;
+        if (_html) { _sb = _html.style.scrollBehavior; _html.style.scrollBehavior = 'auto'; }
+        try { CLICK[keys[k]]({ el: node, target: t }); } finally { if (_html) _html.style.scrollBehavior = _sb || ''; }
+        return;
+      }
     }
   }, true);
 

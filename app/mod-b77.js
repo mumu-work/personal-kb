@@ -208,7 +208,7 @@
   function initSearchJump() {
     /* 监听 zf:node-open 事件：当从搜索结果导航到节点时，执行滚动定位 */
     document.addEventListener('zf:node-open', function (e) {
-      var query = lastSearchQuery || searchQuery();
+      var query = (window.ZF_BT77 && window.ZF_BT77._lastQuery) || lastSearchQuery || searchQuery();
       if (!query) return;
       /* 延迟等节点详情渲染完成 */
       setTimeout(function () {
