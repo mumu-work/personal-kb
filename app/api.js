@@ -78,6 +78,11 @@
     /* 批次三十二（BUG-125）：待修复清单读 v_relation_repairs（SQL #12 修好列级授权后 select=* 才通）；
        重指向 / 单条恢复各自走 fn_relation_repoint / fn_relation_revive_one，前端不直写 relations 表 */
     relationRepairs: function () { return read('v_relation_repairs', 'select=*&order=invalidated_at.asc'); },
+    /* 批次七十三（M4-F11）：关联附加信息白名单（只读）——fn_relation_extra_keys(p_type)
+       返回该类型允许的扩展键；前端据此判定「矛盾待裁决」的 verdict / verdict_at 是否已放行。 */
+    relationExtraKeys: function (type) {
+      return call('fn_relation_extra_keys', { p_type: type || '' });
+    },
     relationRepoint: function (id, to) {
       return call('fn_relation_repoint', { p_relation: id, p_to: to });
     },

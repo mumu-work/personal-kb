@@ -41,6 +41,11 @@
     };
   }
   function buildExtra(els) {
+    /* 批次七十三（M4-F11）：字段化接管——若 ZF_RL23 就绪，委托它收集类型专属字段 */
+    if (window.ZF_RL23 && window.ZF_RL23.buildExtra) {
+      var ex = window.ZF_RL23.buildExtra();
+      if (Object.keys(ex).length) return ex;
+    }
     var extra = {};
     var conf = els.confidence ? els.confidence.value : '';
     var meta = els.meta ? String(els.meta.value || '').trim() : '';
@@ -209,11 +214,22 @@
       if (missing === '保存为待连接') return savePendingLink(from, target, type, desc, extra, els);
       return createTargetThenLink(from, target, type, desc, extra, els);
     }
+    /* 批次七十三（M4-F10）：去重检测委托 ZF_RL23（三选弹窗） */
     var dup = (A.D.relations || []).filter(function (r) {
       return r.type === type &&
         ((r.from_node === from && r.to_node === hit.id) || (r.from_node === hit.id && r.to_node === from));
     })[0];
-    if (dup) return resolveDuplicate(dup, desc, extra, els);
+    if (dup) {
+      if (window.ZF_RL23 && window.ZF_RL23.showDupDialog) {
+        return window.ZF_RL23.showDupDialog(dup, from, hit.id, type, desc, extra, els).then(function (action) {
+          if (action === 'cancel') return;
+          if (action === 'update') return resolveDuplicate(dup, desc, extra, els);
+          /* action === 'create'：仍要新增 */
+          return doCreateRelation(from, hit.id, type, desc, extra, els);
+        });
+      }
+      return resolveDuplicate(dup, desc, extra, els);
+    }
     return doCreateRelation(from, hit.id, type, desc, extra, els);
   }
 
@@ -250,6 +266,8 @@
     q('#zfRelEditConf').value = (r.extra && r.extra.confidence) || '';
     q('#zfRelEditMeta').value = (r.extra && r.extra.meta) || '';
     q('#zfRelEditModal').hidden = false;
+    /* 批次七十三（M4-F11）：委托 ZF_RL23 注入类型专属字段并预填 */
+    if (window.ZF_RL23 && window.ZF_RL23.prefillEdit) window.ZF_RL23.prefillEdit(r);
   }
   function saveEdit() {
     if (!editing) return;
@@ -258,9 +276,15 @@
     var conf = q('#zfRelEditConf').value;
     var meta = String(q('#zfRelEditMeta').value || '').trim();
     if (!note) { A.toast('关联说明不能为空'); return; }
-    var extra = {};
-    if (conf && (!r.extra || r.extra.confidence !== conf)) extra.confidence = conf;
-    if (meta && (!r.extra || r.extra.meta !== meta)) extra.meta = meta;
+    /* 批次七十三（M4-F11）：委托 ZF_RL23 收集类型专属字段（若就绪） */
+    var extra = window.ZF_RL23 && window.ZF_RL23.collectEditExtra ? window.ZF_RL23.collectEditExtra() : {};
+    if (!Object.keys(extra).length) {
+      if (conf && (!r.extra || r.extra.confidence !== conf)) extra.confidence = conf;
+      if (meta && (!r.extra || r.extra.meta !== meta)) extra.meta = meta;
+    } else {
+      /* ZF_RL23 已收集，但也要确保可信度和旧 meta 不丢 */
+      if (conf && !extra.confidence && (!r.extra || r.extra.confidence !== conf)) extra.confidence = conf;
+    }
     var p = (note !== (r.note || ''))
       ? A.API.updateRelation(r.id, note, r.note || '')
       : Promise.resolve(null);

@@ -2,13 +2,30 @@
    配套 SQL #24 fn_link_delete（三元组定位，与 fn_link_create 幂等键同口径）。
    降级：SQL #24 未执行时（PGRST202/404）提示「删除功能未就绪」，不报错不残留；
    执行后无需改前端——渲染钩子里的轻量探测自动恢复可用（与 #22/#23 同模式）。
-   零表直写：删除只走 RPC；UI 每行注入「删除」，二次确认后执行。 */
+   零表直写：删除只走 RPC；UI 每行注入「删除」，二次确认后执行。
+
+   批次七十三 · BUG-179（严重）：待连接删除入口改为三态门禁——
+     未探测（ready=null）：入口禁用 + 明示「探测中」，探测完成前不产生任何删除动作；
+     未就绪（ready=false）：入口禁用 + 明示原因（数据层 fn_link_delete 未执行）；
+     已就绪（ready=true） ：入口可用。
+   红线：删除只走 RPC fn_link_delete；任何状态都不允许降级直删 pending_links 表。 */
 (function () {
   'use strict';
   var ZM = window.ZF_MOD;
   if (!ZM || !ZM.define) return;
 
   var state = { ready: null, probing: false, bound: false };
+  /* BUG-179 三态：'未探测' | '未就绪' | '已就绪' */
+  function phase() {
+    if (state.ready === true) return '已就绪';
+    if (state.ready === false) return '未就绪';
+    return '未探测';
+  }
+  function phaseReason() {
+    if (state.ready === true) return '';
+    if (state.ready === false) return '删除功能未就绪（数据层 fn_link_delete 未执行），暂不能删除；删除只走 RPC，不做表直删';
+    return '删除功能探测中，探测完成前暂不能删除（删除只走 RPC fn_link_delete）';
+  }
   var PANEL_SEL = '#page-relations [data-tab-panel-id="pending"]';
 
   function A() { return ZM.api || {}; }
@@ -24,7 +41,7 @@
     st.id = 'zf19Style';
     st.textContent =
       '.zf19-del{color:var(--red,#b42318)}' +
-      '.zf19-off{opacity:.55}' +
+      '.zf19-off{opacity:.5;cursor:not-allowed;pointer-events:none}' +
       '.zf19-hint{margin:6px 0 0;font-size:12px;color:var(--muted,#667085)}' +
       '.zf19-modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:14px}' +
       '.zf19-modal-actions button{padding:7px 14px;border-radius:8px;border:1px solid var(--line,#e4e7ec);background:#fff;cursor:pointer;font-size:13px}' +
@@ -63,10 +80,16 @@
       if (!anchor || !anchor.parentNode) return;
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'btn zf19-del' + (state.ready === false ? ' zf19-off' : '');
+      b.className = 'btn zf19-del';
       b.textContent = '删除';
       b.dataset.zoLinkDelete = String(i);
-      if (state.ready === false) b.title = '删除功能未就绪（数据层 SQL #24 未执行）';
+      /* BUG-179：三态门禁——只有「已就绪」才可用，其余两态真禁用（disabled）并明示原因 */
+      if (state.ready !== true) {
+        b.disabled = true;
+        b.setAttribute('aria-disabled', 'true');
+        b.classList.add('zf19-off');
+        b.title = phaseReason();
+      }
       anchor.parentNode.insertBefore(b, anchor.nextSibling);
     });
     paintHint();
@@ -76,14 +99,16 @@
     var pp = panel();
     if (!pp) return;
     var old = q('.zf19-hint', pp);
-    if (state.ready === false) {
+    if (state.ready !== true) {
       if (!old) {
         old = document.createElement('p');
         old.className = 'zf19-hint';
         var host = q('.full-list', pp) || pp;
         host.insertBefore(old, host.firstChild);
       }
-      old.textContent = '删除功能未就绪（数据层 SQL #24 未执行），待连接暂不能删除';
+      var txt = phaseReason();
+      if (old.textContent !== txt) old.textContent = txt;
+      if (old.getAttribute('data-zf19-phase') !== phase()) old.setAttribute('data-zf19-phase', phase());
     } else if (old) {
       old.parentNode.removeChild(old);
     }
@@ -93,10 +118,14 @@
     var pp = panel();
     if (!pp) return;
     qa('[data-zo-link-delete]', pp).forEach(function (b) {
-      if (state.ready === false) {
+      if (state.ready !== true) {
+        b.disabled = true;
+        b.setAttribute('aria-disabled', 'true');
         b.classList.add('zf19-off');
-        b.title = '删除功能未就绪（数据层 SQL #24 未执行）';
+        b.title = phaseReason();
       } else {
+        b.disabled = false;
+        b.removeAttribute('aria-disabled');
         b.classList.remove('zf19-off');
         b.removeAttribute('title');
       }
@@ -136,9 +165,10 @@
       })
       .catch(function (e) {
         if (isMissingFn(e)) {
+          /* BUG-179：RPC 缺失 → 回到「未就绪」态并禁用入口；不降级直删表 */
           state.ready = false;
           paintAffordance();
-          toast('删除功能未就绪（数据层 SQL #24 未执行），待连接暂不能删除');
+          toast(phaseReason());
           return;
         }
         toast('删除失败：' + String((e && e.message) || e));
@@ -153,12 +183,17 @@
     var D = A().D || {};
     var l = (D.links || [])[Number(b.dataset.zoLinkDelete)];
     if (!l) { toast('这条待连接已不存在，请刷新后重试'); return; }
-    if (state.ready === false) {
-      /* 降级中：先重探测（用户可能刚执行完 SQL #24），仍未就绪才提示 */
-      probe().then(function (ok) {
-        if (ok) confirmDelete(l, Number(b.dataset.zoLinkDelete));
-        else toast('删除功能未就绪（数据层 SQL #24 未执行），待连接暂不能删除');
-      });
+    /* BUG-179：仅「已就绪」可进入删除确认；未探测 / 未就绪一律阻断，并按状态给出原因。
+       阻断期间绝不触碰表，绝不降级直删 pending_links。 */
+    if (state.ready !== true) {
+      if (state.ready === null) {
+        toast(phaseReason());
+        probe().then(function (ok) {
+          if (ok) toast('删除功能已就绪，可再次点击删除');
+        });
+      } else {
+        toast(phaseReason());
+      }
       return;
     }
     confirmDelete(l, Number(b.dataset.zoLinkDelete));
@@ -179,14 +214,35 @@
           } catch (e) { console.error('[mod-it19]', e); }
         }, 0);
       });
+      /* 批次七十三（BUG-179 配套）：QA #418-1 的导航钩子会重新 renderRelations()，
+         待连接列表整段重渲染会把注入的「删除」按钮冲掉 → 这里用 MutationObserver 兜底补注入。
+         inject() 幂等（行内已有按钮就跳过），paintHint 文本不变就不重写，故观察器自收敛、不成环。 */
+      if (typeof MutationObserver !== 'undefined') {
+        var obsTimer = null;
+        var obs = new MutationObserver(function () {
+          if (obsTimer) return;
+          obsTimer = setTimeout(function () {
+            obsTimer = null;
+            try { inject(); } catch (e) { console.error('[mod-it19] 兜底注入失败', e); }
+          }, 60);
+        });
+        var startObs = function () {
+          var pp = panel();
+          if (!pp) { setTimeout(startObs, 300); return; }
+          try { obs.observe(pp, { childList: true, subtree: true }); } catch (e) {}
+        };
+        startObs();
+      }
     }
   });
 
   /* 冒烟探针（只读） */
   window.ZF_LK19 = {
-    version: 'b64',
+    version: 'b73',
     state: state,
     inject: inject,
-    probe: probe
+    probe: probe,
+    phase: phase,
+    phaseReason: phaseReason
   };
 })();
