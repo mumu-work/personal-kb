@@ -1,4 +1,9 @@
 /* 知返 · 批次六十三（BUG-156 事件流渲染修复，零 SQL、零 index.html 改动）
+   批次七十五 增量（BUG-180 + M5-F12 配套，仍是零 SQL、零 index.html 改动）：
+     · OBJ_ZH / classify / label 补齐产库实有对象类：tag/module/pending/material/batch/interview/project，
+       标签事件不再落兜底显示成「对象变更『节点·前8位』」——类型标签与实际对象一致、名称完整展示；
+     · 兜底分支：非节点对象完整展示 object_id（不再截断成 8 位）；
+     · ZF_EV 增导出 nodeName / evNodeId / fmtFull，供 mod-b75 通用事件流水同源复用（不另造渲染）。
    背景：批次60 复验判定 BUG-156 未修复/回退，总览「最近足迹」同款（新发现#2），两处同源。
    根因：批次54c 的 zoIsStatusEvent 用 detail.from/to 判状态事件，而 relation_create / note_update
         的 detail.from/to 是节点 UUID（被误判为状态值 → 行内裸「UUID→UUID」）；
@@ -33,7 +38,11 @@
     node: '节点', nodes: '节点', block: '区块', blocks: '区块',
     relation: '关联', relations: '关联', link: '待连接', links: '待连接',
     material: '资料', materials: '资料', attachment: '附件', pending: '待确认',
-    config: '系统', module: '模块', modules: '模块'
+    config: '系统', module: '模块', modules: '模块',
+    /* 批次七十五（BUG-180）：补齐产库实有对象类型，类型标签与实际对象一致 */
+    tag: '标签', tags: '标签', interview: '面试', interviews: '面试',
+    project: '项目', projects: '项目', batch: '导入批次', batches: '导入批次',
+    snapshot: '快照', snapshots: '快照'
   };
   function objZh(ev) { return OBJ_ZH[String(ev && ev.object_type || '').toLowerCase()] || '对象'; }
   function isNodeObj(ev) { var t = String(ev && ev.object_type || '').toLowerCase(); return t === 'node' || t === 'nodes'; }
@@ -96,6 +105,15 @@
     if (a === 'node_open') return 'open';
     if (a.indexOf('node_') === 0) return 'node_meta';
     if (a.indexOf('block_') === 0) return 'block';
+    /* 批次七十五（BUG-180）：产库实有的非节点对象类，须在通用 create/update/delete→block 之前拦截 */
+    var ot = String(ev && ev.object_type || '').toLowerCase();
+    if (ot === 'tag' || ot === 'tags' || a.indexOf('tag_') === 0) return 'tag';
+    if (ot === 'module' || ot === 'modules' || a.indexOf('module_') === 0) return 'module';
+    if (ot === 'interview' || ot === 'interviews' || a.indexOf('interview_') === 0) return 'interview';
+    if (ot === 'project' || ot === 'projects' || a.indexOf('project_') === 0) return 'project';
+    if (ot === 'batch' || ot === 'batches' || a.indexOf('batch_') === 0) return 'batch';
+    if (ot === 'material' || ot === 'materials' || a.indexOf('material_') === 0) return 'material';
+    if (ot === 'pending' || a.indexOf('pending_') === 0 || a === 'inbox_add') return 'pending';
     if (a === 'create' || a === 'update' || a === 'delete') return 'block';   /* 区块触发器三动作 */
     if (a === 'reveal') return 'reveal';
     if (a === 'import') return 'import';
@@ -247,9 +265,54 @@
     if (k === 'import') return '导入写入批次';
     if (k === 'resolve') return '确认待办条目';
     if (a === 'template_version_set') return '切换模板版本';
-    /* 兜底：对象中文化 + 可解析名称，绝不输出裸动作码拼接与裸 UUID */
+    /* 批次七十五（BUG-180）：标签/模块/待办/资料/批次/面试/项目的中文可读动作，对象名取自 detail，绝不截断 */
+    if (k === 'tag') {
+      var tname = d.name || d.newName || d.fromName || '';
+      if (a === 'tag_rename') return '标签改名：「' + (d.oldName || '—') + '」→「' + (d.newName || '—') + '」' + (d.nodesUpdated != null ? '（影响 ' + d.nodesUpdated + ' 个节点）' : '');
+      if (a === 'tag_merge') return '合并标签：「' + (d.fromName || '—') + '」并入「' + (d.toName || '—') + '」' + (d.nodesUpdated != null ? '（影响 ' + d.nodesUpdated + ' 个节点）' : '');
+      if (a === 'tag_delete') return '删除标签「' + tname + '」' + (d.nodesDetached ? '（' + d.nodesDetached + ' 个节点已解绑）' : '');
+      if (a === 'tag_create') return '新建标签「' + tname + '」';
+      if (a === 'tag_upsert') return '保存标签「' + tname + '」';
+      return '标签变更「' + tname + '」';
+    }
+    if (k === 'module') {
+      var mname = d.name || d.module || d.module_name || '';
+      if (a === 'module_archive') return (d.archived === false ? '取消归档模块「' : '归档模块「') + mname + '」';
+      return '模块变更' + (mname ? '「' + mname + '」' : '');
+    }
+    if (k === 'pending') {
+      var pmap = { inbox_add: '收件箱新增待办', pending_convert: '待办转为节点', reopen: '重新打开待办', delete: '删除待办条目', resolve: '确认待办条目' };
+      var ptext = d.text || d.targetText || d.target_text || d.title || d.name || '';
+      return (pmap[a] || '待办变更') + (ptext ? '「' + ptext + '」' : '');
+    }
+    if (k === 'material') {
+      var mt = d.name || d.title || '';
+      return (a === 'material_create' ? '新增资料' : '资料变更') + (mt ? '「' + mt + '」' : '');
+    }
+    if (k === 'batch') return a === 'batch_template_set' ? '设置批次模板' : '导入批次变更';
+    if (k === 'interview') {
+      var imap = {
+        interview_session_create: '新建面试记录', interview_question_create: '新增面试问题',
+        interview_question_update: '更新面试问题', interview_answer_create: '填写面试回答',
+        interview_standard_set: '设置标准答案'
+      };
+      return imap[a] || '面试记录变更';
+    }
+    if (k === 'project') {
+      var pjmap = {
+        project_create: '新建项目', project_trash: '项目移入回收站',
+        project_result_create: '新增项目结果', project_landing_change: '切换项目着陆页'
+      };
+      var pjt = d.name || d.title || '';
+      return (pjmap[a] || '项目变更') + (pjt ? '「' + pjt + '」' : '');
+    }
+    /* 兜底：对象中文化 + 可解析名称，绝不输出裸动作码拼接与裸 UUID；
+       批次七十五（BUG-180）：非节点对象不再按节点名截断成 8 位，完整展示对象标识 */
     var nid2 = evNodeId(ev);
-    return objZh(ev) + '变更' + (nid2 ? '「' + nodeName(nid2) + '」' : '');
+    if (isNodeObj(ev)) return objZh(ev) + '变更' + (nid2 ? '「' + nodeName(nid2) + '」' : '');
+    var named = d.name || d.title || d.newName || d.fromName || '';
+    if (named) return objZh(ev) + '变更「' + named + '」';
+    return objZh(ev) + '变更' + (ev.object_id ? '「' + String(ev.object_id) + '」' : '');
   }
 
   /* ---------- 时间 ---------- */
@@ -446,10 +509,12 @@
 
   /* ---------- 对外探针与共用渲染函数（两处同源的唯一实现） ---------- */
   var ZF_EV = {
-    version: 'b63', st: 'OK',
+    version: 'b75', st: 'OK',
     detail: detail, classify: classify, isFlowEvent: isFlowEvent,
     flowRows: flowRows, label: label, rowLabel: rowLabel, objZh: objZh,
     paintFeed: paintFeed, paintFlow: paintFlow,
+    /* 批次七十五：通用事件流水（mod-b75）同源复用所需的解析函数 */
+    nodeName: nodeName, evNodeId: evNodeId, fmtFull: fmtFull,
     _filt: filt
   };
   window.ZF_EV = ZF_EV;
