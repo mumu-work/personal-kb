@@ -10754,7 +10754,8 @@ window.ZF_M7 = {
     'it17',                                     /* 批次六十二：BUG-157 / DEV-03 节点附件上传（SQL #23 配套，缺 SQL/桶时优雅降级） */
     'it18',                                     /* 批次六十三：BUG-156 事件流渲染修复（状态流水纯净化+旧→新+对象名解析，足迹同源，零 SQL） */
     'it19',                                     /* 批次六十四：批次60 新发现#4 待连接删除入口（SQL #24 fn_link_delete 配套，缺 SQL 时优雅降级） */
-    'it20'                                      /* 批次七十：M3-F13 区块来源录入 + M9-F31 来源标记（SQL #25 fn_block_source_set 配套，缺 SQL 时优雅降级） */
+    'it20',                                     /* 批次七十：M3-F13 区块来源录入 + M9-F31 来源标记（SQL #25 fn_block_source_set 配套，缺 SQL 时优雅降级） */
+    'it21'                                      /* 批次七十一：M3-F10 区块类型字典（前端常量+本机自定义）+ M3-F26 区块属性折叠小节与随块复制/移动（SQL #9v2 既有 RPC，零新 SQL） */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

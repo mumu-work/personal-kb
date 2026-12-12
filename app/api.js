@@ -176,6 +176,10 @@
     /* 批次二十七：区块回收站读出口（v_block_trash）+ 恢复（fn_block_restore） */
     blockTrash: function () { return read('v_block_trash', 'select=*&order=trashed_at.desc&limit=50'); },
     blockRestore: function (trashId) { return call('fn_block_restore', { p_trash: trashId }); },
+    /* 批次七十一（M3-F26 验收②）：复制 / 跨节点移动区块，extra（标签与属性）整块随行。
+       SQL #9v2 既有 RPC；跨节点移动是 fn_block_relocate（不是 fn_block_move——那是同节点内上下移） */
+    blockCopyTo: function (blockId, nodeId) { return call('fn_block_copy', { p_block: blockId, p_node: nodeId }); },
+    blockRelocateTo: function (blockId, nodeId) { return call('fn_block_relocate', { p_block: blockId, p_node: nodeId }); },
 
     createNode: function (o) {
       return call('fn_node_create', {
