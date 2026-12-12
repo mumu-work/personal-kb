@@ -353,9 +353,11 @@
     }
   };
 
-  /* ---------- M7 面试库（SQL #14）：读 3 个视图 + 13 个 fn_interview_* ----------
-     红线不变：读只走 v_interview_sessions / v_interview_questions / v_interview_relations，
-     写只走 fn_interview_*（security definer），浏览器侧一条都不直连 interview_* 表。 */
+  /* ---------- M7 面试库（SQL #14）：读 4 个视图 + 13 个 fn_interview_* ----------
+     红线不变：读只走 v_interview_sessions / v_interview_questions / v_interview_relations /
+     v_interview_answers，写只走 fn_interview_*（security definer），浏览器侧一条都不直连
+     interview_* 表。批次78 授权核对（2026-12-12  authenticated 实测）：4 视图 +
+     search/compare 全部 200，anon 保持 42501（红线），无需追加授权 SQL。 */
   Object.assign(API, {
     ivSessions: function () {
       return read('v_interview_sessions', 'select=*&deleted_at=is.null&order=happened_at.desc,created_at.desc');
@@ -381,6 +383,19 @@
     ivRelationsByQuestion: function (questionId) {
       return read('v_interview_relations',
         'select=*&question_id=eq.' + questionId + '&invalidated_at=is.null&order=created_at.desc');
+    },
+    /* 批次78 F03：迭代回答正文出列（原始/升级/迭代三版本全量，按时间升序） */
+    ivAnswers: function (questionId) {
+      return read('v_interview_answers',
+        'select=*&question_id=eq.' + questionId + '&order=created_at.asc');
+    },
+    /* 批次78 F06：标准答案版本回读——compare 契约与 relations 视图都不含版本，徽标按问题 id 补齐 */
+    ivStdVersions: function (ids) {
+      var list = (ids || []).filter(Boolean);
+      if (!list.length) return Promise.resolve([]);
+      return read('v_interview_questions',
+        'select=id,standard_answer_id,standard_answer_version&standard_answer_id=not.is.null&id=in.(' +
+        list.map(function (x) { return encodeURIComponent(String(x)); }).join(',') + ')');
     },
     ivSearch: function (q) {
       return call('fn_interview_search', { p_query: String(q == null ? '' : q), p_limit: 30, p_offset: 0 });

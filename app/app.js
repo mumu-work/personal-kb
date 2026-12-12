@@ -9058,10 +9058,10 @@
         写只走 fn_interview_*；不写 blocks、不占 A1 编号、场次与问题都不进 nodes。
    F02：页面与导出不出现评分 / 评级 / 通过率 / 得分 / 练习计划 一类口径。 */
 var ZO_M7 = {
-  loaded: false, err: null, sessions: [], trash: [], session: null, questions: [],
-  question: null, rels: [], view: { kind: 'list', id: null, tag: null },
+  loaded: false, err: null, errCode: '', sessions: [], trash: [], session: null, questions: [],
+  question: null, rels: [], answers: null, view: { kind: 'list', id: null, tag: null },
   intent: null, filters: { company: '', time: 'all', from: '', to: '', result: [], kw: '' },
-  cmp: null, search: null, expanded: {}, busy: false, confirmDel: null
+  cmp: null, cmpStdVer: {}, search: null, expanded: {}, busy: false, confirmDel: null
 };
 
 function m7e(s) {
@@ -9123,6 +9123,11 @@ function m7Style() {
     'body .zf-iv-toolbar select,body .zf-iv-toolbar input[type="date"]{height:34px;padding:0 8px;border:1px solid var(--line,#e3e6df);border-radius:9px;background:var(--surface,#fffefa);color:var(--text,#20302a);font:inherit;font-size:12px}',
     'body .zf-iv-search{display:flex;gap:6px;flex:1 1 220px;min-width:0}',
     'body .zf-iv-search input{flex:1 1 auto;min-width:0;height:34px;padding:0 10px;border:1px solid var(--line,#e3e6df);border-radius:9px;background:var(--surface,#fffefa);color:var(--text,#20302a);font:inherit;font-size:12.5px}',
+    /* 批次78 F08：筛选结果计数（只读，右侧） */
+    'body .zf-iv-count{flex:0 0 auto;white-space:nowrap;font-size:12px;color:var(--muted,#7b8781)}',
+    '@media (max-width:480px){body .zf-iv-grid2{grid-template-columns:1fr !important}}',
+    'body .zf-iv-grid2 .zf-iv-field{min-width:0}',
+    'body .zf-iv-grid2 select,body .zf-iv-grid2 input{max-width:100%;min-width:0}',
     'body .zf-iv-chip{display:inline-flex;align-items:center;min-height:34px;padding:0 11px;border:1px solid var(--line,#e3e6df);border-radius:999px;background:var(--surface,#fffefa);color:var(--text-2,#42524c);font:inherit;font-size:12px;cursor:pointer}',
     'body .zf-iv-chip.on{border-color:var(--green,#1f6b4f);background:var(--green-soft,#e8f0eb);color:var(--green,#1f6b4f)}',
     'body .zf-iv-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--surface-2,#f8f8f3);border:1px solid var(--line,#e3e6df);color:var(--text-2,#42524c);font-size:11px;line-height:1.7;white-space:nowrap}',
@@ -9233,13 +9238,35 @@ function m7Load(force) {
     ZO_M7.trash = r[1] || [];
     ZO_M7.loaded = true;
     ZO_M7.err = null;
+    ZO_M7.errCode = '';
     m7HomePaint();
   }).catch(function (e) {
     ZO_M7.err = (e && e.message) ? e.message : String(e || '面试库读取失败');
+    ZO_M7.errCode = (e && (e.code || (e.body && e.body.code) || e.status)) ? String(e.code || (e.body && e.body.code) || e.status) : '';
     ZO_M7.sessions = []; ZO_M7.trash = []; ZO_M7.loaded = true;
     m7HomePaint();
     throw e;
   });
+}
+
+/* 批次78：锁屏期 m7Load 失败留下的「尚未登录」是陈旧错误——登录后必须允许重拉
+   （KM 12-12 实测：已登录仍显示「尚未登录（需先执行 SQL #14…）」，根因即此） */
+function m7AuthStale() {
+  if (!ZO_M7.err) return false;
+  var s = null;
+  try { s = (API.session && API.session()) || null; } catch (e) { s = null; }
+  if (!s || !s.access_token) return false;
+  return ZO_M7.errCode === 'unauthenticated' || /尚未登录|会话已失效|重新登录/.test(ZO_M7.err);
+}
+/* 批次78：读失败提示按错误码分类（授权已实测生效，不再一律指向 SQL #14） */
+function m7ReadHint(e) {
+  var msg = (e && e.message) ? e.message : (ZO_M7.err || '');
+  /* sb.js 错误形态：err.status=HTTP 状态码，err.body=PostgREST JSON（42501/PGRST202 在 body.code） */
+  var c = e ? String(e.code || (e.body && e.body.code) || e.status || '') : (ZO_M7.errCode || '');
+  if (c === 'unauthenticated' || /尚未登录|会话已失效|重新登录/.test(msg)) return '登录状态未就绪，请重新登录后再试。';
+  if (c === '42501') return '面试库视图或函数授权未生效（需管理员在产库执行授权 SQL）。';
+  if (c === 'PGRST202' || c === 'PGRST205' || c === '404') return '面试库接口尚未部署到当前环境。';
+  return '如持续失败，请截图记录并反馈。';
 }
 
 function m7HomePaint() {
@@ -9261,7 +9288,7 @@ function m7HomeCard() {
   card.id = 'zoIvHomeCard';
   card.setAttribute('data-m7-act', 'open-list');
   card.innerHTML =
-    '<div class="zf-iv-hc-head"><span class="eyebrow">INTERVIEW LIBRARY</span>' +
+    '<div class="zf-iv-hc-head"><span class="eyebrow">INTERVIEW REVIEW</span>' +
     '<h3>面试复盘与问答库</h3><small>已关联问题数 = 已关联知识节点的题数</small></div>' +
     '<div class="zf-iv-hc-nums">' +
     '<div class="zf-iv-hc-num"><b id="zoIvNumSessions">—</b><span>场次数</span></div>' +
@@ -9341,6 +9368,8 @@ function m7TagChips(tags) {
 function m7RenderList() {
   var host = m7Shell('interviews');
   if (!host) return;
+  /* 批次78：陈旧「尚未登录」在登录后自动重拉（批次48 假空态守卫的姊妹守卫） */
+  if (m7AuthStale()) { ZO_M7.loaded = false; ZO_M7.err = null; ZO_M7.errCode = ''; }
   /* QA 批次48（Medium·假空态）：m7Load 未完成时先拉取再渲染，避免数据未就绪被画成「还没有面试记录」假空态 */
   if (!ZO_M7.loaded) {
     host.innerHTML = '<div class="zf-iv-empty">正在读取面试库…</div>';
@@ -9370,6 +9399,10 @@ function m7RenderList() {
   });
   html += '<button type="button" class="zf-iv-chip" data-m7-act="clear-filter">清空筛选</button>';
   html += '<div class="zf-iv-search"><input id="zoIvSearchInput" placeholder="搜问题正文 / 考察意图 / 公司 / 回答…" value="' + m7e(f.kw) + '"><button type="button" class="zf-iv-chip" data-m7-act="search">搜索</button></div>';
+  /* 批次78 F08：筛选后计数——M=当前筛选结果 question_count 求和，0 照实显示 */
+  var m7TotalQ = 0;
+  list.forEach(function (s) { m7TotalQ += Number(s.question_count || 0); });
+  html += '<span class="zf-iv-count" id="zoIvListCount" title="当前筛选结果合计">共 ' + list.length + ' 场 · ' + m7TotalQ + ' 题</span>';
   html += '</div>';
 
   /* 搜索结果 */
@@ -9389,7 +9422,7 @@ function m7PaintList(list) {
   if (!host) return;
   if (ZO_M7.err) {
     host.innerHTML = '<div class="zf-iv-empty"><strong>面试库数据暂不可读</strong>' + m7e(ZO_M7.err) +
-      '<div>（需要先执行 SQL #14 的视图与函数授权）</div></div>';
+      '<div>' + m7e(m7ReadHint()) + '</div></div>';
     return;
   }
   if (!(ZO_M7.sessions || []).length) {
@@ -9583,7 +9616,7 @@ function m7PaintSession(s, qs) {
         '<div class="zf-iv-qmain"><p data-m7-act="open-question" data-m7-id="' + m7e(q2.id) + '">' + m7e(q2.question) + '</p>' +
         '<div class="zf-iv-tags"><span class="zf-iv-badge">' + m7e(speak) + '</span>' +
         '<span class="zf-iv-badge">关联 ' + Number(q2.relation_count || 0) + '</span>' +
-        (q2.standard_answer_id ? '<span class="zf-iv-badge amber">★ 标准答案</span>' : '') +
+        (q2.standard_answer_id ? '<span class="zf-iv-badge amber">★ 标准答案' + (q2.standard_answer_version ? '·' + m7e(q2.standard_answer_version) : '') + '</span>' : '') +
         (q2.tags || []).map(function (t) { return '<span class="zf-iv-badge">' + m7e(t && t.name != null ? t.name : t) + '</span>'; }).join('') +
         '</div></div>' +
         '<div class="zf-iv-qacts">' +
@@ -9623,23 +9656,28 @@ function m7RenderQuestion(id, sessionId) {
   var host = m7Shell('q');
   if (!host) return;
   host.innerHTML = '<div class="zf-iv-empty">正在读取问题…</div>';
-  Promise.all([API.ivQuestion(id), API.ivRelationsByQuestion(id)]).then(function (r) {
-    var qq = r[0], rels = r[1] || [];
+  Promise.all([API.ivQuestion(id), API.ivRelationsByQuestion(id),
+    /* 批次78 F03：迭代回答正文（v_interview_answers）；读失败降级为 null，不拖垮整页 */
+    API.ivAnswers(id).catch(function () { return null; })]).then(function (r) {
+    var qq = r[0], rels = r[1] || [], ans = r[2];
     if (!qq) { host.innerHTML = '<div class="zf-iv-empty"><strong>问题不存在或已删除</strong><div class="zf-iv-link" data-m7-act="open-list">返回场次列表</div></div>'; return; }
-    ZO_M7.question = qq; ZO_M7.rels = rels;
+    ZO_M7.question = qq; ZO_M7.rels = rels; ZO_M7.answers = ans;
     /* 上一问与同场次选项需要本场问题清单 */
     var p = qq.session_id ? API.ivQuestions(qq.session_id) : Promise.resolve([]);
-    return p.then(function (qs) { m7PaintQuestion(qq, rels, qs || []); });
+    return p.then(function (qs) { m7PaintQuestion(qq, rels, qs || [], ans); });
   }).catch(function (e) {
     host.innerHTML = '<div class="zf-iv-empty"><strong>问题读取失败</strong>' + m7e((e && e.message) || e) + '</div>';
   });
 }
 
-function m7PaintQuestion(qq, rels, siblings) {
+function m7PaintQuestion(qq, rels, siblings, answers) {
   var host = q('#zoIvQWrap');
   if (!host) return;
   ZO_M7.siblings = siblings;
+  if (answers !== undefined) ZO_M7.answers = answers;
   var std = qq.standard_answer_id;
+  /* 批次78 F06：视图已暴露 standard_answer_version，标准答案直接标到具体版本 */
+  var stdVer = qq.standard_answer_version || '';
   var html = '<div class="zf-iv-detail">';
   html += '<div class="zf-iv-crumb"><span class="zf-iv-link" data-m7-act="open-session" data-m7-id="' + m7e(qq.session_id) + '">← ' + m7e(qq.company || '') + ' · ' + m7e(m7date(qq.happened_at)) + '</span>' +
     '<span>/</span><span>第 ' + m7e(qq.seq) + ' 问</span></div>';
@@ -9654,11 +9692,10 @@ function m7PaintQuestion(qq, rels, siblings) {
     { type: '升级', label: '升级版回答', text: qq.upgrade_answer, id: null },
     { type: '迭代', label: '迭代回答', text: null, id: null }
   ];
-  html += '<div class="zf-iv-sec"><h3>回答版本' + (std ? '<span class="zf-iv-badge amber">★ 本题已设标准答案</span>' : '') + '</h3>';
+  html += '<div class="zf-iv-sec"><h3>回答版本' + (std ? '<span class="zf-iv-badge amber">★ 标准答案' + (stdVer ? '·' + m7e(stdVer) : '') + '</span>' : '') + '</h3>';
   segs.forEach(function (g) {
-    /* 视图只给 standard_answer_id、不给版本与正文（SQL #17）：本会话刚设过版本才敢标到具体一条，
-       否则只在标题上说明「本题已设标准答案」，不做「哪一版」的猜测 */
-    var isStd = !!std && g.type !== '迭代' && ZO_M7.stdVer === g.type;
+    /* 批次78：standard_answer_version 已在视图里，直接按版本标 ★，不再需要会话内猜测 */
+    var isStd = !!std && stdVer === g.type;
     html += '<div class="zf-iv-ans"><div class="zf-iv-anshead"><b>' + g.label + '</b>';
     if (isStd) html += '<span class="zf-iv-badge amber">★ 标准答案</span>';
     html += '<span style="margin-left:auto;display:inline-flex;gap:6px">' +
@@ -9668,9 +9705,20 @@ function m7PaintQuestion(qq, rels, siblings) {
     }
     html += '</span></div>';
     if (g.type === '迭代') {
-      html += '<div class="zf-iv-ansbody muted">' + (Number(qq.answer_count || 0) > 2
-        ? '已记录迭代回答（正文暂不可读，需 SQL #17 的 v_interview_answers）；可继续改内容或补写。'
-        : '暂无迭代回答') + '</div>';
+      /* 批次78 F03：迭代回答真实出列，与「原始/升级」同口径（正文 + 记录时间 + 标准徽标） */
+      var iters = (ZO_M7.answers || []).filter(function (a) { return a && a.version_type === '迭代'; });
+      if (ZO_M7.answers === null) {
+        html += '<div class="zf-iv-ansbody muted">迭代回答读取失败，请稍后重试；可继续改内容或补写。</div>';
+      } else if (!iters.length) {
+        html += '<div class="zf-iv-ansbody muted">暂无迭代回答</div>';
+      } else {
+        iters.forEach(function (a) {
+          html += '<div class="zf-iv-ansbody">' +
+            (a.is_standard ? '<span class="zf-iv-badge amber">★ 标准答案·迭代</span> ' : '') +
+            m7e(a.content) +
+            '<small style="display:block;margin-top:4px;color:var(--muted,#9aa39d)">记录于 ' + m7e(m7dt(a.created_at)) + '</small></div>';
+        });
+      }
     } else if (g.text) {
       html += '<div class="zf-iv-ansbody">' + m7e(g.text) + '</div>';
     } else {
@@ -9678,7 +9726,7 @@ function m7PaintQuestion(qq, rels, siblings) {
     }
     html += '</div>';
   });
-  html += '<p class="zf-iv-formhint" style="margin:6px 0 0">标准答案的具体版本标记需 SQL #17 后可见；本期「设为标准答案」按所选版本写入。</p>';
+  html += '<p class="zf-iv-formhint" style="margin:6px 0 0">标准答案标到具体版本（原始 / 升级 / 迭代）；改标后旧版本自动降为普通版本。</p>';
   html += '</div>';
   /* ④ 可讲状态 */
   html += '<div class="zf-iv-sec"><h3>可讲状态<span class="zf-iv-badge">默认未练</span></h3><div class="zf-iv-seg">';
@@ -9700,11 +9748,11 @@ function m7PaintQuestion(qq, rels, siblings) {
     '<button type="button" class="zf-iv-chip on" data-m7-act="save-thread">保存串题</button>' +
     '<span class="zf-iv-badge">' + (prev ? ('上一问：' + m7e(prev.seq) + ' ' + m7e(String(prev.question || '').slice(0, 20))) : (qq.thread_topic ? '已设主题·暂无上一问' : '未设串题主题')) + '</span></div></div>';
   /* ⑥ 关联区（六组只读 + 仅开面试考察记录写入） */
-  html += '<div class="zf-iv-sec"><h3>关联知识节点<span class="zf-iv-badge">' + rels.length + ' 条</span>' +
-    '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="new-rel">+ 关联</button>' +
-    '<button type="button" class="zf-iv-chip" disabled title="待 SQL #17" aria-disabled="true">关联项目（待 SQL #17）</button></h3>';
+  html += '<div class="zf-iv-sec"><h3>关联知识节点与项目<span class="zf-iv-badge">' + rels.length + ' 条</span>' +
+    '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="new-rel">+ 关联节点</button>' +
+    '<button type="button" class="zf-iv-chip" data-m7-act="new-rel-project">+ 关联项目</button></h3>';
   if (!rels.length) {
-    html += '<div class="zf-iv-empty"><strong>还没关联知识节点</strong>把这道题挂到对应知识点，节点页会同步出现「★项目与面试」。' +
+    html += '<div class="zf-iv-empty"><strong>还没关联知识节点或项目</strong>把这道题挂到对应知识点或项目，节点页会同步出现「★项目与面试」。' +
       '<div style="margin-top:8px"><button type="button" class="zf-iv-chip" data-m7-act="new-rel">去关联</button></div></div>';
   } else {
     var groupsDef = ['上游依赖', '下游延伸', '对比辨析', '跨模块协同', '矛盾待裁决', '实战案例应用', '面试考察记录'];
@@ -9714,6 +9762,14 @@ function m7PaintQuestion(qq, rels, siblings) {
       if (rs.length) {
         html += '<div class="zf-iv-rellist">';
         rs.forEach(function (r) {
+          if (r.project_id) {
+            /* 批次78 F04：项目端点行（node_id 为空，绝不再渲染成 "null"），可点回项目详情 */
+            html += '<span class="zf-iv-relitem"><span class="zf-iv-badge blue">项目</span>' +
+              '<b style="cursor:pointer;text-decoration:underline" data-m7-act="open-project" data-m7-id="' + m7e(r.project_id) + '">' + m7e(r.project_name || '未命名项目') + '</b>' +
+              (r.note ? '<span style="color:var(--muted,#7b8781)">· ' + m7e(r.note) + '</span>' : '') +
+              '<button type="button" class="zf-iv-chip" style="min-height:28px;padding:0 7px" data-m7-act="del-rel" data-m7-id="' + m7e(r.id) + '">解除</button></span>';
+            return;
+          }
           html += '<span class="zf-iv-relitem"><b style="cursor:pointer;text-decoration:underline" data-m7-act="open-node" data-m7-id="' + m7e(r.node_id) + '">' + m7e((r.node_number ? r.node_number + ' ' : '') + (r.node_title || r.node_id)) + '</b>' +
             (r.note ? '<span style="color:var(--muted,#7b8781)">· ' + m7e(r.note) + '</span>' : '') +
             '<button type="button" class="zf-iv-chip" style="min-height:28px;padding:0 7px" data-m7-act="del-rel" data-m7-id="' + m7e(r.id) + '">解除</button></span>';
@@ -9736,15 +9792,27 @@ function m7RenderCompare(tag) {
   host.innerHTML = '<div class="zf-iv-empty">正在读取对比…</div>';
   API.ivCompare(tag, 3, 4).then(function (r) {
     ZO_M7.cmp = r || {};
-    m7PaintCompare(r || {}, tag);
+    /* 批次78 F06：compare 契约（camelCase 键）不含标准答案版本，按问题 id 回读视图补齐徽标；
+       回读失败降级为无版本号的 ★ 徽标，不影响对比本体 */
+    var ids = [];
+    ((r && r.columns) || []).concat((r && r.timeline) || []).forEach(function (col) {
+      (col.items || []).forEach(function (it) { if (it && it.id && it.standardAnswerId) ids.push(it.id); });
+    });
+    ZO_M7.cmpStdVer = {};
+    if (!ids.length || !API.ivStdVersions) { m7PaintCompare(r || {}, tag); return null; }
+    return API.ivStdVersions(ids).then(function (rows) {
+      (rows || []).forEach(function (x) { if (x && x.id) ZO_M7.cmpStdVer[x.id] = x.standard_answer_version || ''; });
+      m7PaintCompare(r || {}, tag);
+    }).catch(function () { m7PaintCompare(r || {}, tag); });
   }).catch(function (e) {
     host.innerHTML = '<div class="zf-iv-empty"><strong>对比读取失败</strong>' + m7e((e && e.message) || e) + '</div>';
   });
 }
 
 function m7CmpItem(it) {
+  var sv = (it.standardAnswerId && ZO_M7.cmpStdVer) ? (ZO_M7.cmpStdVer[it.id] || '') : '';
   var h = '<div class="zf-iv-citem"><div><span class="zf-iv-badge">seq ' + m7e(it.seq) + '</span>' +
-    (it.standardAnswerId ? '<span class="zf-iv-badge amber">★ 已设标准答案</span>' : '') + '</div>' +
+    (it.standardAnswerId ? '<span class="zf-iv-badge amber">★ 标准答案' + (sv ? '·' + m7e(sv) : '') + '</span>' : '') + '</div>' +
     '<p><b>问题：</b>' + m7e(it.question) + '</p>' +
     '<p><b>原始：</b>' + (it.originalAnswer ? m7e(it.originalAnswer) : '<span style="color:var(--muted,#9aa39d)">暂无</span>') + '</p>' +
     '<p><b>升级：</b>' + (it.upgradeAnswer ? m7e(it.upgradeAnswer) : '<span style="color:var(--muted,#9aa39d)">暂无</span>') + '</p></div>';
@@ -9787,7 +9855,7 @@ function m7PaintCompare(r, tag) {
 
 
 /* ---------- 五个运行时弹窗 ---------- */
-var M7_MODALS = ['Session', 'Question', 'Answer', 'Tag', 'Rel'];
+var M7_MODALS = ['Session', 'Question', 'Answer', 'Tag', 'Rel', 'RelP'];
 function m7ModalInit() {
   M7_MODALS.forEach(function (k) {
     if (q('#zoIvModal' + k)) return;
@@ -9957,7 +10025,7 @@ function m7OpenRelModal() {
     '<label class="zf-iv-field"><span>关联类型（本期写入只开「面试考察记录」）</span><select id="zoIvRelType">' +
     m7Opt(['面试考察记录'], '面试考察记录', null) + '</select></label>' +
     '<label class="zf-iv-field"><span>说明（必填，服务端强制）</span><input id="zoIvRelNote" placeholder="这道题考的是这个知识点的哪个部分"><em class="zf-iv-err" id="zoIvErr-RelNote"></em></label>' +
-    '<p class="zf-iv-formhint">关联项目入口本期置灰（待 SQL #17）；节点侧会同步出现「★项目与面试」。</p>';
+    '<p class="zf-iv-formhint">节点侧会同步出现「★项目与面试」；关联项目请用问题页「+ 关联项目」（一条关联只挂一个目标）。</p>';
   var foot = '<button type="button" class="btn" data-m7-act="close-modal">取消</button>' +
     '<button type="button" class="btn btn-primary" data-m7-act="save-rel">建立关联</button>';
   m7OpenModal('Rel', '关联知识节点', body, foot);
@@ -9983,8 +10051,9 @@ function m7FormErr(msg) {
 function m7ServerMsg(e) {
   if (!e) return '保存失败，请稍后重试';
   var m = e.message || e.hint || e.details || String(e);
-  if (e.code === 'PGRST202') return '接口暂不可用（需要先执行 SQL #14 的面试库函数）';
-  if (e.code === '42501') return '没有权限调用该接口（需要 SQL #14 的授权）';
+  var bc = (e && e.body && e.body.code) ? String(e.body.code) : '';
+  if (e.code === 'PGRST202' || bc === 'PGRST202') return '接口暂不可用（面试库函数未部署到当前环境）';
+  if (e.code === '42501' || bc === '42501') return '没有权限调用该接口（授权未生效，需管理员执行授权 SQL）';
   return m;
 }
 function m7BusyGuard() {
@@ -10141,6 +10210,51 @@ function m7SaveRel() {
   }).catch(m7Fail);
 }
 
+/* ---------- 批次78 F04：关联项目（复用 relations 表，type 固定「面试考察记录」，一条只挂一个项目） ---------- */
+function m7OpenRelProjectModal() {
+  var qq = ZO_M7.question;
+  if (!qq) return;
+  ZO_M7.edit = { kind: 'relproject', question: qq.id };
+  var body =
+    '<label class="zf-iv-field"><span>选择项目（必填）</span><select id="zoIvRelProject"><option value="">正在读取项目列表…</option></select><em class="zf-iv-err" id="zoIvErr-RelProject"></em></label>' +
+    '<label class="zf-iv-field"><span>说明（必填，服务端强制）</span><input id="zoIvRelPNote" placeholder="这道题考到这个项目的哪段经历"><em class="zf-iv-err" id="zoIvErr-RelPNote"></em></label>' +
+    '<p class="zf-iv-formhint">一条关联只挂一个项目；关联类型固定为「面试考察记录」，项目页「被引用的面试问题」会同步出现。</p>';
+  var foot = '<button type="button" class="btn" data-m7-act="close-modal">取消</button>' +
+    '<button type="button" class="btn btn-primary" data-m7-act="save-rel-project">建立关联</button>';
+  m7OpenModal('RelP', '关联项目', body, foot);
+  API.projects().then(function (rows) {
+    var sel = q('#zoIvRelProject');
+    if (!sel) return;
+    var list = (rows || []).filter(function (p) { return !p.archived_at && !p.deleted_at; });
+    sel.innerHTML = '<option value="">请选择项目</option>' + list.map(function (p) {
+      return '<option value="' + m7e(p.id) + '">' + m7e(p.name || '未命名项目') + '</option>';
+    }).join('');
+  }).catch(function (e) {
+    var sel = q('#zoIvRelProject');
+    if (sel) sel.innerHTML = '<option value="">项目列表读取失败</option>';
+    m7FormErr('项目列表读取失败：' + m7ServerMsg(e));
+  });
+}
+function m7SaveRelProject() {
+  var e = ZO_M7.edit || {};
+  if (e.kind !== 'relproject') return;
+  var qq = ZO_M7.question;
+  if (!qq) { m7CloseModals(); return; }
+  var pid = m7Val('RelProject'), note = m7Val('RelPNote').trim();
+  m7Err('RelProject', ''); m7Err('RelPNote', ''); m7FormErr('');
+  var ok = true;
+  if (!pid) { m7Err('RelProject', '请选择一个项目'); ok = false; }
+  if (!note) { m7Err('RelPNote', '关联说明不能为空'); ok = false; }
+  if (!ok) return;
+  if (m7BusyGuard()) return;
+  API.projectLinkQuestion(qq.id, pid, '面试考察记录', note).then(function (r) {
+    m7Done();
+    m7CloseModals();
+    toast(r && r.duplicate ? '这条关联已存在（说明只存一份）' : '已关联到项目');
+    return m7Load(true).then(function () { m7RenderQuestion(qq.id); });
+  }).catch(m7Fail);
+}
+
 /* ---------- 重新画当前视图（标签变化后不必重新导航） ---------- */
 function m7RepaintCurrent() {
   var v = ZO_M7.view || {};
@@ -10222,6 +10336,11 @@ function m7Act(act, el) {
     case 'open-session': return id ? m7OpenSession(id) : null;
     case 'open-question': return id ? m7OpenQuestion(id, ZO_M7.session && ZO_M7.session.id) : null;
     case 'open-node': return id ? openNode(id) : null;
+    case 'open-project': {
+      if (!id) return null;
+      if (window.ZF_M6 && window.ZF_M6.openDetail) { window.ZF_M6.openDetail(id); return null; }
+      return nav('projects');
+    }
     case 'go-knowledge': return nav('knowledge');
     case 'cmp-tag':
       if (val) return m7OpenCompare(val);
@@ -10299,6 +10418,8 @@ function m7Act(act, el) {
 
     case 'new-rel': return m7OpenRelModal();
     case 'save-rel': return m7SaveRel();
+    case 'new-rel-project': return m7OpenRelProjectModal();
+    case 'save-rel-project': return m7SaveRelProject();
     case 'del-rel': {
       if (!el.dataset.m7Prev) el.dataset.m7Prev = el.textContent;
       el.textContent = '确认解除';
@@ -10373,9 +10494,9 @@ function m7SetStandard(ver) {
   var text = ver === '原始' ? (qq.original_answer || '') : (qq.upgrade_answer || '');
   if (!text) { toast('这一版还没有正文，先补一条再设为标准答案'); return null; }
   if (m7BusyGuard()) return null;
-  /* 视图只暴露 standard_answer_id，answer id 拿不到（SQL #17 缺口）：
-     先按 (question_id, version_type) 回传同一段正文做 upsert 拿到 id，再调 set_standard 标这一条，
-     绝不拿空正文覆盖已有内容 */
+  /* 视图已暴露 standard_answer_id/standard_answer_version（SQL #14/#17），但「按版本拿 answer id」
+     仍没有直读列：先按 (question_id, version_type) 回传同一段正文做 upsert 拿到 id，再调
+     set_standard 标这一条，绝不拿空正文覆盖已有内容；旧版本由服务端单事务自动降为普通 */
   API.ivUpsertAnswer({ question_id: qq.id, version_type: ver, content: text }).then(function (r) {
     if (r && r.id) return API.ivSetStandard(qq.id, r.id).then(function () { return r; });
     return API.ivUpsertAnswer({ question_id: qq.id, version_type: ver, content: text, is_standard: true });
@@ -10453,28 +10574,40 @@ function zoM7NodeGroupPaint() {
   else box.appendChild(host);
   API.ivRelationsByNode(nodeId).then(function (rs) {
     var list = rs || [];
-    var html = '<h3>★ 项目与面试<span class="zf-iv-badge">' + list.length + ' 条面试考察记录</span>' +
-      /* QA 批次48 观察项：有考察记录时「去面试库」直达该题 V3（第一条记录），无记录时才落到列表 V1 */
-      '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="' + (list.length ? 'open-question' : 'open-list') + '"' + (list.length ? ' data-m7-id="' + m7e(list[0].question_id) + '"' : '') + '>去面试库</button></h3>';
-    if (!list.length) {
-      html += '<div class="zf-iv-empty"><strong>这个节点还没有被面试考察过</strong>在面试库的问题页把题挂到本节点，这里会出现「面试考察记录」。</div>';
-    } else {
-      html += '<div class="zf-iv-qlist">';
-      list.forEach(function (r) {
-        html += '<div class="zf-iv-qrow" role="button" tabindex="0" data-m7-act="open-question" data-m7-id="' + m7e(r.question_id) + '">' +
-          '<div class="zf-iv-seq">' + m7e(r.seq) + '</div>' +
-          '<div class="zf-iv-qmain"><p>' + m7e(r.question || '') + '</p>' +
-          '<div class="zf-iv-tags"><span class="zf-iv-badge">' + m7e(r.company || '') + (r.position ? ' · ' + m7e(r.position) : '') + '</span>' +
-          '<span class="zf-iv-badge">' + m7e(m7date(r.happened_at)) + '</span>' +
-          (r.note ? '<span class="zf-iv-badge outline">' + m7e(r.note) + '</span>' : '') + '</div></div></div>';
-      });
-      html += '</div>';
-    }
-    host.innerHTML = html;
+    /* 批次78 F06：节点页 ★ 组补「★ 标准答案·版本」徽标（按问题 id 回读视图，失败降级为无徽标） */
+    var qids = list.map(function (r) { return r.question_id; }).filter(Boolean);
+    var paintRows = function (stdMap) {
+      var html = '<h3>★ 项目与面试<span class="zf-iv-badge">' + list.length + ' 条面试考察记录</span>' +
+        /* QA 批次48 观察项：有考察记录时「去面试库」直达该题 V3（第一条记录），无记录时才落到列表 V1 */
+        '<button type="button" class="zf-iv-chip" style="margin-left:auto" data-m7-act="' + (list.length ? 'open-question' : 'open-list') + '"' + (list.length ? ' data-m7-id="' + m7e(list[0].question_id) + '"' : '') + '>去面试库</button></h3>';
+      if (!list.length) {
+        html += '<div class="zf-iv-empty"><strong>这个节点还没有被面试考察过</strong>在面试库的问题页把题挂到本节点，这里会出现「面试考察记录」。</div>';
+      } else {
+        html += '<div class="zf-iv-qlist">';
+        list.forEach(function (r) {
+          var sv = stdMap && stdMap[r.question_id];
+          html += '<div class="zf-iv-qrow" role="button" tabindex="0" data-m7-act="open-question" data-m7-id="' + m7e(r.question_id) + '">' +
+            '<div class="zf-iv-seq">' + m7e(r.seq) + '</div>' +
+            '<div class="zf-iv-qmain"><p>' + m7e(r.question || '') + '</p>' +
+            '<div class="zf-iv-tags"><span class="zf-iv-badge">' + m7e(r.company || '') + (r.position ? ' · ' + m7e(r.position) : '') + '</span>' +
+            '<span class="zf-iv-badge">' + m7e(m7date(r.happened_at)) + '</span>' +
+            (sv ? '<span class="zf-iv-badge amber">★ 标准答案' + (sv.ver ? '·' + m7e(sv.ver) : '') + '</span>' : '') +
+            (r.note ? '<span class="zf-iv-badge outline">' + m7e(r.note) + '</span>' : '') + '</div></div></div>';
+        });
+        html += '</div>';
+      }
+      host.innerHTML = html;
+    };
+    if (!qids.length || !API.ivStdVersions) { paintRows(null); return null; }
+    return API.ivStdVersions(qids).then(function (rows) {
+      var m = {};
+      (rows || []).forEach(function (x) { if (x && x.id) m[x.id] = { ver: x.standard_answer_version || '' }; });
+      paintRows(m);
+    }).catch(function () { paintRows(null); });
   }).catch(function (e) {
     host.innerHTML = '<h3>★ 项目与面试<span class="zf-iv-badge red">暂不可读</span></h3>' +
       '<div class="zf-iv-empty"><strong>面试考察记录读取失败</strong>' + m7e(m7ServerMsg(e)) +
-      '<div>（需要先执行 SQL #14 的 v_interview_relations 授权）</div></div>';
+      '<div>' + m7e(m7ReadHint(e)) + '</div></div>';
   });
 }
 
@@ -10603,7 +10736,11 @@ function zoM7Init() {
           else if (ZO_M7.view.kind === 'question' && ZO_M7.view.id) m7RenderQuestion(ZO_M7.view.id);
           else m7PaintQuestionEmpty();
         } else if (route === 'dashboard') {
-          setTimeout(function () { try { m7HomeCard(); } catch (e) {} }, 0);
+          setTimeout(function () {
+            try { m7HomeCard(); } catch (e) {}
+            /* 批次78：登录后回到首页时补首载（或清掉锁屏期陈旧错误后重拉） */
+            if (m7AuthStale() || (!ZO_M7.loaded && API.session && API.session())) m7Load(true).catch(function () {});
+          }, 0);
         } else if (route === 'knowledge') {
           setTimeout(function () { try { zoM7NodeGroupPaint(); } catch (e) {} }, 0);
         }
@@ -10614,10 +10751,11 @@ function zoM7Init() {
     U.navigate = wrapped;
   }
 
-  /* 首页卡片 + 首屏装载 */
+  /* 首页卡片 + 首屏装载（批次78：锁屏期不发起 m7Load——guard 抛「尚未登录」会写成陈旧错误，
+     登录后列表因 loaded=true 不再重试，即 KM 12-12 实测的假「尚未登录」） */
   setTimeout(function () {
     try { m7HomeCard(); } catch (e) {}
-    m7Load(true).catch(function () {});
+    if (API.session && API.session()) m7Load(true).catch(function () {});
   }, 0);
 
   document.addEventListener('zf:node-open', function () { setTimeout(function () { try { zoM7NodeGroupPaint(); } catch (e) {} }, 0); });
@@ -10631,7 +10769,7 @@ function zoM7BootHash() {
   if (rest === '' || rest === '/') { m7OpenList(); return true; }
   var mQ = rest.match(/^\/q\/([^/?#]+)/);
   if (mQ) { m7OpenQuestion(decodeURIComponent(mQ[1])); return true; }
-  var mC = rest.match(/^\/compare(?:[?]tag=)?([^/?#]*)/);
+  var mC = rest.match(/^\/compare\/([^/?#]+)/) || rest.match(/^\/compare[?]tag=([^/?#]*)/);
   if (mC) { m7OpenCompare(decodeURIComponent(mC[1] || '')); return true; }
   var mS = rest.match(/^\/([^/?#]+)/);
   if (mS) { m7OpenSession(decodeURIComponent(mS[1])); return true; }
