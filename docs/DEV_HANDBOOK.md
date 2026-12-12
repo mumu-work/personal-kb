@@ -1,0 +1,162 @@
+# 知返 · 开发手册（DEV_HANDBOOK）
+
+读者：未接触过本项目的开发/QA。目标：不翻 611KB 的 app.js 即定位入口与现成调用。本文件是索引；字段级完整台账以云文档数据字典（E1ZgdI3ZmodwWlxMpyUcsS5rnjg）为准；与代码冲突时以代码为准。
+
+## 〇、使用说明
+
+- 开发开工三步：① 读本节+「一」定位活在哪；② 查「二/六」拿现成调用；③ 改完按「四」自查。
+- QA 定位入口：「一」入口列=页面+控件。
+- 手册没覆盖才可直读 app.js；新发现必须按一行格式补回本手册。
+- 开工前自查五条：① 读过对应章节；② 确认模块落点（新代码进 mod-*.js，app.js 只加注册行，index.html 冻结）；③ 确认要调的函数/RPC 存在；④ 确认配套 SQL 执行状态（缺则探测降级）；⑤ 不新建多余文件（含飞书云文档）。
+
+## 五、架构总览
+
+- 形态：GitHub Pages 静态前端（index.html+app/*.js）+ Supabase（Postgres+RLS+RPC+Storage 私有桶）；无构建，推送即部署。
+- 红线：浏览器不直连业务表——读走 v_* 视图、写走 fn_* RPC（security definer）；RLS 全开；七张零授权表见「三」标注。
+- 模块加载：index.html 只引 config/sb/parser/api/app 五 js；app.js 尾部 ZF_MOD_FILES 注册表逐个挂 mod-*.js；模块为 IIFE 经 ZM.define(name,{init}) 注册、加载完广播 ready/render；mod-project.js 例外单独自挂载。
+- 数据流：界面 → ZF_API（api.js）→ SB.rpc/SB.table（sb.js 裸调 rest/auth，无 SDK）→ RPC/视图 → D 缓存 → renderAll 重绘。
+- 登录：邮箱验证码/密码（session 存 localStorage zf.session.v1）；401 → zf:unauth 回锁屏。
+- 乐观锁：blocks/nodes 带 rev 列（#20）；b94 包装 SB.rpc 自动注入 p_expect_rev；冲突提示见「四」。
+
+## 一、模块清单
+
+格式：文件｜批次·需求｜管什么｜入口｜读写。★=带 p_expect_rev。
+
+基座与未模块化部分：
+
+- config.js ｜ ZF_CONFIG（Supabase URL+publishable key）。
+- sb.js ｜ 会话与 rest/auth 裸调，暴露 window.SB。
+- parser.js ｜ M9 ｜ 模板解析纯函数 root.TemplateParser（单测 tests/parser.test.cjs）。
+- api.js ｜ window.ZF_API：全部 RPC/视图包装，浏览器唯一数据口。
+- app.js ｜ M1~M5/M8/M9 ｜ 16 路由 render*、D 缓存、导入中心、锁屏、ZF_MOD 加载器。
+- app.js·M7 段 ｜ 41/78·M7 ｜ 面试库 V1~V4+弹窗+节点页项目组 ｜ interviews 路由 ｜ fn_interview_*。
+- app.js·QA452 段 ｜ 42 ｜ 导出脱敏（maskedBlocks） ｜ data 页导出 ｜ fn_export。
+
+模块（按注册顺序）：
+
+- mod-core ｜ 42 ｜ 公共层 ZM.u（见「六」），无界面。
+- mod-tag ｜ 80·M3-F20/F22 ｜ 标签改名/合并/删除/计数筛选 ｜ 标签弹窗「标签库管理」 ｜ fn_tag_*（六件见「二」）。
+- mod-it04 ｜ 42·IT-04 ｜ 未连接提及一键建链 ｜ 关系页第三页签 ｜ fn_relation_create。
+- mod-it05 ｜ 42·IT-05/06 ｜ ±1 跳图谱浮层 ｜ 首页窄条+节点页关联区 ｜ 读 v_relations/v_nodes。
+- mod-it13 ｜ 42·IT-13 ｜ 结构热度榜（默认关） ｜ 面板开关 ｜ 读 v_relations。
+- mod-it02 ｜ 42/93·IT-02 ｜ 问答对条目 ｜ 节点页问答对区块 ｜ fn_block_items_set★。
+- mod-it03 ｜ 42·IT-03 ｜ 引用三态 render_mode ｜ 节点页引用区块 ｜ fn_block_render_mode_set★。
+- mod-it10 ｜ 42·IT-10 ｜ node_role 索引页枚举+徽标 ｜ 节点页详情 ｜ fn_node_role_set★。
+- mod-it11 ｜ 42·IT-11 ｜ source_anchor 页内段锚 ｜ 节点页出处区块 ｜ fn_block_source_anchor_set★。
+- mod-it12 ｜ 42/93·IT-12 ｜ 自测入口（不落库） ｜ 问答对/检验标准区块标题右侧 ｜ 只读。
+- mod-it14 ｜ 52·BUG-146~152 ｜ 关联写入链路 ｜ 关联弹窗 ｜ fn_link_create、fn_relation_update/extra_set。
+- mod-it15 ｜ 57·DEV-04/06/07 ｜ 节点来源录入、别名、块引用、块属性 ｜ 节点页信息组 ｜ fn_node_update、fn_alias_*、fn_block_extra_set★/clear★。
+- mod-it16 ｜ 61·BUG-161 ｜ 节点页右侧信息栏 ｜ 节点页 ｜ 只读。
+- mod-it17 ｜ 62·BUG-157 ｜ 附件上传/预览/下载/删除 ｜ it16 附件分区 ｜ fn_attachment_*+桶 node-attachments。
+- mod-it18 ｜ 63/75·BUG-156/180 ｜ 事件流渲染（分类/去重/旧→新） ｜ 快照页流水+总览足迹 ｜ 读 v_events。
+- mod-it19 ｜ 64/73·BUG-179 ｜ 待连接删除三态门禁 ｜ 待连接每行 ｜ fn_link_delete（#24 探测）。
+- mod-it20 ｜ 70·M3-F13/M9-F31 ｜ 区块来源四字段、推断徽标、树来源小标 ｜ 区块工具行「来源」 ｜ fn_block_source_set★（#25 探测）。
+- mod-it21 ｜ 71·M3-F10/F26 ｜ 区块类型字典、块尾属性、块复制/移动 ｜ 自定义扩展区 ｜ fn_block_copy/relocate（#9v2）。
+- mod-it22 ｜ 72·M3-F11/F16/BUG-181/183 ｜ 表格行列增删、块头「更新于」、最近变更、节点删除、390px 修复 ｜ 节点页 ｜ fn_node_trash★。
+- mod-it23 ｜ 73·M4-F08~F11 ｜ 失效标红、可信度筛选、去重三选、附加信息（verdict 待 #27） ｜ 关系页 ｜ fn_relation_*。
+- mod-b74 ｜ 74·M5-F04/M1-F11/M5-F08 ｜ 书签互斥、空态模板、快照筛选 ｜ 节点页书签按钮 ｜ fn_node_bookmark_set（#26 探测）。
+- mod-b75 ｜ 75·M2-F10/M5-F12 ｜ 模块改名/归档影响预演、事件流水 ｜ 快照页页签切换 ｜ fn_module_impact。
+- mod-b76 ｜ 76·M8-F02/F07/M9-F03/F07 ｜ 收件箱三出口可撤回、导入微调、资料编辑提示 ｜ 收件箱+资料卡 ｜ fn_material_add/update（#28 探测）。
+- mod-b77 ｜ 77·M9-F26/F35 ｜ 搜索高亮+定位命中区块；导出模板版本行 v2 ｜ 搜索页+数据页导出 ｜ 只读。
+- mod-b84 ｜ 84·BUG-184/182/185 ｜ 导入确认横幅接管、镜像防双写、备份+恢复预检对账 ｜ 导入页+数据页 ｜ fn_apply_import、fn_backup_full、fn_create_version。
+- mod-b86 ｜ 86·M8-F09/F10/M9-F13/F22 ｜ 资料按模板拆目录、老化分流、导入逐行策略、备份提醒 ｜ 首页+资料页 ｜ fn_material_link。
+- mod-m6 ｜ 87·M6-F02/F11 ｜ 项目两日期必填闸门、自定义字段 ｜ 项目详情页 ｜ fn_project_field_upsert/delete（#29 探测）。
+- mod-m6x ｜ 91·M6-F07/F09/F10 ｜ 产出物卡片（待 #30）、盲区清单 localStorage（待 #31）、归档横幅 ｜ 项目详情页 ｜ 读 v_projects。
+- mod-b91 ｜ 91·M2-F06/F07/M3-F17/F18 ｜ 节点拖拽、复制子树、选区拆分、合并过户 ｜ 模块页节点树 ｜ fn_node_move★/copy★/merge★（#32；头注「#30」系笔误）。
+- mod-b94 ｜ 94·IT-09/IT-07 ｜ SB.rpc 乐观锁注入+冲突提示；标签层级树 ｜ 标签库头部「层级」 ｜ fn_tag_parent_set（#33 探测）。
+- mod-project ｜ 42·M6 ｜ 项目库主体 ｜ projects/project-detail 路由 ｜ fn_project_*+v_projects。
+
+## 二、接口手册
+
+模块间门面（ZF_AT17 等 ZF_* 探针非业务接口）：
+
+- ZF_MOD.api ｜ 宿主：q/qa/D/current/API/toast/nav/when/nodeById/nodeLabel/moduleNodes/blockByType/blocksOf/openNode/refresh/render。
+- ZM.u（mod-core）｜ 公共工具见「六」。
+- ZF_API.call(fn,args)/read(view,query)/list ｜ 模块调 RPC/视图三口（自带登录守卫）。
+- SB.rpc(fn,args) ｜ 最底层 RPC；b94 在此注 p_expect_rev，业务走 ZF_API 不直调。
+- TemplateParser.parseTemplate(text) ｜ 模板文本→结构化解析。
+- ZF_EV.label/classify/flowRows/nodeName ｜ 事件渲染共用（it18 暴露，b75 复用）。
+- ZF_REL52.save(obj) ｜ 关联保存统一入口（it14）。
+- ZF_B86_APPLY_PLAN_OVERRIDES(plan) ｜ 导入逐行策略钩子（b86 注册，b84 调用）。
+- ZF_M6 ｜ 项目库门面 openDetail/view/_state（m6/m6x 用）。
+
+RPC 清单（写函数均 security definer；★ = 带 p_expect_rev，b94 自动注入）：
+
+- 模块：fn_module_create/update/archive/delete/reorder/impact（预演计数）。
+- 节点：fn_node_create/update★/trash★/restore/set_status★/open/role_set★/bookmark_set（#26 同模块互斥）/skeleton_apply/move★/copy(p_mode,p_renames,p_dry_run)★/merge★（后三 #32）。
+- 区块：fn_block_create/save★/rename★/move★/relocate★/delete★（回收站）/restore/copy/reveal/set_sensitive/extra_set★/extra_clear★/items_set★/render_mode_set★/source_anchor_set★/source_page_set★/source_set★（#25）/import_is_duplicate。
+- 关联：fn_relation_create/update(p_expect_note)/delete/extra_set/extra_keys/repoint/revive_one/create_to_project。
+- 待连接：fn_link_create(p_from,p_target_text,p_type,p_note,p_extra)（#22，幂等）/fn_link_delete（#24）。
+- 收件箱：fn_inbox_add/pending_list/pending_resolve/resolve_node/reopen/delete/restore/deleted_list/handled_list。
+- 资料：fn_material_add/update（#28）/reveal/link/unlink/split/recount。
+- 标签：fn_tag_list/upsert/rename/merge/delete（仅解绑）/purge_unused/parent_set（#33）。
+- 附件：fn_attachment_register（幂等）/list/delete；对象读写走 Storage API。
+- 版本/批次：fn_create_version/version_list/version_scope/version_note/version_view/version_rollback/batch_list/batch_undo/batch_template_set。
+- 导入导出备份：fn_apply_import(p_plan,p_bookmark)/export（脱敏）/backup/backup_full。
+- 搜索统计事件复习：fn_search/stats/event_add/review_add/review_due_list。
+- 面试（#14）：fn_interview_search/compare/upsert_session/upsert_question/upsert_answer/set_standard/tag_add/tag_detach/relation_create/relation_remove/delete/restore/purge。
+- 项目（#17/#29）：fn_project_upsert/delete/restore/archive/purge(p_confirm)/result_upsert/result_delete/link_node/link_remove/search/stats/field_upsert/field_delete。
+- 预留未执行（探测降级）：fn_project_deliverable_*（#30）、fn_project_blind_*（#31）。
+
+视图读口：各主表同名 v_*（见「三」）+ v_block_ext/v_node_ext（含 rev）/v_pending_live/v_relation_repairs/v_tag_usage；anon 全拒，敏感正文只出遮罩。
+
+## 六、共通函数
+
+- ZF_MOD.on/emit ｜ ready/render 加载与重绘广播 ｜ 全部模块。
+- ZM.u.esc(s) ｜ HTML 转义 ｜ 全部。
+- ZM.u.style(id,css) ｜ 注入 <style>（改样式合法通道） ｜ it16/it22 等。
+- ZM.u.openModal/close/closeAll/isOpen ｜ 浮层骨架 ｜ it19/b91 等。
+- ZM.u.onAct(ns,fn) ｜ data-* 事件分发（补 cloneNode 丢监听） ｜ 各弹窗。
+- ZM.u.localGet/localSet ｜ localStorage 包装 ｜ it13/it21/m6x 等。
+- ZM.u.ext()/extLoad(force) ｜ v_block_ext/v_node_ext 缓存（b94 取 rev 注锁） ｜ it12/b94 等。
+- ZM.u.nodeOf/label/blocks/blockById/hops(id,depth) ｜ D 速查与 ±N 跳 ｜ it04/it05 等。
+- ZM.u.textOf(html) ｜ 富文本→纯文本 ｜ 搜索/命中。
+- ZM.u.activeRoute()/pageShown(sel) ｜ 路由判定 ｜ 各模块渲染闸。
+- app.js：toast/nav/when/openNode/loadAll+renderAll/showLock。
+- 测试：tests/parser.test.cjs（Node 直跑）；冒烟 tools/smoke_*.cjs 不入库。
+
+## 三、数据字典速查
+
+22 表速查；无标注=基线期（#1~#7）引入、=#N=引入该表/列的 SQL；仅列关键列；零授权=只经函数；完整台账以云文档为准。
+
+- modules：章节；name/intro/sort_index/archived_at。
+- nodes：小节；module_id/parent_id/title/path/status/mastery/tags/bookmark_note/deleted_at；来源四字段=#8~#11、source_page=#15v2、复习 6 列=#16、node_role=#19、rev=#20。
+- blocks：段落；node_id/type/title/content/content_hash/sort_index/is_sensitive；extra+来源四字段=#8~#11、source_page=#15v2、items/render_mode/source_anchor=#19、rev=#20。
+- materials：资料；title/body/is_sensitive/status/material_type/tags。
+- attachments（#11，#23 加 file_name/mime_type/storage_path/uploaded_by）：附件，零授权。
+- snapshots：快照；name/bookmark_node_id/distribution。
+- projects：项目；name/company/role_scope/landing_scope/start_date/end_date。
+- interviews：面试题；question/answer/note。
+- relations：关联；from_node/to_node/type/extra/invalidated_*。
+- pending_links：待连接；from_node/target_text/type/activated_relation_id；extra=#22、confidence/meta=#24。
+- pending_items：待确认；source_type/text/handled_as/deleted_at。
+- material_links（#8）：资料↔节点，零授权；relation(derived/reference)。
+- node_alias（#11）：别名，零授权；node_id/alias/sort_index。
+- batches：导入批次；receipt/created_*_ids/undone_at。
+- versions：版本；kind/label/is_milestone/payload/scope_module。
+- events：流水；object_type/object_id/action/detail。
+- blocks_trash（#10）：区块回收站，零授权；reason/merged_into/payload。
+- content_hash_ledger（#10）：指纹账本，零授权；block_id/new_content_hash/old_content。
+- config：键值；schema_version 与各批自检报告。
+- tags（#9）：标签，零授权；name 唯一/definition/parent_id/merged_into。
+- actions（#9）：动作，零授权；key/label/scope/enabled/handler/requires。
+- review_log（#16）：复习流水（读 v_review_log）。
+
+SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模块探测为准）：
+
+- #8 资料挂载；#9 tags/actions+fn_block_extra_set/clear（#9v2 加 fn_block_copy/relocate）；#10 回收站+指纹账本；#11 attachments/node_alias/来源四字段。
+- #13/#15v2 函数批+source_page；#14 面试库；#16 复习（review_log+nodes 6 列）；#17 项目库；#18 导出脱敏；#19 items/render_mode/source_anchor+node_role+v_block_ext/v_node_ext；#20 rev 乐观锁（zf_rev_bump+15 写函数 p_expect_rev）；#21 v3 授权整改。
+- #22 pending_links.extra+fn_link_create；#23 v2 附件体系（4 列+桶+策略）；#24 confidence/meta+fn_link_delete；#25 fn_block_source_set；#26 fn_node_bookmark_set；#27 关联三视图（v_relations 扩 dimension/verdict/note_updated_at）；#28 fn_material_update；#29 fn_project_field_*；#30/31/33 未执行（产出物/盲区跨设备/标签父级）；#32 fn_node_move/copy/merge。
+
+## 四、排错手册
+
+- 部署指纹核验必须 `curl --compressed` 比 sha256：沙箱代理截断大响应，按字节数必误判。
+- cloneNode 克隆按钮丢监听：改走 ZM.u.onAct+data-* 分发。
+- storage.* 系统表禁直写 DELETE：protect_delete 触发器拦 42501（#23 v1 教训）；对象删除走 Storage API。
+- RLS 一律保持开启；7 张零授权表不补表级授权，只补函数。
+- p_expect_rev：未显式传时 b94 从 ZM.u.ext() 缓存注入；冲突提示「该内容已被另一处修改」；成功后单点 resync，不可乐观 +1（fn_block_save 无变化早退不 bump）。
+- headless：IntersectionObserver 判不可见；断言前先强制刷新/滚动。
+- 缺 SQL 模块必须探测降级（PGRST202/404→置灰+明示+点击重探测），不得伪造可用；401≠函数缺失。
+- 批次撞 turn 上限：产物半截、提交未推；断点续跑=进度按业务 key 落 progress.jsonl，下轮只处理差集。
+- 并行撞 HEAD：部署前重核远端 HEAD，不一致重定基线再提交，禁用旧基线覆盖远端；前端部署串行。
+- puppeteer：evaluate 不传参拿不到 Node 侧常量；DOM 写操作先查存在性防中途 crash。
