@@ -11,7 +11,7 @@
   if (window.ZF_B86) { return; }
   window.ZF_B86 = true;
 
-  var U = ZM.u || {};
+  var U = ZM.u || {};   /* 仅作兼容占位，实际调用一律经 Uu() 动态取 ZM.u */
   /* 公共层（mod-core）可能晚于本模块加载：自带等价实现，不让一条辅助方法拖垮整个模块 */
   var LOCAL = {
     esc: function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); },
@@ -39,12 +39,15 @@
     localGet: function (k, dft) { try { var v = localStorage.getItem('zfmod.' + k); return v == null ? dft : JSON.parse(v); } catch (e) { return dft; } },
     localSet: function (k, v) { try { localStorage.setItem('zfmod.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  function Uesc(s) { return (U && U.esc) ? U.esc(s) : LOCAL.esc(s); }
-  function UopenModal(id, t, b) { return (U && U.openModal) ? UopenModal(id, t, b) : LOCAL.openModal(id, t, b); }
-  function Uclose(id) { if (U && U.close) { Uclose(id); } else { LOCAL.close(id); } }
-  function UonAct(ns, fn) { if (U && U.onAct) { UonAct(ns, fn); } else { LOCAL.onAct(ns, fn); } }
-  function UlocalGet(k, d) { return (U && U.localGet) ? U.localGet(k, d) : LOCAL.localGet(k, d); }
-  function UlocalSet(k, v) { if (U && U.localSet) { U.localSet(k, v); } else { LOCAL.localSet(k, v); } }
+  /* 注意：这里必须动态取 ZM.u —— mod-core 可能在 b86 之后才加载，届时 U 仍为空对象；
+     同时绝不能写成 UonAct(...) 这种自调用（会无限递归 → 栈溢出 → 整模块中止）。 */
+  function Uu() { return (ZM && ZM.u) || {}; }
+  function Uesc(s) { var u = Uu(); return (u && u.esc) ? u.esc(s) : LOCAL.esc(s); }
+  function UopenModal(id, t, b) { var u = Uu(); return (u && u.openModal) ? u.openModal(id, t, b) : LOCAL.openModal(id, t, b); }
+  function Uclose(id) { var u = Uu(); if (u && u.close) { u.close(id); } else { LOCAL.close(id); } }
+  function UonAct(ns, fn) { var u = Uu(); if (u && u.onAct) { u.onAct(ns, fn); } else { LOCAL.onAct(ns, fn); } }
+  function UlocalGet(k, d) { var u = Uu(); return (u && u.localGet) ? u.localGet(k, d) : LOCAL.localGet(k, d); }
+  function UlocalSet(k, v) { var u = Uu(); if (u && u.localSet) { u.localSet(k, v); } else { LOCAL.localSet(k, v); } }
   var AGING_DAYS = 30;      /* M8-F10：超过 30 天未处理算老化 */
   var BACKUP_DAYS = 7;      /* M9-F22：超过 7 天未备份要提醒 */
   var BLOCK_TYPE = '原大纲'; /* 拆出节点的正文块类型（沿用 b76 同类型） */
