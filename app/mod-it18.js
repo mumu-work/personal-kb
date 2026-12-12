@@ -89,9 +89,9 @@
       return 'node_update';
     }
     if (a === 'create' && isNodeObj(ev)) return 'node_create';
+    if (a.indexOf('link_') === 0) return 'link';        /* 批次六十四：link_create/update/delete 的 object_type 实为 'relation'（fn_event_add('relation',…)），须在 isRelObj 前判定，否则落「关联变更」 */
     if (isRelObj(ev) || a.indexOf('relation_') === 0) return 'relation';
     if (a === 'note_update' || a === 'extra_set') return 'relation';   /* SQL #11：关联说明/属性，object_type='relation' */
-    if (a.indexOf('link_') === 0) return 'link';
     if (a.indexOf('attachment_') === 0) return 'attachment';
     if (a === 'node_open') return 'open';
     if (a.indexOf('node_') === 0) return 'node_meta';
@@ -203,7 +203,7 @@
     }
     if (k === 'link') {
       var tgt = d.targetText || d.target_text || '';
-      var head = a === 'link_update' ? '更新待连接：' : '保存待连接：';
+      var head = a === 'link_update' ? '更新待连接：' : (a === 'link_delete' ? '删除待连接：' : '保存待连接：'); /* 批次六十四：link_delete 足迹文案 */
       return head + '「' + nodeName(d.from) + '」→「' + (tgt || '未命名对象') + '」';
     }
     if (k === 'node_create') return '新建节点「' + (d.title || name) + '」';

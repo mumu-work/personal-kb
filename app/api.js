@@ -206,6 +206,13 @@
         p_note: o.note || '', p_extra: o.extra || {}
       });
     },
+    /* 批次六十四（批次60 新发现#4）：待连接删除入口（SQL #24 fn_link_delete，三元组定位；
+       未执行时 PGRST202 由调用方降级提示「删除功能未就绪」） */
+    linkDelete: function (o) {
+      return call('fn_link_delete', {
+        p_from: o.from, p_target_text: o.targetText, p_type: o.type
+      });
+    },
     deleteRelation: function (id) { return call('fn_relation_delete', { p_relation: id }); },
 
     /* BUG-142（PM-26）：fn_module_create 只收 p_name/p_intro（全部 SQL 留档均无 p_note，不擅自改库）；
