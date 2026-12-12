@@ -345,6 +345,11 @@
           blob: blob, filename: 'zhifan-backup-' + String(r.at).slice(0, 10) + '.json'
         };
       });
+    },
+    /* 批次84 BUG-185：完整备份（批次十八 fn_backup_full 已存在），返回含 manifest（逐表 rows/bytes/sha256、
+       payloadSha256、attachments 清单）与 payload 的全响应对象，由调用方注入 schemaVersion 后下载。 */
+    backupFull: function (note) {
+      return call('fn_backup_full', { p_note: note == null ? '' : String(note) });
     }
   };
 
