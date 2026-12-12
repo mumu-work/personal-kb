@@ -64,6 +64,16 @@
   function q(s, r) { return (r || document).querySelector(s); }
   function qa(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
   function esc(s) { return Uesc(s); }
+  /* 只在内容真正变化时才写 innerHTML。
+     否则每次 scan() 都会改 DOM → MutationObserver 回调再跑 scan() → 无限微任务循环，
+     事件循环被饿死（页面 load / DOMContentLoaded 永不触发）。 */
+  function setBoxHtml(box, html) {
+    if (!box) return;
+    html = String(html == null ? '' : html);
+    if (box.__b86sig === html) return;
+    box.__b86sig = html;
+    box.innerHTML = html;
+  }
   function api() { return ZM.api; }
   function API() { return ZM.api.API; }
   function toast(m) { try { ZM.api.toast(m); } catch (e) { console.error(e); } }
@@ -401,7 +411,7 @@
       else host.appendChild(box);
     }
     var oldest = list.length ? list[0].age : 0;
-    box.innerHTML = '<div class="section-head"><div class="section-title"><h2>收件箱老化提醒</h2>' +
+    var __b86h2 = '<div class="section-head"><div class="section-title"><h2>收件箱老化提醒</h2>' +
       '<small>超过 ' + AGING_DAYS + ' 天没处理的收件箱条目</small></div></div>' +
       '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
       '<button type="button" class="zf-b86-aging-count" data-b86-act="aging-open" style="font-size:20px;font-weight:600;' +
@@ -410,6 +420,7 @@
       '<span style="font-size:13px;color:var(--muted,#6b7280)">' +
       (list.length ? '点开可批量转资料或转节点' : '目前没有老化条目') +
       (oldest ? ' · 最老的一条已放 ' + oldest + ' 天' : '') + '</span></div>';
+    setBoxHtml(box, __b86h2);
     return box;
   }
   function openAgingModal() {
@@ -578,10 +589,11 @@
     var map = overrideMap();
     var keys = Object.keys(map.byIndex);
     if (!keys.length) {
-      box.innerHTML = '<div class="section-head"><div class="section-title"><h3>逐行策略（M9-F13）</h3>' +
+      var __b86h3 = '<div class="section-head"><div class="section-title"><h3>逐行策略（M9-F13）</h3>' +
         '<small>全局策略只作默认值；这里改过的行会单独按自己的策略写入</small></div></div>' +
         '<div>全局默认：<b>' + esc(STRAT_LABEL[globalStrategy()] || globalStrategy()) + '</b> ｜ 逐行例外：<b>0</b> 行' +
         '（在「逐条预览」表的「策略」列改一行，这里就会列出来）</div>';
+      setBoxHtml(box, __b86h3);
       return;
     }
     var items = keys.map(function (k) {
@@ -589,11 +601,12 @@
       return '<li style="font-size:12px">第 ' + (parseInt(k, 10) + 1) + ' 行 · ' + esc(v.key || '(未命名行)') +
         ' → <b>' + esc(STRAT_LABEL[v.strategy] || v.strategy) + '</b></li>';
     }).join('');
-    box.innerHTML = '<div class="section-head"><div class="section-title"><h3>逐行策略（M9-F13）</h3>' +
+    var __b86h4 = '<div class="section-head"><div class="section-title"><h3>逐行策略（M9-F13）</h3>' +
       '<small>全局策略只作默认值；这里改过的行会单独按自己的策略写入</small></div></div>' +
       '<div>全局默认：<b>' + esc(STRAT_LABEL[globalStrategy()] || globalStrategy()) + '</b> ｜ 逐行例外：<b>' + keys.length + '</b> 行</div>' +
       '<ul style="margin:6px 0 0;padding-left:18px">' + items + '</ul>' +
       '<div style="color:var(--muted,#6b7280);margin-top:4px">写入时按策略分批提交：每批只带自己的那几行，逐行设定与执行结果一致。</div>';
+    setBoxHtml(box, __b86h4);
   }
   /* 预览重出后（DOM 重建），把之前逐行设定的策略回填到同名行 */
   function applyOverridesToDom() {
@@ -675,9 +688,10 @@
       if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
       else host.insertBefore(box, host.firstChild);
     }
-    box.innerHTML = '<span style="flex:1;min-width:220px">⏰ ' + esc(backupBannerText(info)) + '</span>' +
+    var __b86h5 = '<span style="flex:1;min-width:220px">⏰ ' + esc(backupBannerText(info)) + '</span>' +
       '<button type="button" class="zfmod-btn primary" data-b86-act="backup-now">现在备份</button>' +
       '<button type="button" class="zfmod-btn" data-b86-act="backup-dismiss">知道了</button>';
+    setBoxHtml(box, __b86h5);
     return box;
   }
   function dismissBackup() {
@@ -759,7 +773,10 @@
 
   /* ---------------- 巡检：按需注入，不重复挂 ---------------- */
   var lastSig = { strat: '', rows: -1 };
+  var scanning = false;
   function scan() {
+    if (scanning) return;
+    scanning = true;
     try {
       ensureMatButtons();
       ensureAgingPanel();
@@ -775,6 +792,7 @@
       ensureBackupBanner();
       detectImportReceipt();
     } catch (e) { console.error('[mod-b86] scan', e); }
+    finally { scanning = false; }
   }
   var timer = setInterval(scan, 1500);
   scan();
