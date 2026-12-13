@@ -189,7 +189,7 @@ RPC 清单(写函数均 security definer):
 - materials:资料;title/body/is_sensitive/status/material_type/tags
 - attachments(#11/#23):附件,零授权;file_name/mime_type/storage_path/uploaded_by
 - snapshots:快照;name/bookmark_node_id/distribution
-- projects:项目;name/company/role_scope/landing_scope/start_date/end_date
+- projects:项目;name/company/role_scope/landing_scope/start_date/end_date;background/responsibility/solution/deliverables/progress_note/retrospect(#17;v_projects 实测 27 列,M6-F02 九字段=名称/公司/起止+此六列)
 - interviews:面试题;question/answer/note
 - relations:关联;from_node/to_node/type/extra/invalidated_*
 - pending_links:待连接;from_node/target_text/type/activated_relation_id;extra=#22/confidence=#24
@@ -246,6 +246,9 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-213 题目级挂标签无 UI(批131):后端早已支持(m7OpenTagModal 收 question,fn_interview_tag_add p_object_type=question,假 uuid 只报「问题不存在或已删除」),缺的是题目表单入口。修法(mod-b131):MutationObserver 盯 #zoIvModalQuestion,向 .modal-body 注入 .b131-tagblock(点选切 S.selected);池优先 fn_tag_list {}(返 {items:[{id,name,usageCount,canonicalName}],total,zeroUse},authenticated 可用/anon 42501),失败回退在用+本题已挂;包装 ivUpsertQuestion 按差量 ivTagAdd/ivTagDetach(question,qid,name),新题用 r.id
 - 保存语义易误判(批131):m7SaveSession 有「字段全无改动→没有改动,未提交」早退,m7SaveQuestion 没有(总 upsert 5 字段);故题目「只改标签」也会调 ivUpsertQuestion,包装一个入口覆盖三路径;勿照搬 session 的 window 捕获(正文为空被 app.js 拦下会误写标签)
 - 三条线上复验口径(批128,勿再当缺陷报):①标签库 0 使用筛选(mod-tag applyFilter)是置 .zf80-row hidden=true 而非移 DOM,按 row.hidden 判可见,querySelectorAll 含隐藏行;②关联页类型组只渲当前节点出边(app.js BUG-128 mine=from_node===current.nodeId),复验须先设 p_from=当前 nodeId;③快照页数据窗=最新 50 条(mod-b74 API.versions(f,50)),b103 chips 计数与未归属模块筛都在窗内,指定模块才走 fn_version_list 服务端全库,底账比对须同 p_limit;.zfB103Mile 只装饰窗内卡片
+- 冒烟登录 mock 竞态(批132 实测):index.html 内联假 handler(原型 mock:清空密码直接 navigate('dashboard'),零网络请求)在 app.js CLICK capture 派发器装载完之前先命中→登录闸必须 `!!(window.ZF_API && window.ZF_MOD && document.querySelector('#lockEmailInput'))` 就绪后再点 #unlockBtn,否则走 mock 拿假解锁;慢网下 ZF_MOD 就绪要数分钟,等待窗给 240s
+- 慢网模块装载时序(批132 实测):ZF_MOD_FILES 30+ 模块串行装载(app.js 注册表/ loadMods),后位模块的全局探针(如 mod-m6 的 window.ZF_M6X)出现远晚于页面可用→冒烟调模块探针前先 waitFor 该模块全局变量存在再 probe,勿直接调用(undefined)
+- 沙箱线上冒烟环境(批132 实测):平台自带浏览器占 9222 端口,线上冒烟须起独立端口(9333 等);沙箱 shell 会等所有子进程,nohup/& 不真分离会卡死整轮→用 run_detached.py 双 fork 守护;github.io 站点时快时慢,登录前等待窗 120s 会偶发超时,放宽到 240s
 ## 七、工程实践：一次通过率纪律
 
 1. **小批次**：一个 run 只装一组同源改动 + 一次冒烟 + 一次部署；大批次撞上限只能断点续跑，返工几乎都出在这里。
