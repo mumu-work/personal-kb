@@ -252,6 +252,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-213 题目级挂标签无 UI 入口(批131):后端/弹窗本就支持(m7OpenTagModal 收 'question',fn_interview_tag_add 传 p_object_type='question' 可用,假 uuid 只报「问题不存在或已删除」),缺的只是题目表单侧入口;M7 只消费 tags(题目行/详情页无挂载按钮).修法(mod-b131):MutationObserver 盯 #zoIvModalQuestion,向 .modal-body 注入 .b131-tagblock(点选切换写 S.selected,不碰问题字段);池优先 `fn_tag_list {}`(返 {items:[{id,name,usageCount,canonicalName…}],total,zeroUse},authenticated 可用/anon 42501),失败回退在用标签+本题已挂标签;包装 ivUpsertQuestion:原 upsert resolve 后按「打开时已有 vs 选中」差量逐条 ivTagAdd/ivTagDetach('question',qid,name),新题用 r.id
 - 保存语义易误判(批131):m7SaveSession 有「字段全无改动→没有改动,未提交」早退,m7SaveQuestion 没有——题目保存总是整体 upsert 5 字段.故题目侧「只改标签」也会照常调 ivUpsertQuestion,包装一个入口即可覆盖改字段/只改标签/新增三路径;勿照搬 session 的 window 捕获接管保存点击(正文为空被 app.js 拦下时会误写标签)
 - 冒烟 SMOKE_DIST 相对路径须按脚本 __dirname 解析(path.resolve(__dirname,...)):从 workdir 根跑会静默指向不存在目录,静态文件全 404/ZF_M7/ZF_MOD 未定义,红控假红且 FATAL 于 undefined.openSession(批127 实测)
+- 三条线上复验口径(批128 实测,勿再当缺陷报):①标签库 0 使用筛选(mod-tag applyFilter)是对 .zf80-row 置 hidden=true 而非移除 DOM,断言按 row.hidden 判可见性,querySelectorAll 计数含隐藏行;②关联页类型组只渲「当前节点出边」(app.js BUG-128 口径 mine=from_node===current.nodeId,无当前节点才全量),复验关联行须先把 p_from 设为 ZF_MOD.api.current.nodeId;③快照页数据窗=最新 50 条(mod-b74 API.versions(f,50)),b103 类型 chips 计数与「未归属模块」前端筛都在 50 窗内,指定模块筛选才走 fn_version_list(p_module) 服务端全库——底账比对须用同 p_limit 窗口,拿全库 count 比 chip 必假红;里程碑徽标类名 .zfB103Mile(驼峰)只装饰窗内卡片
 ## 七、工程实践：一次通过率纪律
 
 1. **小批次**：一个 run 只装一组同源改动 + 一次冒烟 + 一次部署；大批次撞上限只能断点续跑，返工几乎都出在这里。
