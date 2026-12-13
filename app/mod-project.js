@@ -409,6 +409,15 @@
     }).catch(function () { return M6.nodeNames; });
   }
 
+  /* M6-F04：落地边界变更历史（v_events，action=project_landing_change，倒序）。
+     * 读取失败返回 null（与真空历史 [] 区分，UI 给降级文案）。 */
+  function landingHistory(id) {
+    return api().read('v_events', 'select=*&object_type=eq.project&object_id=eq.' + encodeURIComponent(id) +
+      '&action=eq.project_landing_change&order=created_at.desc&limit=100')
+      .then(function (rows) { return rows || []; })
+      .catch(function () { return null; });
+  }
+
   function loadDetail(id) {
     var host = ensureDetailShell();
     if (!host) return Promise.resolve();
@@ -418,6 +427,7 @@
       api().projectResults(id).catch(function () { return []; }),
       api().projectNodeLinks(id).catch(function () { return []; }),
       api().projectQuestionLinks(id).catch(function () { return []; }),
+      landingHistory(id),
       nodeMap()
     ]).then(function (r) {
       var p = r[0];
@@ -427,11 +437,11 @@
           '<div class="zf-m6-acts"><button type="button" class="zf-m6-btn" data-zf-m6-act="back-list">返回项目列表</button></div></div>';
         return;
       }
-      M6.detail = { project: p, results: r[1] || [], nodeLinks: r[2] || [], qLinks: r[3] || [] };
+      M6.detail = { project: p, results: r[1] || [], nodeLinks: r[2] || [], qLinks: r[3] || [], landingHistory: r[4] };
       var title = q('#projectPageTitle');
       if (title) title.textContent = p.name || '项目档案';
       paintDetailActions(p);
-      host.innerHTML = detailHtml(p, M6.detail.results, M6.detail.nodeLinks, M6.detail.qLinks);
+      host.innerHTML = detailHtml(p, M6.detail.results, M6.detail.nodeLinks, M6.detail.qLinks, M6.detail.landingHistory);
     }).catch(function (e) {
       host.innerHTML = '<div class="zf-m6-empty"><strong>项目档案读取失败</strong>' + esc(serverMsg(e)) +
         '<div class="zf-m6-acts"><button type="button" class="zf-m6-btn" data-zf-m6-act="reload-detail">重试</button>' +
@@ -448,7 +458,15 @@
     return '<div class="zf-m6-sec"><h3>' + esc(title) + (extra || '') + '</h3>' + body + '</div>';
   }
 
-  function detailHtml(p, results, nodeLinks, qLinks) {
+  /* 落地边界历史行：detail.old_status/new_status（null=未标注），顶层 old_status 兜底 */
+  function landingRowText(ev) {
+    var d = ev && ev.detail && typeof ev.detail === 'object' ? ev.detail : {};
+    var from = d.old_status != null ? d.old_status : (ev && ev.old_status != null ? ev.old_status : null);
+    var to = d.new_status != null ? d.new_status : null;
+    return esc(from == null ? UNLABELED : from) + ' → ' + esc(to == null ? UNLABELED : to);
+  }
+
+  function detailHtml(p, results, nodeLinks, qLinks, landingHist) {
     var html = '';
     /* ① 九项字段（M6-F02）：角色 / 落地 / 起止 / 业务背景 / 角色与职责 / 核心方案 / 关键产出物 / 推进进展 / 事后复盘 */
     html += detailSec('项目档案', '<span class="zf-m6-badge ' + (p.archived_at ? 'amber' : 'green') + '">' + esc(p.progress || '') + '</span>',
@@ -472,13 +490,28 @@
         (b[1] ? '' : 'color:var(--muted,#9aa39d)') + '">' + esc(b[1] || '未填写') + '</p>');
     });
 
-    /* ② 落地边界：当前值 + 最近一次变更时间（F04） */
-    html += detailSec('落地边界（四档互斥）',
-      '<span class="zf-m6-badge green">当前 ' + esc(p.landing_label || UNLABELED) + '</span>',
-      '<div class="zf-m6-kv"><div><span>当前取值</span><b>' + esc(p.landing_label || UNLABELED) + '</b></div>' +
+    /* ② 落地边界：当前值 + 完整变更历史（M6-F04，v_events 倒序） */
+    var landBody = '<div class="zf-m6-kv"><div><span>当前取值</span><b>' + esc(p.landing_label || UNLABELED) + '</b></div>' +
       '<div><span>最近一次变更</span><b' + (p.landing_changed_at ? '' : ' class="muted"') + '>' +
-      esc(p.landing_changed_at ? fmtDT(p.landing_changed_at) : '暂无变更记录（未从未标注/其它档位切换过）') + '</b></div></div>' +
-      '<p class="zf-m6-hint" style="margin-top:8px">四档只能选其一；改动由 fn_project_upsert 写 events（object_type=project / project_landing_change），本页时间即从那里回读。</p>');
+      esc(p.landing_changed_at ? fmtDT(p.landing_changed_at) : '暂无变更记录（未从未标注/其它档位切换过）') + '</b></div></div>';
+    landBody += '<p class="zf-m6-hint" style="margin-top:10px"><b>变更历史' +
+      (landingHist && landingHist.length ? '（共 ' + landingHist.length + ' 条）' : '') + '</b></p>';
+    if (landingHist === null || landingHist === undefined) {
+      landBody += '<p class="zf-m6-hint muted" style="margin-top:4px">变更历史暂时读取失败，请刷新重试；当前取值不受影响。</p>';
+    } else if (!landingHist.length) {
+      landBody += '<div class="zf-m6-empty" style="margin-top:6px"><strong>暂无变更历史</strong>该项目从未发生过落地边界切换（保持「' +
+        esc(p.landing_label || UNLABELED) + '」）。</div>';
+    } else {
+      landingHist.forEach(function (ev) {
+        landBody += '<div class="zf-m6-item"><div class="zf-m6-itemmain">' +
+          '<b>' + landingRowText(ev) + '</b>' +
+          '<small>' + esc(fmtDT(ev.created_at) || '时间未知') + '</small>' +
+          '</div></div>';
+      });
+    }
+    landBody += '<p class="zf-m6-hint" style="margin-top:8px">四档只能选其一；改动由 fn_project_upsert 写 events（object_type=project / project_landing_change），上方历史即按时间倒序从那里回读。</p>';
+    html += detailSec('落地边界（四档互斥）',
+      '<span class="zf-m6-badge green">当前 ' + esc(p.landing_label || UNLABELED) + '</span>', landBody);
 
     /* ③ 量化结果逐条（F06）：每条带性质文字徽标，多值并列、不做平均 */
     var resHtml = '';

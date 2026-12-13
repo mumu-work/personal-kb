@@ -301,7 +301,7 @@
     if (k === 'project') {
       var pjmap = {
         project_create: '新建项目', project_trash: '项目移入回收站',
-        project_result_create: '新增项目结果', project_landing_change: '切换项目着陆页'
+        project_result_create: '新增项目结果', project_landing_change: '变更落地边界'
       };
       var pjt = d.name || d.title || '';
       return (pjmap[a] || '项目变更') + (pjt ? '「' + pjt + '」' : '');
