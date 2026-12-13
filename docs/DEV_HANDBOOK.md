@@ -73,6 +73,7 @@
 - mod-b131｜BUG-213｜M7 题目级挂标签补 UI:题目弹窗注入 .b131-tagblock 多选(池取 fn_tag_list,失败回退在用标签),包装 API.ivUpsertQuestion 按差量调 fn_interview_tag_add/detach('question');不动 m7TagPool/对比消费端(BUG-200)与 session 标签路径｜题目弹窗｜#14 既有,零新 SQL
 - mod-b134｜M7-F01 两缺口(批134)｜①整场复盘总结:场次新建/编辑弹窗注入 textarea(≤4000),详情页「复盘」节后追加「整场复盘总结」节回显;写 fn_interview_session_summary_set,读 v_interview_session_ext,缺 SQL 走本机暂存(LS 键 zf.b134.session.summary.v1)并标注未入库;②标签进表单:同一 fn_tag_list 池多选,差量复用 ivTagAdd/ivTagDetach(session)｜场次弹窗 #zoIvModalSession+详情页 #interviewMain｜#41 待执行(零新写表,不改复盘四项)
 - mod-b133｜BUG-214/BUG-215｜①整页重载进 #interviews 首刷假空态:boot 链之外幂等「首刷保底重放」——页面 active+hash #interviews+有登录态+#interviewMain 无已落笔内容即调 ZF_M7.bootHash(),定时梯度/渲染广播/load·pageshow·hashchange·popstate/observer 多触发点,400ms 冷却上限 10 次,真实落笔后条件自假;②场次标签弹窗「已挂标签」快照陈旧:包装 API.ivTagAdd/ivTagDetach,成功回调就地并入/摘出 ZO_M7.session·sessions·question·questions 的 tags,原 promise 原样返回｜面试页 #interviewMain+标签弹窗 .zf-iv-modal｜零 SQL
+- mod-b134x｜BUG-221/BUG-215(批134 施工线1)｜原生日期 picker 穿透点击误关弹窗:mod-core 挂起状态机(date 系 input pointerdown 挂起;input/change/Esc/Enter/Tab/弹窗内 pointerdown 解除;遮罩侧解除延 setTimeout(0) 保同次点击序列内所有监听都见到挂起态;5min 过期)+本模块 document 捕获拦 .modal-backdrop/.zfmod-backdrop 的挂起期 click(stopPropagation+preventDefault);M6 项目弹窗两条自有关闭路径(modalEl 冒泡+document 捕获,zfM6 前缀)在 mod-project 内接入同一守卫｜全域弹窗遮罩(index.html 静态弹窗含 #relationModal/M7 zoIvModal*/U.openModal)｜零 SQL
 
 ## 附A、函数定位索引
 
@@ -102,7 +103,8 @@
 - b91｜`define('b91'`｜`ZF_B91 =`｜`function renderCopyPlan`/`function openMoveConfirm`/`function openMergeModal`/`function doSplit`/`function htmlSplitParts`/`function applyMergeDegraded`
 - b94｜`define('b94'`｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`
 - b95｜`define('b95'`｜`ZF_B95 =`｜`syncCheck =`/`function curMod`/`function pageModuleTitle`
-- core｜`'core'`｜无｜`function q(`/`function qa`/`function one`
+- core｜`'core'`｜`U.pickerArmed =`/`U.pickerSuppressClick =`｜`function q(`/`function qa`/`function one`;picker 守卫 `var PICKER = { armedAt`/`var DATE_INPUT_SEL`
+- b134x｜`define('b134x'`｜`ZF_B134X =`｜document 捕获守卫(锚 `e.stopPropagation(); e.preventDefault();`)｜探针 `ZF_B134X.guardOn`
 - it02｜`define('it02'`｜无｜`function renderList`/`opener`/`function openEditor`
 - it03｜`define('it03'`｜无｜`function renderEmbeds`/`function paintSelects`/`function blocksOf`
 - it04｜`define('it04'`｜无｜`function render`/`function paint`/`function ensureTab`
@@ -128,7 +130,7 @@
 
 ## 附B、我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`。
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(通用捕获守卫 b134x `define('b134x'`；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`)。
 
 - 坑↔条目：函数缺失/降级→「排错手册」PGRST202 条→待连接 `function probe(`；探针材料残留→资料 `AGING_DAYS =`；p_expect_rev 冲突→乐观锁 `function revOf(`；导入模板清空→导入 `function rebuildPlan(`；类型字典三处渲染接管→类型字典 `function fetchDict(`；区块行缺失隐藏→区块 `function paintTypeBar`；收件箱转出口径→收件箱 `BLOCK_TYPES =`；搜索命中资料正文→搜索 `function searchQuery(`。
 
@@ -179,6 +181,7 @@ RPC 清单(写函数均 security definer):
 - ZM.u.nodeOf/label/blocks/blockById/hops(id,depth)｜D 速查与 ±N 跳｜it04/it05
 - ZM.u.textOf(html)｜富文本→纯文本｜搜索/命中
 - ZM.u.activeRoute()/pageShown(sel)｜路由判定｜各模块渲染闸
+- ZM.u.pickerArmed()/pickerSuppressClick()｜原生日期 picker 挂起态只读查询(外侧点击守卫用,只读不解除)｜b134x/mod-project
 - app.js:toast/nav/when/openNode/loadAll+renderAll/showLock
 - 测试:tests/parser.test.cjs(Node 直跑);冒烟 tools/smoke_*.cjs 不入库
 
@@ -245,6 +248,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - fn_search 会命中资料正文:留档原稿带批次号与全文,剥离段落会被 fn_search 落在 groups.others 而 v_blocks 命中 0→「零残留」按区块口径核(blocks=0)
 - fn_material_add 无 tags/batch 参:批次号只能进标题与正文(标题带「(批次 <uuid>)」,正文写「导入批次号:<uuid>」+全文),fn_search 按正文反查;正文默认脱敏(content_masked),回看需 fn_material_reveal(p_id)
 - 线上函数存在性须按签名调:具名参数函数空参体调会被 PostgREST 报 PGRST202(只「无参或单 jsonb 参」);fn_material_update/fn_material_delete/fn_type_keys 实测不存在,须置灰降级(标题带 __probe_ 前缀)
+- BUG-221/BUG-215 原生日期 picker 点日期格误关弹窗(批134 施工线1,根因已实锤):Chromium 原生 date picker 气泡不属于页面 DOM,CDP/自动化环境(及部分真实环境)点气泡内日期格时指针事件穿透到气泡下方的页面元素——日历向上弹出溢出 .modal 盒时,穿透点击的 target===.modal-backdrop→命中外侧点击关闭(index.html:1407 静态 backdrop 冒泡 `if (event.target === backdrop) closeModals()`/M7 zoIvModal* 冒泡/U.openModal .zfmod-backdrop/mod-project modalEl 冒泡+document 捕获),弹窗连同已填字段被销毁;QA 无障碍树 ref 精确点击同现即此。修法=挂起态守卫(不动任何既有监听):mod-core date 系 input pointerdown 挂起;守卫查询只读不解除——同一次穿透 click 会被多个监听者先后 consult(mod-project 的 document 捕获+modalEl 冒泡),一次性解除会让后一个把关窗放行,解除统一由 mod-core pointerdown 处理器的 setTimeout(0) 在事件序列结束后做;键盘录入路径(input/change)与 Esc/Enter/Tab 即时解除,未挂起的正常遮罩点击关闭不受影响。b134x 的 document 捕获 stopPropagation 挡得住元素级冒泡监听,挡不住更早注册的 document 捕获监听→mod-project 的 document 捕获关窗路径只能在文件内接守卫
 
 - BUG-200 对比选择器题目标签不进池(批124/127):m7Load() 只拉 v_interview_sessions+回收站,从不拉 ivQuestions;ZO_M7.questions 仅打开场次后赋值;m7TagPool() 只 take(sessions)/take(questions)→空池 toast+return(先置 ZO_M7.edit={kind:cmp})。修法(mod-b127):window 捕获拦 #compareAnswersBtn→拉 v_interview_questions 全量→按 id 并集进 ZO_M7.questions→同步 replayClick→还原;拉取失败不并集直接重放;session 标签路径勿动
 - 来源分区是聚合区(批127):#zfSourcePartition 由 zoSrcPartitionRender 渲染(data-block-id="agg:src"),其 .block-content 无 data-block-id→zoBlockAlwaysEnsure 读 bid 为空,分区头删除按钮不出。条目级模式:条目 .zf-src-item[data-block-id](真实 id 在条目上),.zf-src-top 为 flex 行;按条目注入按钮(mod-b127 paint,MutationObserver 盯 #page-knowledge 防抖),删除走 fn_block_delete(移动式软删,可 blocks_trash 找回),空态由 zoSrcPartitionRender 承载
