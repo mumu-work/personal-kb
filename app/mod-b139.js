@@ -81,7 +81,7 @@
   }
 
   /* ================= ① BUG-226：深链接管重放 ================= */
-  var TK = { until: Date.now() + 20000, userActed: false, busy: false, fired: 0, lastReason: '', initId: null };
+  var TK = { until: Date.now() + 20000, userActed: false, busy: false, fired: 0, lastReason: '', initId: null, untrusted: 0 };
   var m0 = String(location.hash || '').match(/^#project-detail\/([^?#]+)/);
   if (!m0) {
     /* boot 可能先于本模块 eval 把 hash 改写成 #dashboard(线上真实时序,红控 L2 抓到):
@@ -291,10 +291,20 @@
     });
     window.addEventListener('popstate', function () { sweep('popstate'); });
 
-    /* 用户手势（非锁屏界面的真实导航意图）立即关闭接管窗口 */
-    function onGesture() { if (!locked()) TK.userActed = true; }
+    /* 用户手势（非锁屏界面的真实导航意图）立即关闭接管窗口。
+       批次144（BUG-237①）：只认 isTrusted=true 的真实用户事件——程序化 .click()/.dispatchEvent
+       （含测试 harness 的合成点击）一律不置 userActed、只计数，供探针/QA 核对 */
+    function onGesture(e) {
+      if (e && e.isTrusted === false) { TK.untrusted++; return; }
+      if (!locked()) TK.userActed = true;
+    }
     window.addEventListener('pointerdown', onGesture, true);
     window.addEventListener('keydown', onGesture, true);
+    /* click 不是手势采集点（不置 userActed），但统计非受信 click 供探针核对 QA 现场的
+       「程序化点击」证据——只计数，永不置位 */
+    window.addEventListener('click', function (e) {
+      if (e && e.isTrusted === false) TK.untrusted++;
+    }, true);
 
     /* ②③④ 共用一个 observer：详情页壳 + 弹窗（body 级，60ms 防抖） */
     if (window.MutationObserver) {
@@ -313,7 +323,7 @@
     version: VER,
     probe: function () {
       return {
-        takeover: { fired: TK.fired, lastReason: TK.lastReason, userActed: TK.userActed, initId: TK.initId, detailActive: detailActive(), hashId: curHashId() },
+        takeover: { fired: TK.fired, lastReason: TK.lastReason, userActed: TK.userActed, untrusted: TK.untrusted, initId: TK.initId, detailActive: detailActive(), hashId: curHashId() },
         replay: { fired: POP.fired, lastId: POP.lastId, lastReason: POP.lastReason },
         cleared: CLR.cleared,
         banner: { patched: B228.patched, injected: B228.injected, restored: B228.restored, deduped: B228.deduped },

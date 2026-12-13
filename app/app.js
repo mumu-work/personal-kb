@@ -5648,7 +5648,24 @@
     zfTagCopyBtn();
     /* QA 批次48（Medium·路由回退）：nav('dashboard') 内部 pushState 会把 location.hash 改写成 #dashboard，
        深链必须在它之前解析；且此刻鉴权水合已完成，路由解析失败给明确提示而非静默回退 */
-    var bootDeep = (location.hash && location.hash.length > 1) ? location.hash : '';
+    /* 批次144（BUG-237②）：深链来源改取「文档初始 URL」（performance navigation entry），
+       不读实时 location.hash——全新会话登录场景下，无会话初始化时 showLock/lockRouteOnly
+       已把 hash 推成 #lock，读实时值会把锁屏路由当深链回放（nav('dashboard') 后又 nav('lock')，
+       卡锁页/抢占真深链，即「登录后无操作自动跳转」根因；堆栈实证见手册 BUG-237 条）。
+       navigation entry 的 name 是文档初始 URL、不受 pushState 影响（b139 initId 同款取证法）；
+       取不到时回退实时 hash（保有会话整页直开场景两者一致），#lock 双保险排除。 */
+    var bootDeep = (function () {
+      var h = '';
+      try {
+        var nav0 = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || null;
+        var nm = String((nav0 && nav0.name) || '');
+        var hi = nm.indexOf('#');
+        if (hi >= 0) h = nm.slice(hi);
+      } catch (e) {}
+      if (!h) h = String(location.hash || '');
+      if (h === '#lock') h = '';
+      return (h && h.length > 1) ? h : '';
+    })();
     /* 批次四十一（M7）：面试库深链由 ZF_M7 解析（冻结路由没有子视图，直接 nav 会被兜回首页）——
        必须先于 nav('dashboard')，否则其 pushState 已把 hash 改写成 #dashboard，bootHash 读不到原深链 */
     if (bootDeep && bootDeep.indexOf('#interviews') === 0) {
