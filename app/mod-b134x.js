@@ -7,7 +7,11 @@
    #relationModal 矛盾待裁决创建弹窗）、M7 面试弹窗（zoIvModal*）、mod-core U.openModal
    抽屉（.zfmod-backdrop）。状态机与判定在 mod-core（ZM.u.pickerSuppressClick）。
    例外：mod-project.js（BUG-221）的两条关闭路径之一同在 document 捕获相位且注册更早，
-   已在 mod-project.js 站内各自接入同一守卫。 */
+   已在 mod-project.js 站内各自接入同一守卫。
+   批次136（BUG-234）：守卫解除由批次134 的「pointerdown 后 setTimeout(0)」改为
+   「releaseOnClick 标记 + mod-core click 捕获监听在派发完成后解除」——真实鼠标慢按
+   「按下→停→抬起」跨多个 JS 任务，旧机制 setTimeout 先于 click 触发、守卫提前失效，
+   遮罩点击穿透关窗。本模块判定逻辑不变（pickerSuppressClick 只读）。 */
 (function () {
   'use strict';
   var ZM = window.ZF_MOD;
@@ -22,7 +26,7 @@
       var t = e.target;
       if (!t || !t.classList) return;
       if (!t.classList.contains('modal-backdrop') && !t.classList.contains('zfmod-backdrop')) return;
-      /* picker 挂起期命中遮罩 = 穿透点击，拦停；pickerSuppressClick 判真时同步解除挂起 */
+      /* picker 挂起期命中遮罩 = 穿透点击，拦停；解除由 mod-core 在本 click 派发完成后进行（BUG-234） */
       if (U.pickerSuppressClick()) {
         e.stopPropagation();
         e.preventDefault();
