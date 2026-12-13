@@ -258,7 +258,7 @@
   /* ================= M2-F07 复制节点或子树 ================= */
   function copyTargetOptions(srcId, selected) {
     var a = A();
-    var nodes = a.moduleNodes(a.current.moduleId) || [];
+    var nodes = a.moduleNodes(nodeModuleId(a, a.current && a.current.nodeId) || a.current.moduleId) || [];
     var list = nodes.filter(function (n) { return !inSubtreeOf(n.id, srcId); });
     list.sort(function (x, y) {
       return String(x.number || '').localeCompare(String(y.number || ''), 'zh-Hans-CN') ||
@@ -566,6 +566,19 @@
     });
     return { sel: out.innerHTML, rem: rem };
   }
+    function nodeModuleId(a, nodeId) {
+      try {
+        var rows = (a && a.D && a.D.nodes) || null;
+        if (rows && rows.length) {
+          for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            if (r && r.id === nodeId) return r.module_id || r.moduleId || null;
+          }
+        }
+      } catch (e) {}
+      return a && a.current ? a.current.moduleId : null;
+    }
+
   function doSplit() {
     var ctx = S.splitCtx; if (!ctx) { Uclose('zfB91Split'); return; }
     var titleEl = q('#zfB91SplitTitle'), numEl = q('#zfB91SplitNumber');
@@ -589,7 +602,7 @@
        「清空原块」在服务端不存在此路径；改走 fn_block_relocate 把原块整体迁入新子节点，
        内容（含格式与扩展属性）逐字节随行，契约 拆出+余下=原文 天然成立、零重复零丢失。 */
     if (!remText.length) {
-      a.API.createNode({ moduleId: a.current.moduleId, parentId: ctx.nodeId, number: number || null, title: title, path: null })
+      a.API.createNode({ moduleId: nodeModuleId(a, ctx.nodeId), parentId: ctx.nodeId, number: number || null, title: title, path: null })
         .then(function (r) {
           newId = r && (r.id || (r.node && r.node.id));
           if (!newId) throw new Error('建节点返回缺少 id');
@@ -635,7 +648,7 @@
     }
     /* 顺序：建节点 → 写拆出块 → 回写余文。任何一步失败都是「内容重复」而非「内容丢失」；
        余文在此路径保证非空（全选已分流到 relocate），不会撞 fn_block_save 空正文守卫。 */
-    a.API.createNode({ moduleId: a.current.moduleId, parentId: ctx.nodeId, number: number || null, title: title, path: null })
+    a.API.createNode({ moduleId: nodeModuleId(a, ctx.nodeId), parentId: ctx.nodeId, number: number || null, title: title, path: null })
       .then(function (r) {
         newId = r && (r.id || (r.node && r.node.id));
         if (!newId) throw new Error('建节点返回缺少 id');
