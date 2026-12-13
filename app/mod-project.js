@@ -35,6 +35,17 @@
     var s = String(v).slice(0, 10);
     return s ? s.replace(/-/g, '-') : '';
   }
+  /* timestamptz（面试场次 happened_at 等）必须按浏览器本地时区取日期，不能截 UTC 字符串前 10 位，
+     否则东八区 00:00–07:59 的场次会显示成前一天（BUG-225 同源）；纯 date 列（YYYY-MM-DD）仍走 fmtDay */
+  function fmtLocalDay(v) {
+    if (!v) return '';
+    var s = String(v);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    var d = new Date(s);
+    if (isNaN(d.getTime())) return s.slice(0, 10);
+    var m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' + m : '' + m) + '-' + (day < 10 ? '0' + day : '' + day);
+  }
   function fmtRange(a, b) {
     var x = fmtDay(a), y = fmtDay(b);
     if (!x && !y) return '未填写';
@@ -521,7 +532,7 @@
           '<b data-zf-m6-act="open-question" data-q="' + esc(r.question_id) + '" style="cursor:pointer;text-decoration:underline">' +
           '第 ' + esc(r.seq || '?') + ' 问 · ' + esc(r.question || '（无正文）') + '</b>' +
           '<small>' + esc(r.company || '') + (r.position ? ' · ' + esc(r.position) : '') +
-          (r.happened_at ? ' · ' + esc(fmtDay(r.happened_at)) : '') + ' · ' + esc(r.type || '') +
+          (r.happened_at ? ' · ' + esc(fmtLocalDay(r.happened_at)) : '') + ' · ' + esc(r.type || '') +
           (r.note ? ' · ' + esc(r.note) : '') + '</small></div>' +
           '<div class="zf-m6-itemacts"><button type="button" class="zf-m6-btn danger" data-zf-m6-act="link-q-del" data-id="' + esc(r.id) + '">移除</button></div></div>';
       });

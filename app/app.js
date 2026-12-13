@@ -9251,6 +9251,16 @@ function m7nowLocal() {
   var d = new Date();
   return d.getFullYear() + '-' + m7pad(d.getMonth() + 1) + '-' + m7pad(d.getDate()) + 'T' + m7pad(d.getHours()) + ':' + m7pad(d.getMinutes());
 }
+/* datetime-local 取到的是「浏览器本地时区的墙钟时间」，必须按本地解释后转成带 Z 的 UTC 瞬时再落库；
+   直接原样传给 timestamptz 会被当字面 UTC，回显时按本地渲染就是固定 +8h（BUG-225） */
+function m7LocalToUtcIso(s) {
+  if (!s) return '';
+  var t = String(s).trim();
+  if (!t) return '';
+  var d = new Date(t.length === 16 ? t + ':00' : t);
+  if (isNaN(d.getTime())) return t;
+  return d.toISOString();
+}
 function m7month(iso) { var s = m7date(iso); return s ? s.slice(0, 7) : '未填时间'; }
 function m7left(deletedAt) {
   if (!deletedAt) return 0;
@@ -10253,13 +10263,17 @@ function m7SaveSession() {
   if (!ok) return;
   var payload, changed = 0;
   if (!e.id) {
-    payload = v;
+    payload = {};
+    Object.keys(v).forEach(function (k) { payload[k] = v[k]; });
+    payload.happened_at = m7LocalToUtcIso(v.happened_at);
   } else {
     payload = { id: e.id };
+    /* 差量判定用表单原值对 base（同为本地墙钟），避免转换后与 base 恒不相等而误判「有改动」 */
     Object.keys(v).forEach(function (k) {
       if (String(v[k] == null ? '' : v[k]) !== String(base[k] == null ? '' : base[k])) { payload[k] = v[k]; changed++; }
     });
     if (!changed) { m7Done(); m7CloseModals(); toast('没有改动，未提交'); return; }
+    if (payload.happened_at != null) payload.happened_at = m7LocalToUtcIso(payload.happened_at);
   }
   if (m7BusyGuard()) return;
   API.ivUpsertSession(payload).then(function (r) {
