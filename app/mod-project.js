@@ -658,8 +658,8 @@
       '<div class="zf-m6-grid2">' +
       field('项目名称（必填）', '<input id="zfM6FName" value="' + esc(p.name || '') + '" placeholder="例如：生产指标看板口径治理">') +
       field('公司 / 业务域', '<input id="zfM6FCompany" value="' + esc(p.company || '') + '" placeholder="例如：制造数字化">') +
-      field('开始日期', '<input id="zfM6FStart" type="date" value="' + esc(fmtDay(p.start_date)) + '">') +
-      field('结束日期', '<input id="zfM6FEnd" type="date" value="' + esc(fmtDay(p.end_date)) + '">') +
+      field('开始日期（必填）', '<input id="zfM6FStart" type="date" value="' + esc(fmtDay(p.start_date)) + '">') +
+      field('结束日期（必填）', '<input id="zfM6FEnd" type="date" value="' + esc(fmtDay(p.end_date)) + '">') +
       field('角色边界（三档互斥）', '<select id="zfM6FRole">' + roleOptions(p.role_scope) + '</select>') +
       field('落地边界（四档互斥）', '<select id="zfM6FLand">' + landOptions(p.landing_scope) + '</select>') +
       '</div>' +
@@ -710,6 +710,14 @@
     var end = getVal('zfM6FEnd');
     setMsg('zfM6FormErr', '');
     if (!name) { setMsg('zfM6FormErr', '项目名称必填'); try { q('#zfM6FName').focus(); } catch (e) {} return; }
+    /* BUG-238（批135）：M6-F02 两日期必填闸原生落到表单同文件——mod-m6 的 projectUpsert 包装
+       在 ZF_MOD_FILES 顺序链中段挂载，首次打开表单保存存在时序真空（首存放行、次存拦截）；
+       此处校验与表单同生同灭，不依赖任何模块挂载时序；mod-m6 包装保留为统一兜底闸门。 */
+    if (!start || !end) {
+      setMsg('zfM6FormErr', '开始日期与结束日期均为必填（M6-F02）：请补全两个日期后再保存');
+      try { q(!start ? '#zfM6FStart' : '#zfM6FEnd').focus(); } catch (e) {}
+      return;
+    }
     if (start && end && start > end) {
       setMsg('zfM6FormErr', '起始日期不能晚于结束日期（' + start + ' > ' + end + '）');
       try { q('#zfM6FStart').focus(); } catch (e) {}
