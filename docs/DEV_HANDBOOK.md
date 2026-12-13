@@ -59,7 +59,7 @@
 - mod-b76｜M8/M9｜收件箱撤回/导入微调/资料提示｜收件箱+资料卡｜fn_material_add/update(#28);撤回按 fn_pending_reopen 返回体判
 - mod-b77｜M9-F26/F35｜搜索高亮+定位命中区块/导出模板版本行 v2｜搜索页+数据页导出｜只读
 - mod-b84｜BUG-184/182/185｜导入横幅/镜像双写/备份预检对账｜导入页+数据页｜fn_apply_import/fn_backup_full/fn_create_version
-- mod-b86｜M8/M9｜资料按模板拆目录/老化分流/逐行策略｜首页+资料页｜fn_material_link
+- mod-b86｜M8/M9｜资料按模板拆目录/老化分流/逐节点策略覆盖(F13)/备份提醒(F22)｜首页+资料页+导入页+数据页｜fn_material_link/fn_stats/fn_backup_full/fn_apply_import
 - mod-m6｜M6-F02/F11｜项目两日期必填/自定义字段｜项目详情页｜fn_project_field_upsert/delete(#29 探测)
 - mod-m6x｜M6-F07/F09/F10+114｜产出物/盲区面板｜项目详情页｜fn_project_deliverable_*/blind_*(探测降级)
 - mod-b91｜M2/M3+BUG-206｜拖拽/复制子树(full=结构+内容,structure=仅结构,默认 full)/拆分/合并过户(见"四")｜模块页节点树｜fn_node_move★/copy★/merge★(#32)+fn_block_relocate
@@ -102,7 +102,7 @@
 - b76｜`define('b76'`｜`ZF_BT76`｜`BLOCK_TYPES =`/`function renderLedger`/`function doRawSave`
 - b77｜`define('b77'`｜`ZF_BT77 =`｜`function searchQuery`/`TEMPLATE_VERSION =`/`function initSearchHighlight`
 - b84｜`define('b84'`｜`ZF_B84 =`｜`function rebuildPlan`/`function doImportWrite`/`function onConfirmImport`
-- b86｜`define('b86'`｜`ZF_B86_INFO`｜`AGING_DAYS =`/`function renderStrategyPanel`/`function openAgingModal`
+- b86｜`define('b86'`｜`ZF_B86_INFO`/`ZF_B86_APPLY_PLAN_OVERRIDES`｜`AGING_DAYS =`/`BACKUP_DAYS =`/`function renderStrategyPanel`/`function openAgingModal`/`function globalStrategy`/`function exceptionMap`/`function applyOverridesToDom`/`function backupInfo`/`function ensureBackupBanner`/`function installBackupWatcher`
 - b91｜`define('b91'`｜`ZF_B91 =`｜`function renderCopyPlan`/`function openMoveConfirm`/`function openMergeModal`/`function doSplit`/`function htmlSplitParts`/`function applyMergeDegraded`
 - b91·复制子树｜`function openCopyModal(`｜`function copyTargetOptions(`｜`function copyGate(`/`function applyCopyGate(`/`function doCopy(`/`function doCopyPrecheck(`/`function publishState(`/`function probe(`/`function isAuthErr(`/`function isMissingRpc(`｜探针 ZF_B91.state
 - b94｜`define('b94'`｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`
@@ -137,7 +137,7 @@
 
 ## 附B、我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`(注入 `function inject(`)；复制子树 b91 `function openCopyModal(`(目标 `function copyTargetOptions(`;闸门 `function copyGate(`)；面试时间时区 app `function m7LocalToUtcIso(`(保存 `function m7SaveSession(`;问题引用日期 project `function fmtLocalDay(`；项目深链接管 b139 `function takeover(`；历史回退深链重放 b139 `function replayPopDeep(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`(注入 `function inject(`)；复制子树 b91 `function openCopyModal(`(目标 `function copyTargetOptions(`;闸门 `function copyGate(`)；面试时间时区 app `function m7LocalToUtcIso(`(保存 `function m7SaveSession(`;问题引用日期 project `function fmtLocalDay(`；项目深链接管 b139 `function takeover(`；历史回退深链重放 b139 `function replayPopDeep(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`；导入逐节点策略例外 b86 `function exceptionList(`(例外定义)/`function globalStrategy(`(全局默认口径)/`function renderStrategyPanel(`(例外面板渲染)/`function applyOverridesToDom(`(例外回填)；备份提醒与计时 b86 `function backupInfo(`(双时钟口径)/`function ensureBackupBanner(`(横幅文案与阈值)/`function installBackupWatcher(`(备份成功本地打点)/`function dismissBackup(`(关闭键按备份周期)
 
 
 
@@ -153,7 +153,8 @@
 - ZF_EV.label/classify/flowRows/nodeName｜事件渲染共用(it18 暴露,b75 复用)
 - ZF_B121.fixIvCount/guardFlow/lastSearch｜面试搜索与流水计数守卫探针(b121,冒烟用)
 - ZF_REL52.save(obj)｜关联保存统一入口(it14)
-- ZF_B86_APPLY_PLAN_OVERRIDES(plan)｜导入逐行策略钩子(b86 注册,b84 调用)
+- ZF_B86_APPLY_PLAN_OVERRIDES(plan)｜导入逐节点策略例外钩子(b86 注册,b84 调用;按"编号+标题"文本键优先匹配,索引兜底)
+- ZF_B86_INFO｜b86 探针:version/agingItems/backupInfo/backupDismissState/exceptionMap/globalStrategy/state/applyOverrides
 - ZF_M6｜项目库门面 openDetail/view/_state(m6/m6x 用)
 
 RPC 清单(写函数均 security definer):
@@ -333,3 +334,46 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - **RPC 参数名以 api.js 源码为准**：`fn_material_add` 是 `p_is_sensitive`（凭直觉写 `p_sensitive` 报 schema cache「Could not find the function」，与 PGRST202 同族、易被误判成「函数不存在」）。
 - **清理已转出收件箱夹具 = 先 `fn_pending_reopen{p_id}` 后 `fn_pending_delete`**：`fn_pending_restore` 是软删回收站还原，对 resolve 态条目返回 ok 但不动 handled_as，随后 delete 仍被「已处理」守卫拒绝。
 - **模板拆分夹具正文须用 `[原大纲]` 字段行**：parser.js 对纯文本行归「未归属段落」、不成区块，夹具正文只写 `# 标题` + 纯文本会导致拆分只有节点、零 fn_block_create。
+
+
+## 十一、批次M9（F13 逐节点策略覆盖 / F22 备份提醒与提前 · 2026-12-13）
+
+本节回写自批次M9（施工线2·M9 导入导出搜索）。两条需求全部落在 `app/mod-b86.js`：**零 SQL、零 RLS、零 index.html 改动**；`app/app.js` 亦未改动（b86 早已在 `ZF_MOD_FILES` 注册，无需再加注册行）。
+
+### 11.1 结论与产物
+
+- M9-F13（逐节点策略覆盖）、M9-F22（备份提醒与提前）两条均已在 `app/mod-b86.js` 实现并本地冒烟全绿。
+- 冒烟脚本：`tools/smoke_b86m9.cjs`（本地 mock，11 项断言 T0~T10）；红控基线 `SMOKE_DIST=/tmp/dist_before`（把 HEAD 版 `app/mod-b86.js` 放回同一份 dist，其余文件不变）→ **T1/T2/T3/T4/T9 红，T5~T8/T10 绿**，判别力成立（红控失败项分别对应：旧实现把每一行都列成例外、旧实现把未动行的陈旧 strategy 写进 plan、旧实现的单一关闭键在服务端统计滞后时误复现提醒）。
+- SQL 门禁：本批所需 RPC（`fn_apply_import` / `fn_backup_full` / `fn_stats` / `fn_batch_list`）产库均已存在，**无需新增 SQL，也无探测降级项**。
+
+### 11.2 F13 逐节点策略覆盖：口径与新发现
+
+- **【新发现·关键】服务端只认整批 strategy**：`fn_apply_import(p_plan jsonb, p_bookmark boolean)` 只读 `p_plan->>'strategy'`（整批一个值），**没有逐行策略入参**。所以"给某一行单独指定策略"在服务端**不可能靠 plan 内单个 op 的 strategy 生效**，只能拆成多次 RPC 调用。b84 已有 `splitPlans(plan)`（按 `o.strategy || plan.strategy` 分组 → 每组一次 `fn_apply_import`），b86 的职责被收窄为：**把例外写回 `o.strategy`**，由 b84 拆批落库。改这一段时不要试图给服务端加参数（那是 SQL 范畴，本批不做）。
+- **例外定义（三条同时满足才算例外）**：① 该行有效策略 ≠ 有效全局默认；② 用户动过该行（touched）；或 ③ 该行与渲染基线 `select.defaultValue` 不同（differs）。**未动过且与全局一致的行永远跟随全局**，不计入例外——否则每行都会被列成"例外"，面板噪音且写入分批数量爆炸。判定唯一入口是 `exceptionList()`，面板计数与写入拆批都从它派生，**不要在渲染处另算一遍**。
+- **有效全局默认的取法**（`globalStrategy()`）：取 `#strategyOptions .strategy-option.active` 的文案，正则 `/填补/ → fill`、`/替换/ → replace`，其余 append；再叠加 BUG-089 规则——导入预览侧效开关的第 2 个（"替换模板涉及的区块"）未勾选 ⇒ 全局强制 append。**开关顺序固定**：rows[0]=书签、rows[1]=替换区块、rows[2]=快照（与 b84 `readStrategy(sw)` 同解）。改全局口径必须同时改 `globalStrategy()` 与 b84 的 `readStrategy(sw)`，否则 UI 显示与实际写入不一致。
+- **例外作用域 = 导入文本摘要**（`importDigest()`）：换导入文本即作废全部例外，避免上一份预览的例外串到下一份。
+- **写入时匹配口径**：按"编号+标题"文本键（`rowKeyOf` / `opKey`）优先唯一匹配；索引兜底**仅在 DOM 行数 == plan op 数时**启用（钩子 `window.ZF_B86_APPLY_PLAN_OVERRIDES(plan)`，由 b84 `doImportWrite()` 调用）。
+- **预览重绘不丢例外**：`applyOverridesToDom()` 在重绘后把例外值写回 select（**不派发 change**，避免把回填当成用户操作记成 touched）。
+- **全局切换时只同步未动过的行**：`syncUntouchedToGlobal()` 保留已动过的例外值不动。
+
+### 11.3 F22 备份提醒与提前：口径与新发现
+
+- **【新发现】备份计时必须双时钟**：服务端 `fn_stats` 返回的 `lastBackupAt`（权威）+ 本地 `b86.backup.at`（localStorage，经 `ZM.u.localSet` 实际落为 `zfmod.b86.backup.at`），**取较晚者**作为"上次备份时间"。原因：`fn_backup_full` 的统计落库与 `fn_stats` 读数之间存在滞后窗口，只信服务端会在刚备份完立刻复现提醒。
+- **阈值口径**：`BACKUP_DAYS = 7`，判定条件是 `days > 7`（"超过 7 天"）——**7 天整不弹，8 天才弹**。
+- **首次导入建议**：触发条件为"已导入过内容（`fn_batch_list` 有批次）且从未备份过"，**只提一次**；关闭键里首次建议单独打标（`firstImport`），与超期关闭互不吞掉——即"关闭超期提醒"不会把"建议先备份一次"一并压掉，反之亦然。
+- **关闭键按备份周期**：`b86.backup.dismiss` 存 `{overdueEpoch, firstImport}`；`overdueEpoch` 记的是"本次提醒所对应的上次备份时间"，一旦再次备份（本地时钟推进）或跨过该时间点，提醒会重新出现——**不是永久关闭**，符合"可关闭、不当次再弹"。
+- **备份成功打点**：`installBackupWatcher()` 包装 `ZM.api.API.backupFull`，成功后写本地时间并清掉关闭态——b84 与 b86 两条备份路径都会打点，不依赖某一个入口。
+- **横幅幂等**：`ensureBackupBanner()` 保证同一时刻只有一条横幅，first / overdue 两种文案分别对应两种触发。
+
+### 11.4 排错增补（本次实踩）
+
+- **puppeteer 同 URL 仅变 hash = same-document 导航**（沿用 §10.2）：live 复验必须先 `goto('about:blank')` 再进目标 hash，否则 `evaluateOnNewDocument` 不触发、页面 D 缓存不更新。
+- **`evaluateOnNewDocument` 也会在 `about:blank` 上执行**：opaque origin 下读 `localStorage` 直接抛 `SecurityError: Access is denied for this document`。写 session/localStorage 的注入代码必须 `try/catch` 包住，否则会伪装成"页面有 JS 异常"（本批 T10 曾因此误红一次）。
+- **mock 里 `fn_backup_full` 故意不回写 `fn_stats`**：这样才能验出"只信服务端时间戳"的实现缺陷；真实库无此滞后，但前端不应依赖该假设。
+
+### 11.5 自查清单
+
+- 改全局策略口径 → 同步 `globalStrategy()` 与 b84 `readStrategy(sw)`（两处，否则显示与写入分叉）。
+- 改例外定义 → 只改 `exceptionList()`，面板与拆批自然跟随。
+- 改备份计时/阈值 → 只改 `backupInfo()`（唯一时钟源）与 `BACKUP_DAYS`。
+- 改备份成功的打点 → `installBackupWatcher()` 包装点；若新增第三个备份入口，必须复用包装而不要新写一份打点。

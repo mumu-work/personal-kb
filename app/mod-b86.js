@@ -528,11 +528,23 @@
     if (P && P.hash) { try { return String(P.hash(t)); } catch (e) { /* 哈希不可用就退化成长度+前缀 */ } }
     return t.length + ':' + t.slice(0, 64);
   }
+  /* 全局默认策略：与 app.js zoImportStrategyNow()、b84 readStrategy(sw) 同口径
+     （含 BUG-089：关闭「替换模板涉及的区块」→ 强制 append） */
   function globalStrategy() {
     var active = q('#strategyOptions .strategy-option.active');
-    if (!active) return 'append';
-    var tx = active.textContent || '';
-    return /填补/.test(tx) ? 'fill' : /替换/.test(tx) ? 'replace' : 'append';
+    var tx = active ? String(active.textContent || '') : '';
+    var st = /填补/.test(tx) ? 'fill' : /替换/.test(tx) ? 'replace' : 'append';
+    var sw = qa('#importPreview .side-effect .switch-row input[type="checkbox"]');
+    if (sw.length) {
+      var replaceBlocks = sw[1] ? !!sw[1].checked : false;   /* b84 readStrategy 同解：第 2 个开关＝替换区块 */
+      if (!replaceBlocks) st = 'append';
+    }
+    return st;
+  }
+  /* 换了一次导入文本 → 上一轮的逐行例外全部作废（例外不跨导入串味） */
+  function stateRecs() {
+    if (state.strategy.digest && state.strategy.digest === importDigest()) return state.strategy;
+    return { byIndex: {}, byKey: {}, digest: '' };
   }
   function captureStrategy(e) {
     var el = e && e.target;
@@ -543,31 +555,65 @@
     if (isNaN(idx)) return;
     var tr = el.closest ? el.closest('tr[data-zf-plan-row]') : null;
     var key = rowKeyOf(tr);
-    state.strategy.byIndex[String(idx)] = { strategy: el.value, key: key };
+    var digest = importDigest();
+    if (state.strategy.digest && state.strategy.digest !== digest) {
+      state.strategy.byIndex = {};
+      state.strategy.byKey = {};
+    }
+    state.strategy.digest = digest;
+    state.strategy.byIndex[String(idx)] = { strategy: el.value, key: key, index: idx };
     if (key) state.strategy.byKey[key] = { strategy: el.value, index: idx };
-    state.strategy.digest = importDigest();
     renderStrategyPanel();
   }
-  function readDomStrategies() {
-    var out = { byIndex: {}, byKey: {} };
+  /* 例外汇总（M9-F13 口径）：一行算「例外」当且仅当它的策略确实不同于全局默认，
+     并且这一行被用户明确改过（或与渲染基线不同）。
+     没动过的行永远跟随全局默认 —— 全局默认改一次，未动过的行整体跟随，不被行里的旧值锁死。 */
+  function exceptionList() {
+    var out = [];
+    var st = stateRecs();
+    var g = globalStrategy();
     qa('#zfPlanEditor select[data-zf-plan-strategy]').forEach(function (sel) {
       var idx = parseInt(sel.getAttribute('data-zf-plan-strategy'), 10);
       if (isNaN(idx)) return;
       var tr = sel.closest ? sel.closest('tr[data-zf-plan-row]') : null;
       var key = rowKeyOf(tr);
-      out.byIndex[String(idx)] = { strategy: sel.value, key: key };
-      if (key) out.byKey[key] = { strategy: sel.value, index: idx };
+      var rec = st.byIndex[String(idx)] || (key ? st.byKey[key] : null);
+      var touched = !!rec;
+      var cur = String(sel.value || '');
+      var base = (sel.defaultValue != null && sel.defaultValue !== '') ? String(sel.defaultValue) : null;
+      /* DOM 被重绘过时（用户改的是 state 里的值），以 state 记录为准 */
+      var value = (touched && rec.strategy) ? String(rec.strategy) : cur;
+      if (!STRAT_LABEL[value]) return;
+      if (value === g) return;                 /* 与默认一致 → 不是例外 */
+      var differs = (base != null && cur !== base);
+      if (!touched && !differs) return;        /* 没动过 → 不是例外 */
+      out.push({ index: idx, key: key, strategy: value, global: g, touched: touched, base: base });
     });
     return out;
   }
-  function overrideMap() {
-    var dom = readDomStrategies();
-    var map = { byIndex: {}, byKey: {} };
-    Object.keys(state.strategy.byIndex).forEach(function (k) { map.byIndex[k] = state.strategy.byIndex[k]; });
-    Object.keys(state.strategy.byKey).forEach(function (k) { map.byKey[k] = state.strategy.byKey[k]; });
-    Object.keys(dom.byIndex).forEach(function (k) { map.byIndex[k] = dom.byIndex[k]; });
-    Object.keys(dom.byKey).forEach(function (k) { map.byKey[k] = dom.byKey[k]; });
-    return map;
+  function exceptionMap() {
+    var list = exceptionList();
+    var byIndex = {}, byKey = {}, keyCount = {};
+    list.forEach(function (e) {
+      byIndex[String(e.index)] = e;
+      if (e.key) { byKey[e.key] = e; keyCount[e.key] = (keyCount[e.key] || 0) + 1; }
+    });
+    return { list: list, byIndex: byIndex, byKey: byKey, keyCount: keyCount };
+  }
+  /* 全局默认变了 → 未改过的行整体跟随；例外行保持自己指定的策略 */
+  function syncUntouchedToGlobal() {
+    var g = globalStrategy();
+    var st = stateRecs();
+    qa('#zfPlanEditor select[data-zf-plan-strategy]').forEach(function (sel) {
+      var idx = parseInt(sel.getAttribute('data-zf-plan-strategy'), 10);
+      if (isNaN(idx)) return;
+      var tr = sel.closest ? sel.closest('tr[data-zf-plan-row]') : null;
+      var key = rowKeyOf(tr);
+      var rec = st.byIndex[String(idx)] || (key ? st.byKey[key] : null);
+      if (rec && rec.strategy) return;        /* 例外行不动 */
+      if (sel.value === g) return;
+      sel.value = g;                          /* 不派发 change：不算「用户改动」 */
+    });
   }
   function ensureStrategyPanel() {
     var host = q('#importPreview');
@@ -586,32 +632,30 @@
   function renderStrategyPanel() {
     var box = ensureStrategyPanel();
     if (!box) return;
-    var map = overrideMap();
-    var keys = Object.keys(map.byIndex);
-    if (!keys.length) {
-      var __b86h3 = '<div class="section-head"><div class="section-title"><h3>逐行策略（M9-F13）</h3>' +
-        '<small>全局策略只作默认值；这里改过的行会单独按自己的策略写入</small></div></div>' +
-        '<div>全局默认：<b>' + esc(STRAT_LABEL[globalStrategy()] || globalStrategy()) + '</b> ｜ 逐行例外：<b>0</b> 行' +
-        '（在「逐条预览」表的「策略」列改一行，这里就会列出来）</div>';
-      setBoxHtml(box, __b86h3);
+    var g = globalStrategy();
+    var map = exceptionMap();
+    var n = map.list.length;
+    var head = '<div class="section-head"><div class="section-title"><h3>逐节点策略覆盖（M9-F13）</h3>' +
+      '<small>全局策略只作默认值；个别节点可在「逐条预览」里单独指定（例外）</small></div></div>' +
+      '<div>全局默认：<b>' + esc(STRAT_LABEL[g] || g) + '</b> ｜ 逐节点例外：<b>' + n + '</b> 行</div>';
+    if (!n) {
+      setBoxHtml(box, head + '<div style="color:var(--muted,#6b7280)">' +
+        '（在「逐条预览」表的「策略」列改一行，这里就会列出来；没改的行跟随全局默认）</div>');
       return;
     }
-    var items = keys.map(function (k) {
-      var v = map.byIndex[k];
-      return '<li style="font-size:12px">第 ' + (parseInt(k, 10) + 1) + ' 行 · ' + esc(v.key || '(未命名行)') +
-        ' → <b>' + esc(STRAT_LABEL[v.strategy] || v.strategy) + '</b></li>';
+    var items = map.list.map(function (e) {
+      return '<li style="font-size:12px">第 ' + (e.index + 1) + ' 行 · ' + esc(e.key || '(未命名行)') +
+        ' → <b>' + esc(STRAT_LABEL[e.strategy] || e.strategy) + '</b>' +
+        (e.touched ? '' : '（在预览里直接改的）') + '</li>';
     }).join('');
-    var __b86h4 = '<div class="section-head"><div class="section-title"><h3>逐行策略（M9-F13）</h3>' +
-      '<small>全局策略只作默认值；这里改过的行会单独按自己的策略写入</small></div></div>' +
-      '<div>全局默认：<b>' + esc(STRAT_LABEL[globalStrategy()] || globalStrategy()) + '</b> ｜ 逐行例外：<b>' + keys.length + '</b> 行</div>' +
+    setBoxHtml(box, head +
       '<ul style="margin:6px 0 0;padding-left:18px">' + items + '</ul>' +
-      '<div style="color:var(--muted,#6b7280);margin-top:4px">写入时按策略分批提交：每批只带自己的那几行，逐行设定与执行结果一致。</div>';
-    setBoxHtml(box, __b86h4);
+      '<div style="color:var(--muted,#6b7280);margin-top:4px">确认写入时按策略分批提交：例外行单独成批（该批策略＝例外策略），其余行按全局默认成批。</div>');
   }
-  /* 预览重出后（DOM 重建），把之前逐行设定的策略回填到同名行 */
+  /* 预览重出后（DOM 重建），把用户设过的例外策略回填到对应行，让例外在预览里仍然看得见 */
   function applyOverridesToDom() {
-    var dom = readDomStrategies();
-    var same = state.strategy.digest && state.strategy.digest === importDigest();
+    var st = stateRecs();
+    var same = st.digest && st.digest === importDigest();
     if (!same) return 0;
     var n = 0;
     qa('#zfPlanEditor select[data-zf-plan-strategy]').forEach(function (sel) {
@@ -619,28 +663,35 @@
       if (isNaN(idx)) return;
       var tr = sel.closest ? sel.closest('tr[data-zf-plan-row]') : null;
       var key = rowKeyOf(tr);
-      var rec = state.strategy.byKey[key] || state.strategy.byIndex[String(idx)];
+      var rec = st.byIndex[String(idx)] || (key ? st.byKey[key] : null);
       if (!rec || !rec.strategy) return;
       if (sel.value === rec.strategy) return;
       sel.value = rec.strategy;
-      try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
       n++;
     });
     return n;
   }
-  /* b84 写库前的钩子：把逐行策略写回本次 plan，后续按单行策略分批写入 */
+  /* b84 写库前的钩子：把「逐节点例外」写回本次 plan。
+     服务端 fn_apply_import 只认整批策略（p_plan->>'strategy'），所以例外行由 b84 的 splitPlans
+     拆成独立批次、每批带自己的策略提交 —— 这里负责把例外正确落到对应行上。
+     匹配口径：先按文本键（编号＋标题，唯一时）匹配，键对不上再按行序兜底（且仅当行数一致）。 */
   window.ZF_B86_APPLY_PLAN_OVERRIDES = function (plan) {
     if (!plan || !plan.nodeOps) return [];
-    var map = overrideMap();
+    var map = exceptionMap();
     var ops = plan.nodeOps;
+    if (!map.list.length) { plan.__b86Strategy = []; return []; }
+    var domRows = qa('#zfPlanEditor select[data-zf-plan-strategy]').length;
+    var sameLen = domRows === ops.length;
     var applied = [];
     ops.forEach(function (o, i) {
       var key = opKey(o);
-      var rec = map.byKey[key] || map.byIndex[String(i)];
+      var rec = null, by = '';
+      if (key && map.keyCount[key] === 1) { rec = map.byKey[key]; by = 'key'; }
+      if (!rec && sameLen) { rec = map.byIndex[String(i)]; by = 'index'; }
       if (!rec || !rec.strategy) return;
       if (!STRAT_LABEL[rec.strategy]) return;   /* 只认 append / fill / replace 三种 */
       o.strategy = rec.strategy;
-      applied.push({ index: i, key: key, strategy: rec.strategy });
+      applied.push({ index: i, key: key, rowKey: rec.key, strategy: rec.strategy, by: by });
     });
     plan.__b86Strategy = applied;
     return applied;
@@ -649,17 +700,61 @@
 
   /* ============================================================
    * D · M9-F22 备份提醒与提前
-   * 超过 7 天没备份 → 顶部提示（只出一次、可关闭）；备份后计时重置；导入过但没备份 → 主动建议备份
+   * 口径（本批次写定，勿改口径）：
+   *  1) 备份时间 = 服务端 fn_stats.lastBackupAt 与本地 b86.backup.at 取「较晚者」；
+   *     本地值在每次成功备份后落一份（备份出口统一记账），服务端统计没跟上时也不会
+   *     「刚备份完又弹」。fn_stats.lastBackupAt 是数据字典字段（见手册附录 A）。
+   *  2) 超 7 天未备份 → 顶部提示一次；「知道了」按「上次备份时间戳」作周期键关掉本轮，
+   *     本轮不再弹（下次备份后周期重置，再次超期才重新提示）。
+   *  3) 首次导入成功后 → 主动建议先备份一次（一次性；备份后或确认后不再出现）。
    * ============================================================ */
+  var BK_AT = 'b86.backup.at';
+  var BK_DISMISS = 'b86.backup.dismiss';
+  function backupDismissState() {
+    var st = { overdueEpoch: null, firstImport: false };
+    var raw = lsGet(BK_DISMISS, null);
+    if (raw && typeof raw === 'object') {
+      st.overdueEpoch = raw.overdueEpoch == null ? null : String(raw.overdueEpoch);
+      st.firstImport = !!raw.firstImport;
+      return st;
+    }
+    /* 兼容旧口径：老版本把 epoch 存成了字符串 */
+    var legacy = lsGet('b86.backup.dismissed', null);
+    if (legacy && typeof legacy !== 'object') st.overdueEpoch = String(legacy);
+    return st;
+  }
+  function setBackupDismiss(st) {
+    lsSet(BK_DISMISS, st || { overdueEpoch: null, firstImport: false });
+  }
+  function laterAt(a, b) {
+    var ta = numTs(a), tb = numTs(b);
+    if (!isFinite(ta)) return isFinite(tb) ? b : null;
+    if (!isFinite(tb)) return a;
+    return tb >= ta ? b : a;
+  }
+  function recordBackupAt(r) {
+    var at = null;
+    if (r) at = r.at || r.backupAt || r.backedUpAt || r.created_at || r.createdAt || null;
+    if (!at) at = new Date().toISOString();
+    lsSet(BK_AT, at);
+    return at;
+  }
   function backupInfo() {
     var st = D().stats || {};
-    var at = fld(st, 'lastBackupAt') || fld(st, 'last_backup_at') || null;
+    var serverAt = fld(st, 'lastBackupAt') || fld(st, 'last_backup_at') || null;
+    var localAt = lsGet(BK_AT, null);
+    var at = laterAt(serverAt, localAt);
     var days = daysSince(at);
-    var imported = !!((D().batches && D().batches.length) || state.backup.sawReceipt || lsGet('b86.importSeen', false));
+    var d = D();
+    var imported = !!((d.batches && d.batches.length) || state.backup.sawReceipt || lsGet('b86.importSeen', false));
+    var hasContent = imported || !!(d.nodes && d.nodes.length) || !!(d.materials && d.materials.length) || !!(d.pending && d.pending.length);
     var epoch = at ? String(at) : 'never';
-    var overdue = (days == null) ? imported : days > BACKUP_DAYS;
     var firstImport = imported && days == null;
-    return { at: at, days: days, imported: imported, epoch: epoch, overdue: overdue, firstImport: firstImport };
+    var overdue = days == null ? !!hasContent : days > BACKUP_DAYS;
+    return {
+      at: at, serverAt: serverAt, localAt: localAt, days: days, imported: imported,
+      hasContent: !!hasContent, epoch: epoch, overdue: overdue, firstImport: firstImport
+    };
   }
   function backupBannerText(info) {
     if (info.firstImport) {
@@ -674,10 +769,12 @@
     var host = q('.content') || document.body;
     if (!host) return null;
     var info = backupInfo();
+    var d = backupDismissState();
     var box = q('#zfB86BackupBanner');
-    var dismissed = lsGet('b86.backup.dismissed', null);
-    var want = (info.overdue || info.firstImport) && String(dismissed) !== String(info.epoch);
-    if (!want) { if (box) box.remove(); return null; }
+    var kind = '';
+    if (info.firstImport && !d.firstImport) kind = 'first';        /* 首次导入建议：一次性 */
+    else if (info.overdue && d.overdueEpoch !== info.epoch) kind = 'overdue';  /* 超 7 天：本轮一次 */
+    if (!kind) { if (box) box.remove(); return null; }
     if (!box) {
       box = document.createElement('div');
       box.id = 'zfB86BackupBanner';
@@ -696,10 +793,37 @@
   }
   function dismissBackup() {
     var info = backupInfo();
-    lsSet('b86.backup.dismissed', info.epoch);
+    var d = backupDismissState();
+    if (info.firstImport && !d.firstImport) d.firstImport = true;   /* 首次建议只提一次 */
+    d.overdueEpoch = info.epoch;     /* 本轮（以上次备份时间为准）不再弹 */
+    setBackupDismiss(d);
     var box = q('#zfB86BackupBanner');
     if (box) box.remove();
     toast('已关闭本次备份提醒；下次备份后或超过 ' + BACKUP_DAYS + ' 天会重新提醒。');
+  }
+  /* 备份出口统一记账：b84 的「备份导出」按钮、b86 的提示条按钮都走 API.backupFull，
+     包装一层把备份时间落到本地（服务端统计没跟上时也能正确重置计时）。 */
+  function installBackupWatcher() {
+    var A = (ZM.api && ZM.api.API) || null;
+    if (!A || typeof A.backupFull !== 'function') return false;
+    if (A.backupFull.__b86watched) return true;
+    var orig = A.backupFull;
+    var wrapped = function () {
+      var p;
+      try { p = orig.apply(this, arguments); } catch (e) { return Promise.reject(e); }
+      return Promise.resolve(p).then(function (r) {
+        try {
+          recordBackupAt(r);
+          setBackupDismiss({ overdueEpoch: null, firstImport: false });   /* 新周期：清掉旧提醒键 */
+        } catch (e) { console.error(e); }
+        return r;
+      });
+    };
+    try {
+      wrapped.__b86watched = true;
+      A.backupFull = wrapped;
+    } catch (e) { console.error(e); return false; }
+    return true;
   }
   function doBackupNow(btn) {
     if (btn) { btn.disabled = true; btn.textContent = '备份中…'; }
@@ -714,7 +838,8 @@
       a.download = 'zhifan-backup-full-' + stamp + '.json';
       a.click();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
-      lsSet('b86.backup.dismissed', null);
+      recordBackupAt(r);                 /* 备份时间本地落一份（双时钟的另一半） */
+      setBackupDismiss({ overdueEpoch: null, firstImport: false });
       return api().refresh().then(function () {
         ensureBackupBanner();
         toast('完整备份已导出（' + ((r.manifest && r.manifest.tables) || []).length + ' 表清单），备份计时已重置。');
@@ -770,6 +895,24 @@
     } catch (err) { console.error('[mod-b86]', err); }
   });
   document.addEventListener('change', captureStrategy, true);
+  /* 全局默认变了（点策略按钮 / 改副作用开关）→ 未改过的行整体跟随，例外行保持自己的策略 */
+  function onGlobalStrategyMaybeChanged() {
+    setTimeout(function () {
+      try { syncUntouchedToGlobal(); renderStrategyPanel(); } catch (e) { console.error(e); }
+    }, 0);
+  }
+  document.addEventListener('click', function (e) {
+    var t = e && e.target && e.target.closest ? e.target.closest('#strategyOptions .strategy-option') : null;
+    if (!t) return;
+    onGlobalStrategyMaybeChanged();
+  }, true);
+  document.addEventListener('change', function (e) {
+    var t = e && e.target;
+    if (!t || !t.getAttribute || !t.getAttribute('type')) return;
+    if (String(t.getAttribute('type')) !== 'checkbox') return;
+    if (!t.closest || !t.closest('#importPreview .side-effect')) return;
+    onGlobalStrategyMaybeChanged();   /* BUG-089：关掉「替换区块」→ 全局强制 append */
+  }, true);
 
   /* ---------------- 巡检：按需注入，不重复挂 ---------------- */
   var lastSig = { strat: '', rows: -1 };
@@ -780,12 +923,14 @@
     try {
       ensureMatButtons();
       ensureAgingPanel();
+      installBackupWatcher();
       var pv = q('#importPreview');
       if (pv) {
         var rows = qa('#zfPlanEditor tr[data-zf-plan-row]').length;
         if (rows && rows !== lastSig.rows) { lastSig.rows = rows; applyOverridesToDom(); }
-        var sig = rows + '|' + globalStrategy() + '|' + Object.keys(overrideMap().byIndex).map(function (k) {
-          return k + ':' + overrideMap().byIndex[k].strategy;
+        var ex = exceptionMap();
+        var sig = rows + '|' + globalStrategy() + '|' + ex.list.map(function (e) {
+          return e.index + ':' + e.strategy;
         }).join(',');
         if (sig !== lastSig.strat) { lastSig.strat = sig; renderStrategyPanel(); }
       }
@@ -807,6 +952,9 @@
     version: 'b86',
     agingItems: agingItems,
     backupInfo: backupInfo,
+    backupDismissState: backupDismissState,
+    exceptionMap: exceptionMap,
+    globalStrategy: globalStrategy,
     state: state,
     applyOverrides: window.ZF_B86_APPLY_PLAN_OVERRIDES
   };
