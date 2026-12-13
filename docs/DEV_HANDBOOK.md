@@ -67,6 +67,7 @@
 - mod-b104 ｜ 104·M9-F36 ｜ 类型字典库侧落地：三处渲染同源（新增区块下拉/#relationType/字典面板接管）、改名不改存储值、停用启用、locked 禁删、本机自定义一次性并库 ｜ 节点页新增区块栏+建立关联弹窗 ｜ fn_type_keys/add/rename/set_disabled/delete（#36 探测，缺 SQL 零 DOM 改动回退 it21）。
 - mod-project ｜ 42·M6 ｜ 项目库主体 ｜ projects/project-detail 路由 ｜ fn_project_*+v_projects。
 - mod-b113 ｜ 113·M9-F30 ｜ 导入中心「AI 对话整理稿」未识别痕迹逐段三选一（剥离/转收件箱/保留为自定义区块）+ 原稿真留档 + 批次号反查 ｜ 导入页 #importPreview（运行时注入）+ #importBatchList 后处理 + 「AI 对话整理稿」页签（运行时接线） ｜ fn_apply_import（SB.rpc 层改写 p_plan）、fn_material_add、fn_search、读 v_materials。
+- mod-b121 ｜ 121·M7-F08/BUG-156 复测 ｜ 面试搜索态计数修正（包装 ivSearch 捕获 + #page-interviews observer，按去重 sessionId=场数/items.length=题数重写 #zoIvListCount，query 一致才覆盖）+ 状态流水计数守卫（render/筛选 change 后经门面重跑幂等 paintFlow/paintAll，data-b121-guard 标记） ｜ 面试复盘页 + 快照页流水/全部事件 ｜ 零 SQL（纯前端，fn_interview_search 既有）。
 
 ## 二、接口手册
 
@@ -78,6 +79,7 @@
 - SB.rpc(fn,args) ｜ 最底层 RPC；b94 在此注 p_expect_rev，业务走 ZF_API 不直调。
 - TemplateParser.parseTemplate(text) ｜ 模板文本→结构化解析。
 - ZF_EV.label/classify/flowRows/nodeName ｜ 事件渲染共用（it18 暴露，b75 复用）。
+- ZF_B121.fixIvCount/guardFlow/lastSearch ｜ 面试搜索计数修正与流水计数守卫探针（b121 暴露，冒烟用）。
 - ZF_REL52.save(obj) ｜ 关联保存统一入口（it14）。
 - ZF_B86_APPLY_PLAN_OVERRIDES(plan) ｜ 导入逐行策略钩子（b86 注册，b84 调用）。
 - ZF_M6 ｜ 项目库门面 openDetail/view/_state（m6/m6x 用）。
@@ -177,6 +179,8 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - 库函数包装做「先原逻辑后增强」时，原函数的提前 return 形态（如 alreadyPending 早退）会绕过增强——增强代码必须放在确认主操作成功之后，且早退分支要原样透传（SQL #40 §2 模式）。
 - 项目详情深链同 BUG-139 族：'#project-detail/<id>' 不在 routeTitles，被冻结外壳 popstate 兜回 dashboard 且 hash 已被改写；冒烟进详情页不能 goto hash 深链，走门面 window.ZF_M6.openDetail(pid)（应用内导航 pushState 不触发 popstate，批次114 实测）。
 - 红控脚本禁条件断言（HAS_NEW ? 新文案 : 旧文案）：断言随被测对象自适应，红控必绿、失去证伪力；特性断言无条件按新行为写，仅按环境变量（MODE on/off）分流，红控侧特性断言应全红、不变量（零 JS 异常/模块注册）两侧皆绿（批次114 教训）。
+- 修正闭包状态的计数/显示缺陷（ZO_M7 等 app.js 闭包变量模块不可达）：包装对应 API 方法捕获最近一次结果（ivSearch 模式）+ MutationObserver 监听静态宿主 section（#page-interviews 在 index.html 常驻，innerHTML 重绘不断 observer）+ DOM 信号判定状态（搜索态=「返回场次列表」按钮存在）；同一 API 有多调用点时（ivSearch 被全局搜索页 M9-F26b 同源调用）捕获须校验 query 与页面 h3 文本一致才覆盖，防跨页陈旧结果误写（批次121）。
+- QA 报「计数不更新」先现网多路径复测再动刀：批次121 流水计数缺陷在类型/节点/日期筛选+导航往返+b75 全部事件视图下实测均正确（it18 计数与行重绘同在 paintFlow 尾部，批次63 起即如此），未复现时不盲改原逻辑，加幂等重绘守卫（render/change 后经门面重跑 paintFlow/paintAll）消除残余时序可能，并在交付里如实披露未复现。
 
 - 面试深链兜回根因与纠偏模式（批次112，BUG-139）：冻结页 popstate 处理器拿 hash 当 route 走内部 navigate——'#interviews/q/<id>' 不在 routeTitles 被兜回 dashboard 且 pushState 改写 hash；**Chrome 对 location.hash 赋值与 history.back() 都是 popstate 先发、hashchange 后发**（tools/trace_b139_events.cjs 实测），冻结页重写后 location.hash 已丢原深链，但 hashchange 的 **e.newURL 仍携带原目标**——纠偏必须从 e.newURL 取 hash，且 ZF_M7.bootHash() 只读 location.hash，须先 history.replaceState 还原深链再重放（replaceState 不触发事件、无递归）。同一条深链须记忆去重（lastFixHash）：back 落回历史里的重复条目时让冻结页回退生效（→dashboard），否则返回键被纠偏顶回、看似失效；应用层真实导航（包装 navigate）到别处后清记忆，重进同链仍纠偏。'#interviews' 列表假空同根：内部 navigate 绕过 zoM7Init 包装，m7RenderList 从未调用。
 - BUG-173 登录卡残留根因（批次112）：boot() 末段 `nav('dashboard'); if (bootDeep) nav(bootDeep.slice(1));`——从 #lock 登录时 bootDeep='#lock'，登录成功后 boot 自己 nav('lock') 重入锁屏页。修法：navigate 包装「route==='lock' && !locked() && hasSession() → 改投 dashboard」（mod-b112 wrapNavigate）。另：冻结页 #unlockBtn 的 bubble 假 handler 看似会误导航 dashboard，实际被锁屏期 document capture 闸（GATE.on 时 stopPropagation）阻断、永不触发，无需处理。
