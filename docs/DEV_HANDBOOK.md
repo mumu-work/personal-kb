@@ -298,3 +298,4 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 6. SQL 版本链:schema_version 守卫+按版本链排序执行,单事务内可安全回滚
 7. 测试夹具:夹具自声明前缀+测前测后基线对账;夹具残留不当真 bug 去修
 8. 派单自带验收标准:每批写清「怎样算修好」,开发不猜、QA 不吵
+9. 包装未挂载≠缺陷(b136/BUG-238 回归实测 TR-808,2026-12-14 CP2):mod-m6 `function wrapProjectUpsert(` 仅 init 调一次,`ZF_API.projectUpsert` 未就绪即静默 return(探针 `API.projectUpsert.__zfM6x` 恒 false),本加载周期不再补挂;实际拦截由 mod-project `function submitForm(` 原生闸独立完成(与表单同生同灭、缺日期即拦、零 RPC,行为无损)。故链完成后包装未挂载≠缺陷,先确认原生闸在位再判;印证批135「原生闸为主、包装为兜底」
