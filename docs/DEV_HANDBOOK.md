@@ -237,7 +237,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - storage.* 禁直写 DELETE(protect_delete 拦 42501):删对象走 Storage API,DELETE 带 JSON body '{}'(sb.js deleteAvatar 范式)
 - RLS 全开;7 张零授权表不补表级授权,只补函数
 - p_expect_rev 未传由 b94 从 ZM.u.ext() 注入;冲突报「该内容已被另一处修改」;成功单点 resync,不可乐观 +1(save 早退不 bump)
-- 缺 SQL 探测降级(含批135 弹窗):PGRST202/404→置灰+明示+点击重探测;整窗替换不丢勾选(表单照常+#zfB91MergeDegraded 横幅+确认置灰,isMissingRpc 就地置灰不关窗);401≠函数缺失,探针须三态,鉴权错误留 null
+- 缺 SQL 探测降级(含批135 弹窗):PGRST202/404→置灰+明示+点击重探测;整窗替换不丢勾选(表单照常+#zfB91MergeDegraded 横幅+确认置灰,isMissingRpc 就地置灰不关窗);401≠缺失,探针三态留 null
 - 撞上限:进度按业务 key 落 progress.jsonl,下轮只处理差集;撞 HEAD:部署前重核远端 HEAD,不一致重定基线,禁旧基线覆盖
 - 事件委托:app.js document click capture(`}, true);`)命中即 stopPropagation→index.html 内联同元素 handler(#editNodeBtn) 是死代码;模块拦截器只挂 window(b95)
 - 冒烟环境:同 URL 只改 hash 不重载→p.reload() 或 about:blank 再 goto;登录后 pushState 回 #dashboard,重载前重带目标 hash;登录闸等 ZF_API/ZF_MOD/#lockEmailInput 就绪;后位探针 waitFor;9222 被占→9333;nohup/& 不真分离→run_detached.py 双 fork
@@ -261,9 +261,9 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - 复制目标候选=同模块节点去源子树:源为模块根/单节点模块时下拉只剩「（顶层）」属正确;断言按实际节点数
 - 冒烟零异常用基线白名单:既有 400/404(fn_node_bookmark_set/fn_link_delete/fn_type_keys)属历史行为,先在干净 origin/main 采非 2xx 作白名单
 - RPC 探测有 401 退避(批135):init 早于解锁首轮 probe 撞 401→留 null+nextTry 退避 30s;静止时 observer 不再 scan→probe 可长期 null;冒烟勿死等,显式 reprobe()
-- api.js 的 call 在 API 字面量外暴露(API.call = call 尾部赋值):grep `call:` 查不到≠没暴露,搜 API.call / ZF_API.call
-- 批次号撞名(批135 撞 M3-F17/BUG-206「批次一三五」):新模块命名先 grep 手册与 ZF_MOD_FILES 注释,撞了按缺陷号/需求号命名(如 mod-b224)
-- BUG-226~229 项目详情四缺陷(批139):①深链回落=boot 只特判 #interviews,navigate 对 project-detail/<id> 兜回 dashboard(DOM 已渲但 display:none)→boot 链外幂等重放 openDetail(锁屏/用户手势/hash 就位即停),mod-project 在 ZF_MOD_FILES 外注入(app.js 尾),目标 id 用 init 捕获/M6.view 兜底;②空态残留=m6x 横幅读 M6.detail,清残留须连 st.detail 置空,只摘 DOM 会被 observer 重注入;③横幅 deleted_at 优先判,已删除显删除态;④关联下拉 #zfM6LNode 滤 deleted_at(归档保留)
+- api.js 的 call 尾部赋值暴露(API.call=call):grep `call:` 查不到≠没暴露
+- 批次号撞名(批135 撞「批次一三五」):新模块命名先 grep 手册与注册表,撞了按缺陷号命名(如 mod-b224)
+- BUG-226~229 项目详情四缺陷(批139):①深链回落=boot 只特判 #interviews,navigate 对 project-detail/<id> 兜回 dashboard(DOM 已渲但 display:none)→boot 链外幂等重放 openDetail(锁屏/手势/就位即停),mod-project 在 ZF_MOD_FILES 外注入(app.js 尾),目标 id 用 init 捕获(boot 先于模块 eval 改 hash 时取 performance navigation entry 初始 URL)/M6.view 兜底;②空态残留=m6x 横幅读 M6.detail,清残留须连 st.detail 置空,只摘 DOM 会被 observer 重注入;③横幅 deleted_at 优先判,已删除显删除态,切回未删除项目须摘除删除态让 m6x 重建;④关联下拉 #zfM6LNode 滤 deleted_at(归档保留)
 
 ## 七、工程实践:一次通过率纪律
 

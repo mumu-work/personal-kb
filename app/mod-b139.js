@@ -65,6 +65,14 @@
   /* ================= ① BUG-226：深链接管重放 ================= */
   var TK = { until: Date.now() + 20000, userActed: false, busy: false, fired: 0, lastReason: '', initId: null };
   var m0 = String(location.hash || '').match(/^#project-detail\/([^?#]+)/);
+  if (!m0) {
+    /* boot 可能先于本模块 eval 把 hash 改写成 #dashboard(线上真实时序,红控 L2 抓到):
+       performance navigation entry 的 name = 文档初始 URL(含 fragment),据此兜底捕获 */
+    try {
+      var nav0 = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || null;
+      m0 = String((nav0 && nav0.name) || '').match(/#project-detail\/([^?#]+)/);
+    } catch (e) {}
+  }
   if (m0) { try { TK.initId = decodeURIComponent(m0[1]); } catch (e) { TK.initId = m0[1]; } }
 
   function curHashId() {
@@ -128,13 +136,13 @@
   }
 
   /* ================= ③ BUG-228：删除态横幅 ================= */
-  var B228 = { patched: 0, injected: 0 };
+  var B228 = { patched: 0, injected: 0, restored: 0 };
   var DELETED_STYLE = 'display:flex;align-items:center;gap:10px;padding:10px 14px;' +
     'border:1px solid rgba(164,34,26,.35);border-radius:12px;' +
     'background:rgba(164,34,26,.08);color:#a4221a;font-size:12px;margin-bottom:2px;flex-wrap:wrap';
   function deletedBannerHtml(p) {
     return '<span style="font-weight:600">🗑 项目已删除</span>' +
-      '<span>删除于 ' + esc(String(p.deleted_at).slice(0, 10)) + '</span>' +
+      '<span>删除于 ' + esc(String(p.deleted_at).slice(0, 10)) + '，</span>' +
       '<span style="flex:1"></span>' +
       '<span style="color:var(--muted,#7b8781);font-size:11px">30 天内可恢复；删除后两端关联一并失效</span>';
   }
@@ -162,6 +170,14 @@
         nb.innerHTML = deletedBannerHtml(p);
         host.insertBefore(nb, host.firstChild);
         B228.injected += 1;
+      }
+    } else {
+      /* 未删除项目：清掉本模块打过的删除态标记,让 m6x observer 按原口径重建横幅。
+         否则从已删除项目切到未删除归档项目时,被改写的 #zfM6xArchiveBanner 残留删除文案(线上红控 L4b 抓到) */
+      var own = q('#zfB139DeletedBanner', host);
+      if (own) { own.parentNode.removeChild(own); B228.restored += 1; }
+      if (banner && banner.getAttribute('data-b139-deleted') === '1') {
+        banner.parentNode.removeChild(banner); B228.restored += 1;
       }
     }
     /* 未删除的归档项目：保留 m6x 原「归档不失效」口径，不动 */
@@ -243,7 +259,7 @@
       return {
         takeover: { fired: TK.fired, lastReason: TK.lastReason, userActed: TK.userActed, initId: TK.initId, detailActive: detailActive(), hashId: curHashId() },
         cleared: CLR.cleared,
-        banner: { patched: B228.patched, injected: B228.injected },
+        banner: { patched: B228.patched, injected: B228.injected, restored: B228.restored },
         dropdown: { seen: D229.seen, filtered: D229.filtered }
       };
     }
