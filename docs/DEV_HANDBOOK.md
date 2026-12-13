@@ -222,6 +222,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - #35 快照清理(version_tombstones 软删+fn_version_delete/purge/retention_set/get+fn_version_list 过滤包装);#36 类型字典(type_dict PK(kind,value)+fn_type_keys/add/rename/set_disabled/delete+fn_backup_full 包装 manifest 带 schemaVersion/schema_version 双键)
 
 ## 四、排错手册
+- **a.current.moduleId 可能是占位/陈旧值**：全局搜索跨模块跳节点或演示态下 `a.current.moduleId` 不等于当前节点真实模块（实测为占位 UUID `a1b2c3d4-…`），此时 fn_node_create 带 parent 报 P0001「父节点不存在或不属于该模块」。凡以节点为父建子节点，moduleId 一律从 `A().D.nodes` 里该节点行的 `module_id` 取（mod-b91 nodeModuleId），不要用 `a.current.moduleId`。
 
 - 部署指纹核验用 `curl --compressed` 比 sha256:代理截断大响应,按字节数必误判
 - storage.* 系统表禁直写 DELETE(protect_delete 拦 42501,#23v1);对象删除走 Storage API,须 DELETE 带 JSON body '{}'(sb.js deleteAvatar 范式,无通用删除接口)
