@@ -11072,7 +11072,8 @@ window.ZF_M7 = {
     'm6x'                                      /* 批次九十一：M6-F07 产出物独立关联（前端卡片化+项目级引用预展，逐条独立追踪待 SQL #30）+ F09 盲区回写（localStorage 化待确认清单，跨设备同步待 SQL #31）+ F10 归档不失效（归档横幅+关联保留确认） */,
     'b91',                                      /* 批次九十一：M2-F06 跨层级拖拽 + M2-F07 复制节点或子树 + M3-F17 节点拆分（纯前端编排）+ M3-F18 节点合并（SQL #32 配套，缺 SQL 时优雅降级） */
     'b94',                                      /* 批次九十四：IT-09 乐观锁前端中央接管（SB.rpc 注入 p_expect_rev + 冲突提示「该内容已被另一处修改」不静默覆盖）+ IT-07 标签层级父子聚合与同义词钩子（SQL #33 配套，缺 SQL 时只读降级）；IT-10/IT-11 已上线仅验证 */
-    'b95'                                       /* 批次九十五：BUG-186 模块工具栏上下文漂移（页面服从 current 双闸：进模块页同源校验 + 治理按钮 window-capture 拦截校正重放）+ BUG-187 我的理解区块空态接管（hidden 观察转 BUG-033 空态，首次录入走 fn_block_create）；BUG-188 拖拽重接线在 mod-b91 内 */
+    'b95',                                      /* 批次九十五：BUG-186 模块工具栏上下文漂移（页面服从 current 双闸：进模块页同源校验 + 治理按钮 window-capture 拦截校正重放）+ BUG-187 我的理解区块空态接管（hidden 观察转 BUG-033 空态，首次录入走 fn_block_create）；BUG-188 拖拽重接线在 mod-b91 内 */
+    'b103'                                      /* 批次一〇三：M5-F11 快照清理真实现（卡片删除二次确认 fn_version_delete + 保留规则弹窗 fn_version_retention_set/fn_versions_purge，SQL #35 配套，缺 SQL 时置灰降级点按重探）+ BUG-177 快照手动/自动/里程碑筛选 chips 与里程碑徽标（模块隔离沿用 b74） */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';
