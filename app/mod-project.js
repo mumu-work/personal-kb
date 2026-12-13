@@ -552,6 +552,8 @@
       '<div class="modal-body"></div><div class="modal-foot"></div></div>';
     document.body.appendChild(el);
     el.addEventListener('click', function (e) {
+      /* 批次134 BUG-221：picker 挂起期命中遮罩的穿透点击不关弹窗（关闭按钮不受影响） */
+      if (e.target === el && pickerSuppress()) return;
       if (e.target === el || e.target.closest('[data-zf-m6-close]')) closeModal(id);
     });
     return el;
@@ -571,6 +573,15 @@
     el.hidden = false;
     var f = q('input, textarea, select', el);
     if (f) setTimeout(function () { try { f.focus(); } catch (e) {} }, 60);
+  }
+
+  /* 批次134 BUG-221：原生日期/时间 picker 气泡穿透点击守卫（状态机在 mod-core ZM.u）。
+     守卫未装载（旧缓存组合）时返回 false = 维持修复前行为 */
+  function pickerSuppress() {
+    try {
+      var U = window.ZF_MOD && window.ZF_MOD.u;
+      return !!(U && U.pickerSuppressClick && U.pickerSuppressClick());
+    } catch (e) { return false; }
   }
 
   function closeModal(id) {
@@ -1281,7 +1292,8 @@
         return;
       }
       var backdrop = t.classList && t.classList.contains('modal-backdrop') && t.id && t.id.indexOf('zfM6') === 0;
-      if (backdrop) { e.preventDefault(); t.hidden = true; }
+      /* 批次134 BUG-221：同上守卫（本监听器与守卫同在 document 捕获相位且注册更早，须在站内判） */
+      if (backdrop) { if (pickerSuppress()) return; e.preventDefault(); t.hidden = true; }
     }, true);
 
     document.addEventListener('keydown', function (e) {

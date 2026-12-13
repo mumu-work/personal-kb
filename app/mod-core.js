@@ -168,5 +168,39 @@
     return !st || (st.display !== 'none' && st.visibility !== 'hidden');
   };
 
+  /* ---------- 原生日期/时间选择器守卫（批次134 施工线1：BUG-221/BUG-215） ----------
+     背景：Chromium 原生 picker 气泡内的鼠标点击在部分环境（含 QA 自动化链路）会穿透
+     分发到气泡下方的页面元素；气泡溢出 .modal 边界时穿透点击命中 .modal-backdrop，
+     触发「外侧点击关闭」，弹窗连同已填字段一并丢失（复现取证见批次134 交付评论）。
+     机制：pointerdown 落在日期/时间输入框 → 挂起（picker 可能正在打开）；
+     该输入框 input/change（真实选取或键盘分段录入）、Escape/Enter/Tab 键、
+     或 pointerdown 落在弹窗内容区（.modal/.zfmod-modal 内）→ 解除。挂起期上限 5 分钟自然过期。
+     挂起期间命中 backdrop 的点击由 U.pickerSuppressClick() 判定（只读）；
+     遮罩/页面 pointerdown 在挂起中会在本事件序列结束后解除挂起（穿透点击即气泡关闭信号，
+     避免后续真实 backdrop 点击被连吃）。
+     真实浏览器下 picker 内点击不分发到页面、选取触发 change 解除，正常外侧点击关闭不受影响。 */
+  var PICKER = { armedAt: 0 };
+  var DATE_INPUT_SEL = 'input[type="date"],input[type="datetime-local"],input[type="month"],input[type="week"],input[type="time"]';
+  function isDateInput(t) { return !!(t && t.matches && t.matches(DATE_INPUT_SEL)); }
+  document.addEventListener('pointerdown', function (e) {
+    var t = e.target;
+    if (isDateInput(t)) { PICKER.armedAt = Date.now(); return; }
+    if (t && t.closest && t.closest('.modal, .zfmod-modal')) { PICKER.armedAt = 0; return; }
+    /* 落在遮罩/页面的点击且挂起中 = picker 穿透·关闭序列：本序列内保持挂起（同一次 click
+       可能依次触发捕获/冒泡多个关闭监听，须全部看到挂起态），序列结束后解除 */
+    if (PICKER.armedAt) setTimeout(function () { PICKER.armedAt = 0; }, 0);
+  }, true);
+  /* keydown 只在 Escape（放弃）/Enter（选定，随后 change 兜底）/Tab（移出关 picker）时解除；
+     数字键录入由下方 input 事件解除——picker 打开期间的方向键导航不应误解除 */
+  document.addEventListener('keydown', function (e) {
+    if (e && (e.key === 'Escape' || e.key === 'Enter' || e.key === 'Tab')) PICKER.armedAt = 0;
+  }, true);
+  document.addEventListener('input', function (e) { if (isDateInput(e.target)) PICKER.armedAt = 0; }, true);
+  document.addEventListener('change', function (e) { if (isDateInput(e.target)) PICKER.armedAt = 0; }, true);
+  U.pickerArmed = function () { return PICKER.armedAt > 0 && (Date.now() - PICKER.armedAt) < 300000; };
+  /* 外侧点击关闭判定专用：true = 本次点击视为 picker 气泡交互，调用方不得关弹窗。
+     只读不解除——解除由上方 pointerdown 的序列级 setTimeout 负责（同一事件多处咨询须一致） */
+  U.pickerSuppressClick = function () { return U.pickerArmed(); };
+
   ZM.define('core', { init: function () {} });
 })();
