@@ -1,12 +1,19 @@
-/* 批次九十一（b91）· 节点树核心操作四行（SQL #30 配套；拆分纯前端编排零新 SQL）
+/* 批次九十一（b91）· 节点树核心操作四行（SQL #32 配套，原头注「#30」系笔误；拆分纯前端编排零新 SQL）
    M2-F06 跨层级拖拽：树内拖拽 + 确认弹窗 + 移到顶层区；乐观锁三态；客户端预检 + 服务端循环防护；
         移动只改 parent_id——内部 ID 不变，关联端点不动天然双向可跳；原父节点子节点数相应减少
    M2-F07 复制节点或子树：fn_node_copy 两模式（structure 仅目录 / full 结构+内容）；副本全新内部 ID；
         dry-run 预检计划，编号重号时才要求重命名（无重号零打扰）
    M3-F17 节点拆分：块内选区浮动按钮 → 弹窗（标题/编号/预览）→ 文本守恒编排
         （createNode → createBlock → saveBlock 余文；源块最后写，失败只重不丢）
+        BUG-206（批次一三五修）：全选时「余下为空」，fn_block_save 拒存空正文（P0001）导致
+        子节点已建而原块原样保留（26+26≠26）。全选改走 fn_block_relocate 整块迁入子节点
+        （内容/格式/扩展属性逐字节随行，零重复零丢失）；部分选区富文本走 DOM 级拆分保格式
+        （克隆上 cloneContents+deleteContents，extract 顶层非块级节点包 <p> 归一），
+        纯文本保持原切片路径；守恒断言前置，不过则零写入中止
    M3-F18 节点合并：fn_node_merge 目标选择 + 保留区块勾选（默认全保留）+ 关联全量过户
         + 舍弃块进 blocks_trash + 源节点进回收站可查
+        SQL #32 未执行时降级=交互照常（选保留方/勾选区块可看可选）+ 确认按钮置灰
+        + 横幅「待后台更新后可用」+ 重新探测（批次一三五由整窗替换改为置灰形态）
    红线：写只走 fn_*；读走 D 缓存；不改 index.html；app.js 只加一行注册。 */
 (function () {
   'use strict';
@@ -63,7 +70,7 @@
     pendingMove: null,   /* {id, target|null} */
     copyCtx: null,       /* {src, pre} */
     mergeCtx: null,      /* {src} */
-    splitCtx: null       /* {blockId, nodeId, full, start, end, sel, type} */
+    splitCtx: null       /* {blockId, nodeId, full, start, end, sel, html, type, structured} */
   };
 
   function probe(key, rpc, params) {
@@ -82,7 +89,7 @@
   }
   function degradedHtml(key) {
     if (S.probe[key] === false) {
-      return '<div class="zf-b91-degraded">该操作的服务端数据层（SQL #30）尚未执行，当前不可用。' +
+      return '<div class="zf-b91-degraded">该操作的服务端数据层（SQL #32）尚未执行，当前不可用。' +
         '执行后点「重新探测」激活。<button type="button" class="btn small" data-b91-act="reprobe-' + key + '">重新探测</button></div>';
     }
     return '';
@@ -409,8 +416,10 @@
     S.splitCtx = {
       blockId: info.blockId, nodeId: A().current.nodeId,
       full: info.full, start: info.start, end: info.end,
+      html: info.blockEl.innerHTML,
       sel: info.full.slice(info.start, info.end),
-      type: srcBlock ? srcBlock.type : '我的理解'
+      type: srcBlock ? srcBlock.type : '我的理解',
+      structured: srcBlock ? isStructuredContent(srcBlock.content) : false
     };
   }
   function openSplitModal() {
@@ -423,10 +432,57 @@
       '<div class="zf-b91-preview">' + Uesc(preview) + '</div>' +
       '<div class="zf-b91-field"><label>新子节点标题</label><input type="text" id="zfB91SplitTitle" value="' + Uesc(dftTitle) + '"></div>' +
       '<div class="zf-b91-field"><label>编号（可空）</label><input type="text" id="zfB91SplitNumber" placeholder="如 3.1"></div>' +
-      '<p class="zf-b91-note">拆分后两段内容之和不丢字（拆出内容 + 原文余下 = 原文）；原节点内部 ID 不变，新子节点获得新内部 ID。</p>' +
+      '<p class="zf-b91-note">拆分后两段内容之和不丢字（拆出内容 + 原文余下 = 原文）；' +
+      '全部选中时整块内容（含格式）迁入子节点、原节点不再保留该区块；' +
+      '原节点内部 ID 不变，新子节点获得新内部 ID。</p>' +
       '<div class="zf-b91-actions"><button type="button" class="btn primary" data-b91-act="split-confirm">确认拆分</button>' +
       '<button type="button" class="btn" data-b91-act="split-cancel">取消</button></div>';
     UopenModal('zfB91Split', '节点拆分（选区出块）', body);
+  }
+  /* ---------- BUG-206 拆分辅助：格式感知的 DOM 级拆分 ---------- */
+  function isStructuredContent(content) {
+    /* 与 app.js zoRichRender 同口径：以白名单块级标签开头即富文本 */
+    return /^\s*<(p|h[1-6]|ul|ol|table|blockquote|pre|div|section)\b/i.test(String(content || ''));
+  }
+  function textOfHtml(html) {
+    var d = document.createElement('div'); d.innerHTML = String(html == null ? '' : html);
+    return d.textContent || '';
+  }
+  var BLOCK_WRAP_RE = /^(p|h[1-6]|ul|ol|table|blockquote|pre|div|section)$/;
+  function offsetPoint(root, target) {
+    /* 在 root 的文本节点序列里定位第 target 个字符（与 offsetIn 同一 textContent 口径） */
+    var walker = document.createTreeWalker(root, 4, null);
+    var acc = 0, n;
+    while ((n = walker.nextNode())) {
+      var len = (n.nodeValue || '').length;
+      if (acc + len >= target) return { node: n, offset: target - acc };
+      acc += len;
+    }
+    return null;
+  }
+  function htmlSplitParts(host, start, end) {
+    /* 在 host 克隆上拆分：extract=选区片段（顶层非块级节点包 <p> 归一，保证阅读面可识别），
+       rem=余下（保留原有块级结构）。文字守恒口径：textOf(sel)===选区原文 且 textOf(rem)===头+尾。 */
+    var box = document.createElement('div');
+    box.innerHTML = host.innerHTML;
+    var s = offsetPoint(box, start), e = offsetPoint(box, end);
+    if (!s || !e) return null;
+    var range = document.createRange();
+    try { range.setStart(s.node, s.offset); range.setEnd(e.node, e.offset); } catch (err) { return null; }
+    var frag = range.cloneContents();
+    range.deleteContents();
+    var rem = box.innerHTML;
+    var tmp = document.createElement('div'); tmp.appendChild(frag);
+    var out = document.createElement('div'); var para = null;
+    Array.prototype.forEach.call(tmp.childNodes, function (nd) {
+      var tag = nd.nodeType === 1 ? (nd.tagName || '').toLowerCase() : '';
+      if (tag && BLOCK_WRAP_RE.test(tag)) { out.appendChild(nd.cloneNode(true)); para = null; }
+      else {
+        if (!para) { para = document.createElement('p'); out.appendChild(para); }
+        para.appendChild(nd.cloneNode(true));
+      }
+    });
+    return { sel: out.innerHTML, rem: rem };
   }
   function doSplit() {
     var ctx = S.splitCtx; if (!ctx) { Uclose('zfB91Split'); return; }
@@ -437,28 +493,74 @@
     /* 文本守恒前置断言：区块内容在选区截取后不得被改动，否则中止（零写入） */
     var host = q('#page-knowledge .block-content[data-block-id="' + ctx.blockId + '"]');
     var nowFull = host ? (host.textContent || '') : null;
-    if (nowFull === null || nowFull !== ctx.full) {
+    var nowHtml = host ? host.innerHTML : null;
+    if (nowFull === null || nowFull !== ctx.full || nowHtml !== ctx.html) {
       toast('区块内容已变化，请重新选择后再拆分');
       Uclose('zfB91Split'); S.splitCtx = null; return;
     }
-    var head = ctx.full.slice(0, ctx.start), tail = ctx.full.slice(ctx.end);
-    if (head + ctx.sel + tail !== ctx.full) {
-      toast('文本守恒校验未通过，已中止（未写入任何内容）');
-      Uclose('zfB91Split'); S.splitCtx = null; return;
-    }
+    var remText = ctx.full.slice(0, ctx.start) + ctx.full.slice(ctx.end);
     var btn = q('#zfB91Split [data-b91-act="split-confirm"]');
     if (btn) { btn.disabled = true; btn.textContent = '拆分中…'; }
     var a = A();
     var newId = null;
-    /* 顺序：建节点 → 写拆出块 → 回写余文。任何一步失败都是「内容重复」而非「内容丢失」 */
+    /* 全选（余下为空）：BUG-206——fn_block_save 拒存空正文（P0001「区块内容不能为空」），
+       「清空原块」在服务端不存在此路径；改走 fn_block_relocate 把原块整体迁入新子节点，
+       内容（含格式与扩展属性）逐字节随行，契约 拆出+余下=原文 天然成立、零重复零丢失。 */
+    if (!remText.length) {
+      a.API.createNode({ moduleId: a.current.moduleId, parentId: ctx.nodeId, number: number || null, title: title, path: null })
+        .then(function (r) {
+          newId = r && (r.id || (r.node && r.node.id));
+          if (!newId) throw new Error('建节点返回缺少 id');
+          return a.API.blockRelocateTo(ctx.blockId, newId);
+        })
+        .then(function () {
+          Uclose('zfB91Split'); S.splitCtx = null;
+          toast('已拆分为子节点：整块内容（含格式）已迁入，原节点不再保留该区块');
+          a.refresh().then(function () { if (newId) a.openNode(newId); });
+        })
+        .catch(function (e) {
+          Uclose('zfB91Split');
+          if (newId) {
+            toast('拆分中断：子节点已建但区块未迁入，原块原样保留（无重复无丢失），请检查（' + errText(e) + '）');
+            S.splitCtx = null; a.refresh();
+          } else {
+            toast('拆分失败：' + errText(e) + '（原内容未改动）');
+            if (btn) { btn.disabled = false; btn.textContent = '确认拆分'; }
+          }
+        });
+      return;
+    }
+    /* 部分选区：守恒断言前置（不过零写入）；富文本走 DOM 级拆分保格式，纯文本走原切片路径 */
+    var selPart = ctx.sel, remPart = remText;
+    if (ctx.structured) {
+      var parts = htmlSplitParts(host, ctx.start, ctx.end);
+      /* 守恒口径：拆出段文字 === 选区原文 且 余下段文字 === 头部+尾部（中间选区 sel+rem 拼接≠原文，不能那样断） */
+      if (!parts || textOfHtml(parts.sel) !== ctx.sel || textOfHtml(parts.rem) !== remText) {
+        toast('文本守恒校验未通过，已中止（未写入任何内容）');
+        Uclose('zfB91Split'); S.splitCtx = null;
+        if (btn) { btn.disabled = false; btn.textContent = '确认拆分'; }
+        return;
+      }
+      selPart = parts.sel; remPart = parts.rem;
+    } else {
+      var head = ctx.full.slice(0, ctx.start), tail = ctx.full.slice(ctx.end);
+      if (head + ctx.sel + tail !== ctx.full) {
+        toast('文本守恒校验未通过，已中止（未写入任何内容）');
+        Uclose('zfB91Split'); S.splitCtx = null;
+        if (btn) { btn.disabled = false; btn.textContent = '确认拆分'; }
+        return;
+      }
+    }
+    /* 顺序：建节点 → 写拆出块 → 回写余文。任何一步失败都是「内容重复」而非「内容丢失」；
+       余文在此路径保证非空（全选已分流到 relocate），不会撞 fn_block_save 空正文守卫。 */
     a.API.createNode({ moduleId: a.current.moduleId, parentId: ctx.nodeId, number: number || null, title: title, path: null })
       .then(function (r) {
         newId = r && (r.id || (r.node && r.node.id));
         if (!newId) throw new Error('建节点返回缺少 id');
-        return a.API.createBlock(newId, { type: ctx.type, title: null, content: ctx.sel });
+        return a.API.createBlock(newId, { type: ctx.type, title: null, content: selPart });
       })
       .then(function () {
-        return a.API.saveBlock(ctx.blockId, head + tail);
+        return a.API.saveBlock(ctx.blockId, remPart);
       })
       .then(function () {
         Uclose('zfB91Split'); S.splitCtx = null;
@@ -496,8 +598,10 @@
       blkHtml = '<p class="zf-b91-note">当前节点没有正文区块。</p>';
     }
     var kids = subtreeCount(src);
-    var body = degradedHtml('merge') ||
-      ('<p>把 <b>' + Uesc(nodeLabelOf(src)) + '</b> 合并到：</p>' +
+    /* 批次一三五：降级形态由「整窗替换」改为「交互照常 + 横幅提示 + 确认按钮置灰」——
+       选保留方/勾选区块可看可选（F18 前置规划可用），写库动作待 SQL #32 执行后激活。 */
+    var body = '<div id="zfB91MergeDegraded"></div>' +
+      '<p>把 <b>' + Uesc(nodeLabelOf(src)) + '</b> 合并到：</p>' +
       '<div class="zf-b91-field"><label>保留方（合并后只留它）</label><select id="zfB91MergeTarget">' +
       copyTargetOptions(src, null).replace('（顶层）', '（请选择保留方）').replace('value=""', 'value="" disabled') + '</select></div>' +
       blkHtml +
@@ -505,15 +609,32 @@
       '原关联全部指向保留方（撞号/自环的关联标记失效不删行）；待连接/别名/资料/附件跟随；' +
       '被合并方进回收站，内部 ID 可查、30 天内可恢复。</p>' +
       '<div class="zf-b91-actions"><button type="button" class="btn primary" data-b91-act="merge-confirm">确认合并</button>' +
-      '<button type="button" class="btn" data-b91-act="merge-cancel">取消</button></div>');
+      '<button type="button" class="btn" data-b91-act="merge-cancel">取消</button></div>';
     UopenModal('zfB91Merge', '节点合并', body);
+    applyMergeDegraded();
     if (S.probe.merge == null) {
       probe('merge', 'fn_node_merge', { p_source: null, p_target: null, p_keep_blocks: null, p_expect_rev: null })
-        .then(function (ok) { if (!ok && q('#zfB91Merge')) openMergeModal(); });
+        .then(function () { if (q('#zfB91Merge')) applyMergeDegraded(); });
+    }
+  }
+  function applyMergeDegraded() {
+    /* 按 S.probe.merge 就地切换横幅与确认按钮态：false=横幅+置灰；true=清横幅+恢复可点 */
+    var host = q('#zfB91MergeDegraded');
+    var btn = q('#zfB91Merge [data-b91-act="merge-confirm"]');
+    if (S.probe.merge === false) {
+      if (host) host.innerHTML = degradedHtml('merge');
+      if (btn) { btn.disabled = true; btn.textContent = '确认合并'; btn.title = '待后台更新后可用（SQL #32 未执行）'; }
+    } else if (S.probe.merge === true) {
+      if (host) host.innerHTML = '';
+      if (btn) { btn.disabled = false; btn.textContent = '确认合并'; btn.title = ''; }
     }
   }
   function doMerge() {
     var ctx = S.mergeCtx; if (!ctx) { Uclose('zfB91Merge'); return; }
+    if (S.probe.merge === false) {
+      toast('服务端数据层（SQL #32）尚未执行，合并暂不可写库——执行后点「重新探测」激活');
+      return;
+    }
     var sel = q('#zfB91MergeTarget');
     var target = sel && sel.value ? sel.value : null;
     if (!target) { toast('请选择保留方节点'); if (sel) sel.focus(); return; }
@@ -540,7 +661,13 @@
       A().refresh().then(function () { A().openNode(target); });
     }, function (e) {
       var m = errText(e);
-      if (isMissingRpc(e)) { S.probe.merge = false; Uclose('zfB91Merge'); openMergeModal(); return; }
+      /* RPC 实跑才发现缺失：弹窗保持打开（用户选择不丢），就地切换为置灰待激活态 */
+      if (isMissingRpc(e)) {
+        S.probe.merge = false;
+        applyMergeDegraded();
+        toast('服务端数据层缺失（SQL #32 未执行），已切换为待激活状态');
+        return;
+      }
       Uclose('zfB91Merge'); S.mergeCtx = null;
       toast('合并失败：' + m);
       A().refresh();
@@ -612,8 +739,14 @@
         : key === 'copy' ? { p_node: null, p_target_parent: null, p_mode: 'full', p_renames: null, p_dry_run: true }
         : { p_source: null, p_target: null, p_keep_blocks: null, p_expect_rev: null };
       probe(key, rpc, params).then(function (ok) {
+        if (key === 'merge' && q('#zfB91Merge')) {
+          /* 合并弹窗保持打开：重新探测后就地切换降级/激活态，用户勾选与选择不丢失 */
+          applyMergeDegraded();
+          toast(ok ? '数据层已就绪，合并功能已激活' : '仍未检测到数据层（SQL #32 未执行）');
+          return;
+        }
         Uclose('zfB91Move'); Uclose('zfB91Copy'); Uclose('zfB91Merge');
-        toast(ok ? '数据层已就绪，功能已激活' : '仍未检测到数据层（SQL #30 未执行）');
+        toast(ok ? '数据层已就绪，功能已激活' : '仍未检测到数据层（SQL #32 未执行）');
       });
     }
   });

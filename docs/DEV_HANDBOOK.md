@@ -62,7 +62,7 @@
 - mod-b86｜M8-F09/F10/M9-F13/F22｜资料按模板拆目录/老化分流/导入逐行策略/备份提醒｜首页+资料页｜fn_material_link
 - mod-m6｜M6-F02/F11｜项目两日期必填闸门/自定义字段｜项目详情页｜fn_project_field_upsert/delete(#29 探测)
 - mod-m6x｜M6-F07/F09/F10 + 114 接线｜产出物/盲区面板(114 接线)｜项目详情页产出物区｜fn_project_deliverable_*/fn_project_blind_*(探测降级,无新 SQL)
-- mod-b91｜M2-F06/F07/M3-F17/F18｜节点拖拽/复制子树/选区拆分/合并过户｜模块页节点树｜fn_node_move★/copy★/merge★(#32;头注「#30」系笔误)
+- mod-b91｜M2-F06/F07/M3-F17/F18+BUG-206(批135)｜节点拖拽/复制子树/选区拆分(全选改走块整体迁移,富文本DOM级保格式,守恒断言前置)/合并过户(缺SQL时表单照常+确认置灰+横幅)｜模块页节点树｜fn_node_move★/copy★/merge★(#32;头注「#30」系笔误)+fn_block_relocate(全选拆分)
 - mod-b94｜IT-09/IT-07｜SB.rpc 乐观锁注入+冲突提示;标签层级树｜标签库头部"层级"｜fn_tag_parent_set(#33 探测)
 - mod-b104｜M9-F36｜三处渲染同源/改名不改存储值/停用启用/locked 禁删/本机自定义并库｜节点页新增区块栏+建立关联弹窗｜fn_type_*(#36 探测,缺 SQL 回退 it21)
 - mod-project｜M6｜项目库主体｜projects/project-detail 路由｜fn_project_*+v_projects
@@ -98,7 +98,7 @@
 - b77｜`define('b77'`｜`ZF_BT77 =`｜`function searchQuery`/`TEMPLATE_VERSION =`/`function initSearchHighlight`
 - b84｜`define('b84'`｜`ZF_B84 =`｜`function rebuildPlan`/`function doImportWrite`/`function onConfirmImport`
 - b86｜`define('b86'`｜`ZF_B86_INFO`｜`AGING_DAYS =`/`function renderStrategyPanel`/`function openAgingModal`
-- b91｜`define('b91'`｜`ZF_B91 =`｜`function renderCopyPlan`/`function openMoveConfirm`/`function openMergeModal`
+- b91｜`define('b91'`｜`ZF_B91 =`｜`function renderCopyPlan`/`function openMoveConfirm`/`function openMergeModal`/`function doSplit`/`function htmlSplitParts`/`function applyMergeDegraded`
 - b94｜`define('b94'`｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`
 - b95｜`define('b95'`｜`ZF_B95 =`｜`syncCheck =`/`function curMod`/`function pageModuleTitle`
 - core｜`'core'`｜无｜`function q(`/`function qa`/`function one`
@@ -232,6 +232,8 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - fn_pending_reopen 对已撤回重放不报错:200 返回 {ok:false,reopened:false,alreadyPending:true}(条目不存在才 P0001)→只看「没抛错」会把回滚当成功,须读返回体
 - 收件箱转出三出口(转补充/新建节点/存资料)pending_items.handled_as 恒 resolve:mode/blockId/nodeId/materialId 只在 events(action=pending_convert) 的 detail→撤销转出须读事件留痕
 - fn_block_delete 是移动式删除:blocks 行删、blocks_trash 落一行;blocks 无 deleted_at,「区块还在不在」=blocks 有无此行。fn_node_trash 是软删(nodes.deleted_at),已回收抛 P0001→判存活看 deleted_at is null(SQL #40 alreadyGone 即此)
+- fn_block_save 拒存空正文(产库实测 P0001「区块内容不能为空…确需清空请用『删除区块』」,批135 探测):「清空区块」服务端无此路径——整块迁走用 fn_block_relocate、整块不要了用 fn_block_delete;选区拆分「全选」场景 head+tail='' 走 saveBlock('') 必失败→子节点已建+原块原样保留=内容重复(BUG-206 根因);修法=全选分流 relocate(内容/格式/extra 逐字节随行),部分选区富文本 DOM 级拆分(cloneContents+deleteContents,extract 顶层非块级包 <p> 归一),守恒断言(textOfHtml(sel)+textOfHtml(rem)===原文)前置零写入中止
+- 缺 SQL 降级弹窗形态(批135 起合并弹窗改用):整窗替换(degradedHtml||form)会丢用户已做的勾选/选择——改「表单照常渲染+#zfB91MergeDegraded 横幅宿主+确认按钮置灰(title 带原因)」;RPC 实跑才发现缺失(isMissingRpc)时弹窗保持打开就地置灰、不 Uclose 重开;重新探测命中后 applyMergeDegraded() 就地激活,选择不丢
 - 单场总结无列可复用(批134 取证):v_interview_sessions/interview_sessions 均无 summary/预留 JSONB,fn_interview_upsert_session 对未知键静默忽略(传 review_summary 返 200 不落库)→只能新列;缺列探测 PGRST205(视图)/PGRST202(函数),前端先本机暂存并明示,SQL 执行后重存一次即入库
 - session 保存早退(批134):m7SaveSession「字段全无改动→没有改动,未提交」会吞掉「只改总结/只改标签」→仅编辑态+11 字段逐字未变+总结或标签有差量+三必填合法时,用 window 捕获拦 save-session 自行落库关窗,其余一律放行给 app.js(不复刻其校验);字段有改动的路径包装 ivUpsertSession,原 upsert resolve 后再写总结/标签,确保 app.js 自己的 .then→m7Load 能拉到新标签
 - 库函数包装"先原逻辑后增强"时,原函数提前 return(如 alreadyPending 早退)会绕过增强→增强代码放在确认主操作成功之后,早退分支原样透传(SQL #40 §2)
