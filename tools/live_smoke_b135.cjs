@@ -72,10 +72,10 @@ const FIX1 = '一二三四五六七八九十一二三四五六七八九一二三
     /* L2 夹具：模块 + 节点 N1（含 B1=26字「我的理解」）+ 节点 N2（含 B2，供合并弹窗勾选） */
     const fx = await p.evaluate(async (fix1) => {
       const A = window.ZF_MOD.api.API || window.ZF_API;
-      const m = await A.createModule('批135验收夹具C-可删', 'live smoke b135');
-      const n1 = await A.createNode({ moduleId: m.id, title: '批135C拆分源节点', number: 'B135-1' });
+      const m = await A.createModule('批135验收夹具F-可删', 'live smoke b135');
+      const n1 = await A.createNode({ moduleId: m.id, title: '批135F拆分源节点', number: 'B135-1' });
       const b1 = await A.createBlock(n1.id, { type: '我的理解', title: null, content: fix1 });
-      const n2 = await A.createNode({ moduleId: m.id, title: '批135C合并源节点', number: 'B135-2' });
+      const n2 = await A.createNode({ moduleId: m.id, title: '批135F合并源节点', number: 'B135-2' });
       const b2 = await A.createBlock(n2.id, { type: '问答对', title: null, content: '合并勾选块内容甲乙丙' });
       return { mid: m.id, n1: n1.id, b1: (b1.id || (b1.block && b1.block.id)), n2: n2.id, b2: (b2.id || (b2.block && b2.block.id)) };
     }, FIX1);
