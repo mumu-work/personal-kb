@@ -22,7 +22,20 @@
              资料卡加「编辑资料」，保存前同样显示影响节点数。库侧缺 fn_material_update（未执行），
              保存时如实提示「接口未就绪，本次未写入」，不假装保存成功。
    纪律：只读 v_* 与 fn_*，零表直写；index.html 零改动；app.js 只加一行 import（'b76'）。
-   命名空间 b76 独立，与批次七十四（b74）、批次七十二（it22）等互不串扰。 */
+   命名空间 b76 独立，与批次七十四（b74）、批次七十二（it22）等互不串扰。
+
+   批次一一五补丁（QA 批次107 在 M8-F02 测出两缺陷）：
+     - 缺陷①「撤回不回滚区块」：撤回链此前是前端三步串行（reopen → blockDelete/trashNode
+       → event_add），任何一步断链就留下「条目回箱、内容残留」的悬挂态，toast 仍称
+       「新建内容已撤销」。修复 = SQL #40 把回滚收进 fn_pending_reopen 同事务
+       （红线13 包装），前端按返回体 rolledBack 停掉分步调用；旧库（无 rolledBack）
+       保持既有分步链兼容。
+     - 缺陷②「撤回结果与提示颠倒」：库侧 reopen 对已是待确认的条目返 HTTP 200
+       {alreadyPending:true}（非异常），旧前端不看返回体，二次撤回走到 trashNode
+       已回收节点抛 P0001，被包装成「撤销失败」。修复 = ① 返回体逐字段判定：
+       alreadyPending → 准确提示「该条目此前已撤回，已在收件箱」并停手；
+       ② 台账行按 reopen/pending_undo 留痕标记「已撤回」置灰禁点（去向可见，
+       物理上杜绝二次撤回）；③ 撤回失败路径也刷新，条目真实状态立即可见。 */
 (function () {
   'use strict';
   var ZM = window.ZF_MOD; if (!ZM || !ZM.define) return;
@@ -303,13 +316,16 @@
     API().read('v_events', 'select=*&object_type=eq.pending&order=created_at.desc&limit=80').then(function (rows) {
       rows = (rows && rows.items) || rows || [];
       var keep = [];
+      var withdrawn = {};  /* 批次115：reopen/pending_undo 留痕 = 已撤回，台账行置灰禁点 */
       rows.forEach(function (r) {
         if (!r) return;
         var act = r.action || '';
+        if (act === 'reopen' || act === 'pending_undo') { withdrawn[r.object_id] = true; return; }
         if (act !== 'pending_convert' && act !== 'pending_material') return;
         keep.push(r);
       });
-      var sig = keep.map(function (r) { return r.id + ':' + r.action + ':' + (r.created_at || ''); }).join('|');
+      var sig = keep.map(function (r) { return r.id + ':' + r.action + ':' + (r.created_at || ''); }).join('|')
+        + '#' + Object.keys(withdrawn).length;
       if (!force && sig === state.ledgerSig) return;
       state.ledgerSig = sig;
       list.innerHTML = '';
@@ -322,11 +338,12 @@
       }
       keep.forEach(function (r) {
         var det = parseDetail(r.detail);
+        var isDone = !!withdrawn[r.object_id];
         var row = document.createElement('div');
         row.className = 'zf-b76-lg-row';
         var bd = document.createElement('span');
-        bd.className = 'badge green';
-        bd.textContent = '已处理';
+        bd.className = isDone ? 'badge' : 'badge green';
+        bd.textContent = isDone ? '已撤回' : '已处理';
         row.appendChild(bd);
         var main = document.createElement('div');
         main.className = 'zf-b76-lg-main';
@@ -346,19 +363,39 @@
         var b = document.createElement('button');
         b.type = 'button';
         b.className = 'btn btn-sm';
-        b.setAttribute('data-b76-act', 'undo');
-        b.setAttribute('data-b76-pid', r.object_id || '');
-        b.setAttribute('data-b76-mode', det.mode || '');
-        b.setAttribute('data-b76-node', det.nodeId || '');
-        b.setAttribute('data-b76-block', det.blockId || '');
-        b.setAttribute('data-b76-material', det.materialId || '');
-        b.textContent = '撤回';
+        if (isDone) {
+          /* 批次115：已撤回的行禁点——撤回结果在台账留痕可见，杜绝二次撤回误报 */
+          b.disabled = true;
+          b.textContent = '已撤回';
+        } else {
+          b.setAttribute('data-b76-act', 'undo');
+          b.setAttribute('data-b76-pid', r.object_id || '');
+          b.setAttribute('data-b76-mode', det.mode || '');
+          b.setAttribute('data-b76-node', det.nodeId || '');
+          b.setAttribute('data-b76-block', det.blockId || '');
+          b.setAttribute('data-b76-material', det.materialId || '');
+          b.textContent = '撤回';
+        }
         row.appendChild(b);
         list.appendChild(row);
       });
     }).catch(function (e) {
       setText(list, '转出记录读取失败：' + errText(e));
     });
+  }
+
+  /* 批次115：撤回 toast 以库侧返回体为唯一权威（修复 QA 缺陷②「成功报失败」）。
+     rolledBack 是 SQL #40 包装函数追加的回滚结果；旧库（无此键）走既有分步链。 */
+  function undoToast(mode, rolled) {
+    if (mode === 'material' || (rolled && rolled.mode === 'material')) {
+      return '已撤回：条目回到收件箱（资料副本仍在资料库，库侧无删除接口）';
+    }
+    if (!rolled) return '已撤回：新建内容已撤销，条目回到收件箱';
+    if (rolled.node === 'rolledBack') return '已撤回：新建节点已送入回收站，条目回到收件箱';
+    if (rolled.node === 'alreadyGone') return '已撤回：条目回到收件箱（节点此前已在回收站）';
+    if (rolled.block === 'rolledBack') return '已撤回：补充内容已撤销进回收站，条目回到收件箱';
+    if (rolled.block === 'alreadyGone') return '已撤回：条目回到收件箱（补充内容此前已不在）';
+    return '已撤回：条目回到收件箱（未找到可撤销的转出内容）';
   }
 
   function doUndo(btn) {
@@ -371,37 +408,59 @@
     btn.disabled = true;
     /* 顺序很重要：先让条目回到收件箱（fn_pending_reopen），再撤掉已建的内容。
        反过来的话，一旦 reopen 失败（权限 / 条目不存在），已建的节点或区块已经被删掉，
-       会留下「内容没了、条目也没回来」的悬挂态。 */
+       会留下「内容没了、条目也没回来」的悬挂态。
+       批次115：返回体逐字段判定——alreadyPending（二次撤回）直接给准确提示并停手，
+       不再误伤已回收节点；SQL #40 执行后库侧已同事务回滚（rolledBack），
+       前端不再分步调用，原子性由库保证。 */
     var reopened = false;
+    var rolled = null;
     API().call('fn_pending_reopen', { p_id: pid })
-      .then(function () {
+      .then(function (res) {
+        if (res && res.alreadyPending) {
+          var done = { __b76Handled: true };
+          toast('该条目此前已撤回，已在收件箱');
+          state.ledgerSig = '';
+          api().refresh();
+          throw done;
+        }
+        if (res && res.reopened === false) {
+          throw new Error('库侧未确认撤回（条目状态异常）');
+        }
         reopened = true;
+        rolled = (res && res.rolledBack) || null;
         var p = Promise.resolve();
-        if (mode === 'block' && blockId) {
-          p = p.then(function () { return API().blockDelete(blockId); });
-        } else if (mode === 'node' && nodeId) {
-          p = p.then(function () { return API().trashNode(nodeId); });
+        if (!rolled) {
+          /* SQL #40 未执行的旧库：保持既有分步回滚链（原子性缺口由 SQL #40 根治） */
+          if (mode === 'block' && blockId) {
+            p = p.then(function () { return API().blockDelete(blockId); });
+          } else if (mode === 'node' && nodeId) {
+            p = p.then(function () { return API().trashNode(nodeId); });
+          }
         }
         return p;
       })
       .then(function () {
         return API().call('fn_event_add', {
           p_action: 'pending_undo', p_object: 'pending', p_id: pid,
-          p_detail: { mode: mode, nodeId: nodeId, blockId: blockId, materialId: materialId, at: new Date().toISOString() }
+          p_detail: { mode: mode, nodeId: nodeId, blockId: blockId, materialId: materialId,
+                      rolledBack: rolled, at: new Date().toISOString() }
         });
       })
       .then(function () {
-        toast(mode === 'material'
-          ? '已撤回：条目回到收件箱（资料副本仍在资料库，库侧无删除接口）'
-          : '已撤回：新建内容已撤销，条目回到收件箱');
+        toast(undoToast(mode, rolled));
         state.ledgerSig = '';
         return api().refresh();
       })
       .catch(function (e) {
+        if (e && e.__b76Handled) return;
         btn.disabled = false;
         toast(reopened
           ? '条目已回到收件箱，但新建内容撤销失败：' + errText(e)
           : '撤回失败：' + errText(e));
+        /* 批次115：失败也刷新——让条目真实去处（回箱/台账标记）立即可见，
+           不再靠用户猜（QA 缺陷②「条目去向不可见」）。 */
+        state.ledgerSig = '';
+        api().refresh();
       });
   }
 

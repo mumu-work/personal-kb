@@ -56,7 +56,7 @@
 - mod-it23 ｜ 73·M4-F08~F11 ｜ 失效标红、可信度筛选、去重三选、附加信息（verdict 待 #27） ｜ 关系页 ｜ fn_relation_*。
 - mod-b74 ｜ 74·M5-F04/M1-F11/M5-F08 ｜ 书签互斥、空态模板、快照筛选 ｜ 节点页书签按钮 ｜ fn_node_bookmark_set（#26 探测）。
 - mod-b75 ｜ 75·M2-F10/M5-F12 ｜ 模块改名/归档影响预演、事件流水 ｜ 快照页页签切换 ｜ fn_module_impact。
-- mod-b76 ｜ 76·M8-F02/F07/M9-F03/F07 ｜ 收件箱三出口可撤回、导入微调、资料编辑提示 ｜ 收件箱+资料卡 ｜ fn_material_add/update（#28 探测）。
+- mod-b76 ｜ 76·M8-F02/F07/M9-F03/F07 ｜ 收件箱三出口可撤回、导入微调、资料编辑提示 ｜ 收件箱+资料卡 ｜ fn_material_add/update（#28 探测）；批次115：撤回看 fn_pending_reopen 返回体逐字段判定（alreadyPending 拦截不误伤、rolledBack 在库侧已原子回滚则前端不再分步调 blockDelete/trashNode）、toast 对齐 rolledBack 真实结果、转出记录台账按 reopen/pending_undo 留痕标「已撤回」禁点（条目去向可见）、失败路径也刷新。
 - mod-b77 ｜ 77·M9-F26/F35 ｜ 搜索高亮+定位命中区块；导出模板版本行 v2 ｜ 搜索页+数据页导出 ｜ 只读。
 - mod-b84 ｜ 84·BUG-184/182/185 ｜ 导入确认横幅接管、镜像防双写、备份+恢复预检对账 ｜ 导入页+数据页 ｜ fn_apply_import、fn_backup_full、fn_create_version。
 - mod-b86 ｜ 86·M8-F09/F10/M9-F13/F22 ｜ 资料按模板拆目录、老化分流、导入逐行策略、备份提醒 ｜ 首页+资料页 ｜ fn_material_link。
@@ -149,6 +149,7 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - #13/#15v2 函数批+source_page；#14 面试库；#16 复习（review_log+nodes 6 列）；#17 项目库；#18 导出脱敏；#19 items/render_mode/source_anchor+node_role+v_block_ext/v_node_ext；#20 rev 乐观锁（zf_rev_bump+15 写函数 p_expect_rev）；#21 v3 授权整改。
 - #22 pending_links.extra+fn_link_create；#23 v2 附件体系（4 列+桶+策略）；#24 confidence/meta+fn_link_delete；#25 fn_block_source_set；#26 fn_node_bookmark_set；#27 关联三视图（v_relations 扩 dimension/verdict/note_updated_at）；#28 fn_material_update；#29 fn_project_field_*；#30/31/33 未执行（产出物/盲区跨设备/标签父级）；#32 fn_node_move/copy/merge。
 - #35 快照清理（version_tombstones 软删+fn_version_delete/purge/retention_set/get+fn_version_list 过滤包装）；#36 类型字典（type_dict PK(kind,value)+fn_type_keys/add/rename/set_disabled/delete+fn_backup_full 包装 manifest 直带 schemaVersion/schema_version 双键）。
+- #37 fn_material_split 批量血缘幂等重建（四参，p_note 末位默认）；#38 fn_test_age_pending_item 测试时间回填；#39 fn_material_delete 资料删除（owner 校验+p_confirm 逐字确认+幂等 already）；#40 fn_pending_reopen 原子回滚包装（红线13 模式：原名改 _bak40+同签名包装，先调 _bak 再按最新 pending_convert/pending_material 留痕同事务回滚——block→fn_block_delete、node→fn_node_trash、material 跳过，返回 rolledBack 明细；幂等重放 alreadyPending 原样透传）。
 
 ## 四、排错手册
 
@@ -169,3 +170,7 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - 类型字典三处渲染接管（mod-b104 模式）：#zfNewBlockType 靠注册表钩序（后注册模块的 render/zf:node-open 钩子在 it21 paintTypeBar 之后执行，直接覆盖重建）；#relationType 是 index.html 冻结静态 option，运行时按字典重建+MutationObserver 盯弹窗 hidden；接管 it21 的 data-it21-act="dict-open" 用 window capture 拦截（b95 模式），未就绪时单次放行（bypass 标记+el.click() 重放）回退 it21 本机面板。
 - 幂等补丁的自检断言须区分首跑/重跑：播种类断言（如 display=value）只在 bump 首跑成立；重跑时用户已改名/已停用属合法状态，断言撞合法态即整份回滚（b36 S2 实测教训）——用临时状态表的 bump 标志门控。
 - 冒烟切降级态：同 URL p.goto 不触发重载（hash 同），必须 p.reload() 才是干净的首载降级路径；切换 DEG 后不重载则探针/缓存全在旧态。
+- fn_pending_reopen 对已撤回条目重放**不报错**：HTTP 200 返回 {ok:false,reopened:false,alreadyPending:true}（条目不存在才抛 P0001）——调用方只看「没抛错」就会把后续回滚当成功执行（QA 批次107 缺陷②「成功报失败」根因），必须逐字段读返回体。
+- 收件箱转出三出口（转补充/新建节点/存资料）的 pending_items.handled_as 恒为 'resolve'：mode/blockId/nodeId/materialId 只存在 events(action='pending_convert') 的 detail 里；任何要「撤销转出」的逻辑（库侧或前端）必须读事件留痕，不能指望 pending_items 列。
+- fn_block_delete 是**移动式**删除：blocks 行删、blocks_trash 全量载荷落一行；blocks 表没有 deleted_at，「区块还在不在」= blocks 里还有没有这行。fn_node_trash 是软删（nodes.deleted_at），对已回收节点抛 P0001「节点不存在或已在回收站： <id>」——判节点存活看 deleted_at is null，包装函数调它前必须先查，否则二次撤回撞异常（SQL #40 的 alreadyGone 分支即此）。
+- 库函数包装做「先原逻辑后增强」时，原函数的提前 return 形态（如 alreadyPending 早退）会绕过增强——增强代码必须放在确认主操作成功之后，且早退分支要原样透传（SQL #40 §2 模式）。
