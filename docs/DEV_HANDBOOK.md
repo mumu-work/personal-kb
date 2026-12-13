@@ -277,6 +277,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-237(批144):onGesture 加 isTrusted 闸;boot 深链取 performance entry 初始 URL(实时 hash 已被推成 #lock)
 - BUG-221/234 picker 穿透误关:date input pointerdown 挂起守卫,解除=外侧 click 派发完成后;b134x 挡不住更早捕获→mod-project 文件内接;非 M6 弹窗在 mod-core(U.pickerBackdropGuard)
 - BUG-233(批142):openMoveConfirm 一律三态置灰(预览+#zfB91MoveGate 横幅+确认/取消);doMove 失败分三支(isAuthErr 不关窗/isMissingRpc 就地置灰/其余关窗);改内部态必须 publishState
+- openForm 预填依赖 loadDetail 完成(批134):`openForm(id)` 只从 `M6.detail.project`(id 相符时)或 `M6.rows` 取行,脚本直调 openForm 若早于 loadDetail 落地→p=null→表单按空对象预填,一次编辑看似被吞(提交后字段仍原值);真实 UI 路径编辑按钮在详情渲染后才出现、界面不可触发,非缺陷但属时序已知坑——改表单预填逻辑须在 loadDetail 之后取 detail(id 不符时勿依赖 M6.detail)。锚:`mod-project.js` openForm / loadDetail
 
 流水扩窗(b205 族):
 

@@ -174,6 +174,7 @@
 - **断言对象错误是本模块冒烟最大坑**：冻结页里的 `#projectGrid` 永远隐藏，真实列表在运行时壳 `#zfM6List` 中。
 - 项目详情深链测试注意：登录后 app 会 pushState 把 hash 改回 `#dashboard`，深链须在登录完成后重设。
 - 项目弹窗内的日期输入受原生 date picker 穿透问题影响（BUG-221），headless/CDP 环境点日期格可能误关弹窗（mod-b134x 守卫已接入，回归时验证守卫探针 `ZF_B134X.guardOn`）。
+- **事件类证据的取数口径（批134）**：快照页事件面板「状态流」`paintFlow` 只收 `status`/`mastery` 类事件（下拉首项即「全部状态类」），`project_landing_change`（文案「变更落地边界」）、`project_result_create` 等项目类事件只出现在「全部事件」流（`paintFeed`）与仪表盘最近足迹——取 it18 事件文案/事件类证据必须先切「全部事件」流再断言，只看状态流会误判「标签未生效」（判据锚：mod-it18.js 分类 `k === 'status' || k === 'mastery'`，项目类文案在同文件 events 标签映射表）。
 
 ### 历史缺陷模式
 
