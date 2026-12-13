@@ -76,7 +76,7 @@
 - mod-b134x｜BUG-221/215/234/235｜picker 穿透误关弹窗守卫探针(delegated 标记)+旧缓存兜底安装,拦截本体在 core｜M6 弹窗+日期输入｜零 SQL
 - mod-b224｜BUG-224/M6-F09(批135,撞名按缺陷号命名)｜盲区面板补「转新节点」:两态条目行注入按钮(data-bid 锚定,包装 ZF_M6X2.scan+observer 防重绘),弹窗选模块/父节点/标题/正文→createNode→createBlock→projectLinkNode(note 必填)→resolve(本机 resolveBlindItem+nodeId;库端 blindResolve assign)｜项目详情页盲区面板｜fn_node_create/fn_block_create/fn_project_link_node(#17)/fn_project_blind_resolve(#31),零新 SQL
 - mod-b139｜BUG-226~229(批139)+BUG-226路径C/BUG-236(批142)｜项目详情:深链接管/历史回退深链重放(replayPopDeep)/失败空态清残留/横幅 deleted_at 优先+双态横幅去重(dedup)/关联下拉滤已删｜项目详情页+关联弹窗｜零新 SQL
-- mod-b205｜BUG-205(批205)｜操作流水面板扩窗(破「最近40条」):v_events 只读视图 PostgREST keyset 分页(created_at=lte 锚点,每页200条,零新 RPC),统一事件仓库 fullList()=基窗(D.events∪b75大窗取长)∪older 合并写回 D().events 令筛选作用于全量;状态视图续接 it18 slice帽以外(#zfB205FlowMore)、全部事件视图续接 b75 帽以外(#zfB205AllMore)+移除「仅显示前200条」提示+见底计数改「库内全量」;续接起点=DOM实测原生行数(.event-row:not(.zfb205-row)/#zfb75Rows .zfb75-row)非固定帽;操作条四态(加载更早/加载中/失败重试/见底);三层接管(门面包装+render监听+observer)+签名幂等｜状态与快照页·状态变更流水面板｜零新 SQL(纯 REST 分页)
+- mod-b205｜BUG-205(批205)｜操作流水面板扩窗(破「最近40条」):v_events 只读视图 PostgREST keyset 分页(created_at=lte 锚点,每页200条,零新 RPC),统一事件仓库 fullList()=基窗(D.events∪b75大窗取长)∪older 合并写回 D().events 令筛选作用于全量;状态视图续接 it18 slice帽以外(#zfB205FlowMore)、全部事件视图续接 b75 帽以外(#zfB205AllMore)+移除「仅显示前200条」提示+见底计数改「库内全量」;续接起点=DOM实测原生行数(.event-row:not(.zfb205-row)/#zfb75Rows .zfb75-row)非固定帽;操作条五态(未就绪「流水加载中」/加载更早/加载中/失败重试/见底,批205r 竞态修复:baseReady() 前置 atEnd、initCount 基窗首次非空才落定);三层接管(门面包装+render监听+observer)+签名幂等｜状态与快照页·状态变更流水面板｜零新 SQL(纯 REST 分页)
 
 
 ## 附A、函数定位索引
@@ -112,7 +112,7 @@
 - b134x｜`define('b134x'`｜`ZF_B134X =`｜兼容兜底捕获守卫(锚 `function install(`)｜探针 ZF_B134X.guardOn/delegated(b138 起拦截在 core,delegated=true)
 - b224｜`define('b224'`｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
 - b139｜`define('b139'`｜`window.ZF_B139 = {`｜`function takeover(`/`function replayPopDeep(`/`function clearResidue(`/`function patchBanner(`/`function filterLinkDropdown(`｜去重计数 B228.deduped/重放计数 POP.fired(探针 replay 区)
-- b205｜`define('b205'`｜`window.ZF_B205 = {`｜`function loadOlder(`(keyset翻页)/`function fullList(`(统一仓库)/`function afterFlowPaint(`(状态视图续接)/`function afterAllPaint(`(全部视图续接)/`function probe(`｜翻页计数 st.fetches/见底 st.reachedEnd
+- b205｜`define('b205'`｜`window.ZF_B205 = {`｜`function loadOlder(`(keyset翻页)/`function fullList(`(统一仓库)/`function afterFlowPaint(`(状态视图续接)/`function afterAllPaint(`(全部视图续接)/`function probe(`｜翻页计数 st.fetches/见底 st.reachedEnd｜竞态三件套 `function baseReady(`/`function atEnd(`(首行未就绪返回 false)/initCount 落定(`st.initCount == null && baseList()`)
 - it02｜`define('it02'`｜无｜`function renderList`/`opener`/`function openEditor`
 - it03｜`define('it03'`｜无｜`function renderEmbeds`/`function paintSelects`/`function blocksOf`
 - it04｜`define('it04'`｜无｜`function render`/`function paint`/`function ensureTab`
@@ -274,6 +274,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - 模块加载器全局名是 window.ZF_MOD(批205踩):新模块头部惯例 `var ZM = window.ZF_MOD; if (!ZM || !ZM.define) return;`——window.ZM 不存在,照抄 `if(!window.ZM||!ZM.define)return` 会静默早退、探针 undefined 冒烟全红;ZM.api.D 是数据对象(非函数),`ZM.api.D()` 必炸,取值 `(ZM.api && ZM.api.D) || null`(与 mod-b75 同构)
 - 续接渲染起点用 DOM 实测原生行数,不用固定帽(批205):it18 slice(0,50)/b75 slice(0,200) 是「上限」非「恒值」——筛选命中不足帽时原生行数<帽,固定 slice(帽) 会把「原生未显示的第 N~帽 条」漏掉;实测 `.event-row:not(.zfb205-row)` / `#zfb75Rows .zfb75-row` 行数作起点,对帽与筛选短窗都自洽
 - keyset 翻页完成要主动触发原生重绘(批205):syncD 写回 D.events 后 it18 原生行/计数仍停留在旧窗(它只在 paintFlow 时读 D)——loadOlder 成功必须调 ZF_EV.paintFlow()(全部视图另调 ZF_B75.paintAll()),否则计数与续接行口径打架
+- **首屏竞态:「数据未就绪」≠「已到底」(批205r,KM 验收打回 8 次干净重载 7 次锁死)**:首帧 paint(ZM.on('render')/门面/observer 任一触发 afterFlowPaint `function afterFlowPaint(`)可能早于 D.events(40) loadAll 与 b75(500) 窗任一就绪,此时 baseList()=[]——旧版 `st.initCount` 首帧落定 0 且不复算,`function atEnd(` 第三分支 `!older.length && initCount < 40` 永真→「加载更早」按钮消失+操作条假「已到最早记录 · 库内共 40 条」(真值 2,578),页面生命周期内不自愈;ZF_B75.state.events=null 即锁死时 b75 大窗根本没拉。**修法三件套(函数级锚)**:①`function baseReady(`(baseList().length>0,40 窗/500 窗任一非空即就绪),atEnd 第一行 `if (!baseReady()) return false;`——未就绪绝不能判到底;②initCount 只在基窗首次非空时落定(afterFlowPaint/afterAllPaint 两处 `if (st.initCount == null && baseList().length > 0)`);③fillBar 最前分支未就绪显「流水加载中…」,**绝不显「已到最早记录 · 库内共 N 条」**。自愈链:数据到达 fullList 0→N → sig 签名变 → 强制重渲染操作条。**教训:任何「根据初始窗口长度推断库内总量」的判定,必须先回答「窗口就绪了吗」**;冒烟复现=mock 只延迟 v_events 非 lte 初始窗(/__race 控制端点),goto 用 domcontentloaded(networkidle2 被挂起请求卡住)
 
 ## 七、工程实践:一次通过率纪律
 

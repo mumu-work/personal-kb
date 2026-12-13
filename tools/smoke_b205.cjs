@@ -15,9 +15,17 @@
    T6 【两侧不变量】切回状态视图，前 10 行（40 窗内最新流事件）时间戳与强文案逐字一致（40 条以内显示无回归）
    T7 【区分】探针 ZF_B205：version=b205、fetches=4、atEnd=true
    T8 【两侧不变量】全程零 JS 异常
+   T9  【区分】首屏竞态·状态视图（KM 验收打回复现：/__race?ms=4000 只延迟 v_events 非 lte 初始窗）：
+       T9a 延迟中（基窗 0 条）atEnd=false、操作条绝不显示「已到最早记录」、显示「流水加载中…」（旧版首帧 initCount=0
+           落定 → atEnd 永真 → 假「已到最早记录」+ 按钮消失且不自愈 → 红）；
+       T9b 数据到达后自愈：按钮「加载更早 200 条」出现、atEnd=false、无假计数「库内共」；
+       T9c 翻页功能正常：fetches=1、fullCount=239
+   T10 【区分】首屏竞态·全部事件视图（KM 实测同锁死）：T10a 延迟中同口径（#zfB205AllBar 无「已到最早记录」、atEnd=false）；
+       T10b b75 500 窗就绪后按钮出现、点击翻页 allMoreRows>0
+   T11 【两侧不变量】竞态两轮零 JS 异常
    跑法：node tools/smoke_b205.cjs（SMOKE_DIST 默认 .. 即仓库根；
        红控 SMOKE_DIST=../../dist_before（dist_before 与 personal-kb 同级，相对 tools/ 须上两级；
-       路径错了会静默 404 全站、红控假红——批127 教训），T0/T1/T2/T3/T4/T5/T7 预期红且全程不中断，T0b/T6/T8 两侧皆绿） */
+       路径错了会静默 404 全站、红控假红——批127 教训），T0/T1/T2/T3/T4/T5/T7/T9a/T9b/T9c/T10a/T10b 预期红且全程不中断，T0b/T6/T8/T11 两侧皆绿） */
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const puppeteer = require('/opt/nodejs/22/lib/node_modules/@agent-infra/mcp-server-browser/node_modules/puppeteer-core');
 const DIST = process.env.SMOKE_DIST ? path.resolve(__dirname, process.env.SMOKE_DIST) : path.join(__dirname, '..');
@@ -73,11 +81,13 @@ const RPCS = {
   fn_project_blind_list: { items: [], total: 0 }
 };
 
+let raceMs = 0; // 竞态模拟：>0 时 v_events 非 lte 初始窗请求延迟 raceMs 毫秒（keyset 翻页不延迟）
 const srv = http.createServer((req, res) => {
   const u = req.url.split('?')[0];
   const J = (o, code) => { res.writeHead(code || 200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
   const readBody = cb => { let b = ''; req.on('data', c => b += c); req.on('end', () => cb(b)); };
   if (u === '/favicon.ico') { res.writeHead(204); return res.end(); }
+  if (u === '/__race') { raceMs = Number((req.url.match(/ms=(\d+)/) || [])[1] || 0); res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"raceMs":' + raceMs + '}'); }
   if (u === '/app/config.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end('window.ZF_CONFIG = ' + JSON.stringify({ SUPABASE_URL: 'http://localhost:' + PORT, SUPABASE_KEY: 'sb_publishable_test' }) + ';'); }
   if (u.startsWith('/rest/v1/rpc/')) {
     const fn = u.split('/rest/v1/rpc/')[1];
@@ -85,7 +95,10 @@ const srv = http.createServer((req, res) => {
   }
   if (u.startsWith('/rest/v1/')) {
     if (req.method !== 'GET') return J({});
-    return J(pick(u.split('/rest/v1/')[1], req.url) || []);
+    const view = u.split('/rest/v1/')[1];
+    const respond = () => J(pick(view, req.url) || []);
+    if (view === 'v_events' && raceMs > 0 && req.url.indexOf('lte.') < 0) return setTimeout(respond, raceMs); // 只延迟初始窗
+    return respond();
   }
   if (u.startsWith('/auth/v1/user')) return J({ id: 'u1', email: 'a@b.c', user_metadata: {} });
   if (u.startsWith('/auth/v1/token')) return J({ access_token: 'tok', refresh_token: 'r', expires_in: 86400, user: { id: 'u1', email: 'a@b.c' } });
@@ -263,6 +276,117 @@ const ok = (n, c, d) => { out.push((c ? 'PASS ' : 'FAIL ') + n + (d !== undefine
 
     /* ========== T8 零 JS 异常（两侧不变量） ========== */
     ok('T8 零 JS 异常', errs.length === 0, errs.join(' | '));
+
+    /* ========== T9/T10 首屏竞态（区分性，KM 验收打回复现路径） ========== */
+    const setRace = ms => new Promise(r => http.get(`http://localhost:${PORT}/__race?ms=${ms}`, res => { res.resume(); res.on('end', r); }));
+    async function racePage(errsArr) {
+      const pg = await b.newPage(); await pg.setViewport({ width: 1440, height: 900 });
+      pg.on('pageerror', e => errsArr.push('pageerror:' + e.message));
+      pg.on('console', m2 => { if (m2.type() === 'error' && m2.text().indexOf('Failed to load resource') < 0) errsArr.push('console:' + m2.text()); });
+      await pg.evaluateOnNewDocument(() => {
+        localStorage.setItem('zf.session.v1', JSON.stringify({ access_token: 'tok', refresh_token: 'r', expires_at: Date.now() + 86400000, user: { id: 'u1', email: 'a@b.c' } }));
+      });
+      await pg.goto(`http://localhost:${PORT}/#snapshots`, { waitUntil: 'domcontentloaded', timeout: 30000 }); // networkidle2 会被挂起的延迟请求卡住
+      try { await pg.waitForFunction(() => window.ZF_B205 && window.ZF_MOD && window.ZF_MOD.ready === true, { timeout: 25000 }); } catch (e) { }
+      await pg.click('.subnav-btn[data-tab-target="events"]').catch(() => { });
+      return pg;
+    }
+    // 延迟窗口内轮询取证：基窗未就绪（baseCount=0）样本下 atEnd 必须 false、操作条绝不显示「已到最早记录」
+    async function pollRace(pg, barSel) {
+      const acc = { sawPending: false, sawWaitTxt: false, badEndTxt: 0, badAtEnd: 0, badReady: 0, samples: 0 };
+      const t0 = Date.now();
+      while (Date.now() - t0 < 2600) {
+        const smp = await pg.evaluate((sel) => {
+          if (!window.ZF_B205) return null; /* 红控守卫：不中断 */
+          const pr = window.ZF_B205.probe();
+          const bar = document.querySelector(sel);
+          return { baseCount: pr.baseCount, atEnd: pr.atEnd, ready: pr.ready, barTxt: bar ? (bar.textContent || '').trim() : null };
+        }, barSel).catch(() => null);
+        if (smp) {
+          acc.samples++;
+          if (smp.baseCount === 0) {
+            acc.sawPending = true;
+            if (smp.ready !== false) acc.badReady++;
+            if (smp.atEnd !== false) acc.badAtEnd++;
+            if (smp.barTxt && smp.barTxt.indexOf('\u5df2\u5230\u6700\u65e9\u8bb0\u5f55') >= 0) acc.badEndTxt++;
+            if (smp.barTxt && smp.barTxt.indexOf('\u6d41\u6c34\u52a0\u8f7d\u4e2d') >= 0) acc.sawWaitTxt = true;
+          }
+        }
+        await wait(250);
+      }
+      return acc;
+    }
+
+    /* ----- T9 状态视图竞态 ----- */
+    await setRace(4000);
+    const errs2 = [];
+    const p2 = await racePage(errs2);
+    const race1 = await pollRace(p2, sec$ + ' #zfB205FlowBar');
+    ok('T9a 竞态·状态视图延迟中：基窗 0 条时 atEnd=false、绝不显示「已到最早记录」、显示「流水加载中…」',
+      !!(race1.sawPending && race1.sawWaitTxt && race1.badEndTxt === 0 && race1.badAtEnd === 0 && race1.badReady === 0), JSON.stringify(race1));
+
+    await p2.waitForFunction(() => window.ZF_B205 && window.ZF_B205.probe().baseCount > 0, { timeout: 15000 }).catch(() => { });
+    await wait(700);
+    const prR1 = await p2.evaluate(() => window.ZF_B205 ? window.ZF_B205.probe() : null);
+    const dR1 = await p2.evaluate((sel) => {
+      const bar = document.querySelector(sel + ' #zfB205FlowBar');
+      return { barTxt: bar ? (bar.textContent || '').trim() : null, hasMore: !!document.querySelector(sel + ' #zfB205FlowBar [data-b205-more]') };
+    }, sec$);
+    ok('T9b 竞态·状态视图就绪后自愈：按钮「加载更早 200 条」出现、atEnd=false、无假计数「库内共」',
+      !!(prR1 && prR1.baseCount === 40 && prR1.atEnd === false && dR1.hasMore &&
+        dR1.barTxt && dR1.barTxt.indexOf('加载更早 200 条') >= 0 && dR1.barTxt.indexOf('库内共') < 0),
+      JSON.stringify({ prR1, dR1 }));
+
+    const t9click = await p2.evaluate(() => {
+      if (!window.ZF_B205) return false; /* 红控守卫 */
+      const btn = document.querySelector('#page-snapshots [data-tab-panel-id="events"] #zfB205FlowBar [data-b205-more]');
+      if (btn) { btn.click(); return true; } return false;
+    });
+    await p2.waitForFunction(() => window.ZF_B205 && window.ZF_B205.probe().fetches === 1, { timeout: 10000 }).catch(() => { });
+    await wait(500);
+    const prR2 = await p2.evaluate(() => window.ZF_B205 ? window.ZF_B205.probe() : null);
+    ok('T9c 竞态·状态视图翻页功能正常：fetches=1、fullCount=239',
+      !!(t9click && prR2 && prR2.fetches === 1 && prR2.fullCount === 239), JSON.stringify({ t9click, prR2 }));
+    await setRace(0);
+    await p2.close();
+
+    /* ----- T10 全部事件视图竞态 ----- */
+    await setRace(4000);
+    const errs3 = [];
+    const p3 = await racePage(errs3);
+    await p3.evaluate(() => { const sw = document.querySelector('#zfb75Sw button[data-v="all"]'); if (sw) sw.click(); }).catch(() => { });
+    const race2 = await pollRace(p3, sec$ + ' #zfB205AllBar');
+    ok('T10a 竞态·全部视图延迟中：基窗 0 条时 atEnd=false、绝不显示「已到最早记录」、显示「流水加载中…」',
+      !!(race2.sawPending && race2.sawWaitTxt && race2.badEndTxt === 0 && race2.badAtEnd === 0 && race2.badReady === 0), JSON.stringify(race2));
+
+    await p3.waitForFunction(() => window.ZF_B205 && window.ZF_B205.probe().baseCount > 0, { timeout: 15000 }).catch(() => { });
+    await wait(700);
+    const t10state = await p3.evaluate((sel) => {
+      if (!window.ZF_B205) return null; /* 红控守卫 */
+      const pr = window.ZF_B205.probe();
+      const bar = document.querySelector(sel + ' #zfB205AllBar');
+      const btn = document.querySelector(sel + ' #zfB205AllBar [data-b205-more]');
+      const r = { view: pr.view, baseCount: pr.baseCount, atEnd: pr.atEnd, barTxt: bar ? (bar.textContent || '').trim() : null, clicked: false };
+      if (btn) { btn.click(); r.clicked = true; }
+      return r;
+    }, sec$);
+    await p3.waitForFunction(() => window.ZF_B205 && window.ZF_B205.probe().fetches === 1, { timeout: 10000 }).catch(() => { });
+    await wait(600);
+    const t10after = await p3.evaluate((sel) => {
+      if (!window.ZF_B205) return null;
+      const pr = window.ZF_B205.probe();
+      return { fetches: pr.fetches, fullCount: pr.fullCount, allMoreRows: document.querySelectorAll(sel + ' #zfB205AllMore .zfb205-row').length };
+    }, sec$);
+    ok('T10b 竞态·全部视图就绪后自愈：按钮出现、atEnd=false、点击翻页 fetches=1 且续接行>0',
+      !!(t10state && t10state.view === 'all' && t10state.atEnd === false && t10state.clicked &&
+        t10state.barTxt && t10state.barTxt.indexOf('加载更早 200 条') >= 0 &&
+        t10after && t10after.fetches === 1 && t10after.allMoreRows > 0),
+      JSON.stringify({ t10state, t10after }));
+    await setRace(0);
+    await p3.close();
+
+    /* ========== T11 竞态两轮零 JS 异常（两侧不变量） ========== */
+    ok('T11 竞态两轮零 JS 异常', errs2.length === 0 && errs3.length === 0, (errs2.concat(errs3)).join(' | '));
   } catch (e) {
     ok('FATAL 异常中断', false, String(e && e.stack || e));
     try {

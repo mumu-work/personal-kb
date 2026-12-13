@@ -159,7 +159,12 @@
     });
     return t;
   }
+  /* 数据未就绪 ≠ 已到底（批205 首屏竞态修复，KM 验收打回）：
+     首帧 paint 可能早于 D.events(40) 与 b75(500) 任一就绪（baseList()=0）——
+     旧版 initCount 首帧落定 0 且不复算，atEnd 第三分支永真，按钮消失+假「库内共 40 条」，页面生命周期内不自愈。 */
+  function baseReady() { return baseList().length > 0; } // 基窗任一（D.events 40 窗 / b75 500 窗）拿到数据才算就绪
   function atEnd() {
+    if (!baseReady()) return false; // 未就绪绝不能判到底
     if (st.reachedEnd) return true;
     try {
       var b = window.ZF_B75 && ZF_B75.state;
@@ -281,7 +286,9 @@
   function fillBar(bar, filt) {
     if (!bar) return;
     var isFiltered = !!(filt && (filt.type || filt.node || filt.from || filt.to));
-    if (st.fetching) {
+    if (!baseReady()) { // 未就绪：等待文案，绝不显示「已到最早记录 · 库内共 N 条」（竞态修复）
+      bar.innerHTML = '<span class="dim" style="opacity:.7;">流水加载中…</span>';
+    } else if (st.fetching) {
       bar.innerHTML = '<button type="button" class="mini-btn" disabled>加载中…</button>';
     } else if (st.err) {
       bar.innerHTML = '<span style="opacity:.7;">加载失败</span>' +
@@ -326,7 +333,7 @@
     var ev = window.ZF_EV; if (!ev || typeof ev.paintFlow !== 'function') return;
     syncD();
     var filtered = filteredFlow(ev);
-    if (st.initCount == null) st.initCount = baseList().length;
+    if (st.initCount == null && baseList().length > 0) st.initCount = baseList().length; // 只在基窗首次非空后落定（竞态修复：首帧 0 不落定）
     var filt = ev._filt || {};
     var shown = nativeShownFlow(sec);
     var sig = ['f', fullList().length, filtered.length, shown, st.reachedEnd ? 1 : 0, st.fetching ? 1 : 0, st.err,
@@ -375,7 +382,7 @@
     var b = window.ZF_B75; if (!b || typeof b.paintAll !== 'function') return;
     syncD();
     var filtered = filteredAll();
-    if (st.initCount == null) st.initCount = baseList().length;
+    if (st.initCount == null && baseList().length > 0) st.initCount = baseList().length; // 只在基窗首次非空后落定（竞态修复：首帧 0 不落定）
     var bFilt = (b.state && b.state.filt) || {};
     var shown = nativeShownAll(sec);
     var sig = ['a', fullList().length, filtered.length, shown, st.reachedEnd ? 1 : 0, st.fetching ? 1 : 0, st.err,
@@ -453,6 +460,7 @@
     return {
       version: VERSION,
       hasHost: !!sec,
+      ready: baseReady(),
       view: viewIsAll(sec) ? 'all' : 'status',
       baseCount: baseList().length,
       olderCount: st.older.length,
