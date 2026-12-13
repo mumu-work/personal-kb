@@ -313,3 +313,6 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 
 - **批次142-补 · 失败路径也要发布观测面**：`doMove()` 的 `isMissingRpc` 分支在 `S.probe.move=false` 之后补 `publishState()` 调用（此前 `publishState()` 只在 `probe()` 内调用）。缺此一行会让 `ZF_B91.state.probe.move` 滞留 `true`、与闭包内实际态（`false`）相反——QA CP3 实测：按钮置灰 / 弹窗不关 / RPC 不复打全对，唯独对外观测面字段错；后续批次（SQL #32 激活后复验等）读它会得出错误结论。口径：改内部态的任一路径（成功 / 失败 / 鉴权 / 缺函数）都要与 `probe()` 同口径发布。
 - **自查清单：失败路径改内部态后必须 `publishState()`**——凡在 `.then` 失败回调里给 `S.probe.*` 或闸门字段赋值，必须紧跟一次 `publishState()`；交付前逐字段核对 `ZF_B91.state`（不只看按钮外观与 toast），禁止「只在成功/探测路径发布，失败路径漏发」。
+
+- **批次142-补2 · copy/merge 三处失败路径补齐发布**：`doCopyPrecheck()`（预检 404）、`doCopy()`（实跑 404）、`merge` 失败回调（实跑 404）原先各自设 `S.probe.copy / S.probe.merge = false` 后只调闸门函数（`applyCopyGate()` / `applyMergeDegraded()`，两者自身不发布），`ZF_B91.state.probe.copy/merge` 同样滞留 `true`。三处各补一行 `publishState()`，与 `probe()` / `doMove()` 同口径；至此 move / copy / merge 三字段在成功、鉴权、缺函数三类路径上均同步发布。
+- **自查清单（扩展版）**：**所有**失败路径改内部态后必须 `publishState()`——`grep -n "publishState();" app/mod-b91.js` 应覆盖 `probe()` 三分支 + `doMove` + `doCopyPrecheck` + `doCopy` + `merge` + 初始化共 8 处；交付前逐字段核对 `ZF_B91.state.probe.{move,copy,merge}`，禁止靠「按钮置灰 / toast 弹了」推断观测面正确。

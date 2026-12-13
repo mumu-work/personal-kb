@@ -428,6 +428,8 @@
       if (isMissingRpc(e)) {
         /* 数据层确实不存在：关闭写库闸门（按钮置灰 + 待后台更新后可用），弹窗其余交互保留 */
         S.probe.copy = false;
+        /* 批次142-补2：失败路径改内部态后必须同步对外观测面（同 doMove），否则 ZF_B91.state.probe.copy 滞留 true */
+        publishState();
         applyCopyGate();
         if (plan) plan.textContent = '预检不可用：数据层（' + COPY_SQL + '）尚未执行';
         return;
@@ -473,6 +475,8 @@
       if (isMissingRpc(e)) {
         /* 数据层确实不存在：关闭写库闸门（按钮置灰 + 待后台更新后可用），弹窗其余交互保留 */
         S.probe.copy = false;
+        /* 批次142-补2：失败路径改内部态后必须同步对外观测面（同 doMove），否则 ZF_B91.state.probe.copy 滞留 true */
+        publishState();
         applyCopyGate();
         toast('数据层（' + COPY_SQL + '）尚未执行，写库操作暂不可用');
         return;
@@ -821,6 +825,8 @@
       /* RPC 实跑才发现缺失：弹窗保持打开（用户选择不丢），就地切换为置灰待激活态 */
       if (isMissingRpc(e)) {
         S.probe.merge = false;
+        /* 批次142-补2：失败路径改内部态后必须同步对外观测面（同 doMove/copy），否则 ZF_B91.state.probe.merge 滞留 true */
+        publishState();
         applyMergeDegraded();
         toast('服务端数据层缺失（SQL #32 未执行），已切换为待激活状态');
         return;
