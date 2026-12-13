@@ -11073,7 +11073,8 @@ window.ZF_M7 = {
     'b91',                                      /* 批次九十一：M2-F06 跨层级拖拽 + M2-F07 复制节点或子树 + M3-F17 节点拆分（纯前端编排）+ M3-F18 节点合并（SQL #32 配套，缺 SQL 时优雅降级） */
     'b94',                                      /* 批次九十四：IT-09 乐观锁前端中央接管（SB.rpc 注入 p_expect_rev + 冲突提示「该内容已被另一处修改」不静默覆盖）+ IT-07 标签层级父子聚合与同义词钩子（SQL #33 配套，缺 SQL 时只读降级）；IT-10/IT-11 已上线仅验证 */
     'b95',                                      /* 批次九十五：BUG-186 模块工具栏上下文漂移（页面服从 current 双闸：进模块页同源校验 + 治理按钮 window-capture 拦截校正重放）+ BUG-187 我的理解区块空态接管（hidden 观察转 BUG-033 空态，首次录入走 fn_block_create）；BUG-188 拖拽重接线在 mod-b91 内 */
-    'b103'                                      /* 批次一〇三：M5-F11 快照清理真实现（卡片删除二次确认 fn_version_delete + 保留规则弹窗 fn_version_retention_set/fn_versions_purge，SQL #35 配套，缺 SQL 时置灰降级点按重探）+ BUG-177 快照手动/自动/里程碑筛选 chips 与里程碑徽标（模块隔离沿用 b74） */
+    'b103',                                     /* 批次一〇三：M5-F11 快照清理真实现（卡片删除二次确认 fn_version_delete + 保留规则弹窗 fn_version_retention_set/fn_versions_purge，SQL #35 配套，缺 SQL 时置灰降级点按重探）+ BUG-177 快照手动/自动/里程碑筛选 chips 与里程碑徽标（模块隔离沿用 b74） */
+    'b104'                                      /* 批次一〇四：M9-F36 类型字典库侧落地（SQL #36 配套：三处渲染同源 fn_type_keys——新增区块下拉/关联类型下拉/类型字典面板接管；显示名改名不改存储值 fn_type_rename；停用启用 fn_type_set_disabled；locked/已被使用禁删 fn_type_delete；本机自定义一次性并库迁移；缺 SQL 时零 DOM 改动回退 it21/静态现状，点按重探免刷新激活） */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

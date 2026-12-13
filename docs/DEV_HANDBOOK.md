@@ -64,6 +64,7 @@
 - mod-m6x ｜ 91·M6-F07/F09/F10 ｜ 产出物卡片（待 #30）、盲区清单 localStorage（待 #31）、归档横幅 ｜ 项目详情页 ｜ 读 v_projects。
 - mod-b91 ｜ 91·M2-F06/F07/M3-F17/F18 ｜ 节点拖拽、复制子树、选区拆分、合并过户 ｜ 模块页节点树 ｜ fn_node_move★/copy★/merge★（#32；头注「#30」系笔误）。
 - mod-b94 ｜ 94·IT-09/IT-07 ｜ SB.rpc 乐观锁注入+冲突提示；标签层级树 ｜ 标签库头部「层级」 ｜ fn_tag_parent_set（#33 探测）。
+- mod-b104 ｜ 104·M9-F36 ｜ 类型字典库侧落地：三处渲染同源（新增区块下拉/#relationType/字典面板接管）、改名不改存储值、停用启用、locked 禁删、本机自定义一次性并库 ｜ 节点页新增区块栏+建立关联弹窗 ｜ fn_type_keys/add/rename/set_disabled/delete（#36 探测，缺 SQL 零 DOM 改动回退 it21）。
 - mod-project ｜ 42·M6 ｜ 项目库主体 ｜ projects/project-detail 路由 ｜ fn_project_*+v_projects。
 
 ## 二、接口手册
@@ -147,6 +148,7 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - #8 资料挂载；#9 tags/actions+fn_block_extra_set/clear（#9v2 加 fn_block_copy/relocate）；#10 回收站+指纹账本；#11 attachments/node_alias/来源四字段。
 - #13/#15v2 函数批+source_page；#14 面试库；#16 复习（review_log+nodes 6 列）；#17 项目库；#18 导出脱敏；#19 items/render_mode/source_anchor+node_role+v_block_ext/v_node_ext；#20 rev 乐观锁（zf_rev_bump+15 写函数 p_expect_rev）；#21 v3 授权整改。
 - #22 pending_links.extra+fn_link_create；#23 v2 附件体系（4 列+桶+策略）；#24 confidence/meta+fn_link_delete；#25 fn_block_source_set；#26 fn_node_bookmark_set；#27 关联三视图（v_relations 扩 dimension/verdict/note_updated_at）；#28 fn_material_update；#29 fn_project_field_*；#30/31/33 未执行（产出物/盲区跨设备/标签父级）；#32 fn_node_move/copy/merge。
+- #35 快照清理（version_tombstones 软删+fn_version_delete/purge/retention_set/get+fn_version_list 过滤包装）；#36 类型字典（type_dict PK(kind,value)+fn_type_keys/add/rename/set_disabled/delete+fn_backup_full 包装 manifest 直带 schemaVersion/schema_version 双键）。
 
 ## 四、排错手册
 
@@ -164,3 +166,6 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - navigate()（index.html）纯切页不重渲：跳节点路径改 current.moduleId 后回模块页会 stale（标题旧模块 vs curModule() 新值/回退，QA92 漂移险误删即此）；进模块页后须校验标题与 current 同源（mod-b95 syncCheck），治理操作前再拦一道。
 - fillBlock 无 emptyOnMissing 的区块缺行时整节 hidden（含 block-head 编辑按钮），无任何首次录入入口；空态接管模式见 mod-b95（observer 盯 hidden 转 data-new-* 空态，走既有 fn_block_create 路径）。
 - 树行打标类注入只挂 'render' 广播不够：openNodeRaw 路径 renderTree 重建不广播 render（只派 zf:node-open），打标永久丢失（QA92 M2-F06）；须 MutationObserver 盯 tree-list childList+subtree 兜底（mod-b91 批次95 接线）。
+- 类型字典三处渲染接管（mod-b104 模式）：#zfNewBlockType 靠注册表钩序（后注册模块的 render/zf:node-open 钩子在 it21 paintTypeBar 之后执行，直接覆盖重建）；#relationType 是 index.html 冻结静态 option，运行时按字典重建+MutationObserver 盯弹窗 hidden；接管 it21 的 data-it21-act="dict-open" 用 window capture 拦截（b95 模式），未就绪时单次放行（bypass 标记+el.click() 重放）回退 it21 本机面板。
+- 幂等补丁的自检断言须区分首跑/重跑：播种类断言（如 display=value）只在 bump 首跑成立；重跑时用户已改名/已停用属合法状态，断言撞合法态即整份回滚（b36 S2 实测教训）——用临时状态表的 bump 标志门控。
+- 冒烟切降级态：同 URL p.goto 不触发重载（hash 同），必须 p.reload() 才是干净的首载降级路径；切换 DEG 后不重载则探针/缓存全在旧态。
