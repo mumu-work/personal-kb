@@ -68,6 +68,7 @@
 - mod-project ｜ 42·M6 ｜ 项目库主体 ｜ projects/project-detail 路由 ｜ fn_project_*+v_projects。
 - mod-b113 ｜ 113·M9-F30 ｜ 导入中心「AI 对话整理稿」未识别痕迹逐段三选一（剥离/转收件箱/保留为自定义区块）+ 原稿真留档 + 批次号反查 ｜ 导入页 #importPreview（运行时注入）+ #importBatchList 后处理 + 「AI 对话整理稿」页签（运行时接线） ｜ fn_apply_import（SB.rpc 层改写 p_plan）、fn_material_add、fn_search、读 v_materials。
 - mod-b121 ｜ 121·M7-F08/BUG-156 复测 ｜ 面试搜索态计数修正（包装 ivSearch 捕获 + #page-interviews observer，按去重 sessionId=场数/items.length=题数重写 #zoIvListCount，query 一致才覆盖）+ 状态流水计数守卫（render/筛选 change 后经门面重跑幂等 paintFlow/paintAll，data-b121-guard 标记） ｜ 面试复盘页 + 快照页流水/全部事件 ｜ 零 SQL（纯前端，fn_interview_search 既有）。
+- mod-b127 ｜ 127·BUG-200(M7-F05)/来源分区条目删除 ｜ 对比选择器题目标签补池（window 捕获拦截 #compareAnswersBtn→v_interview_questions 全量拉取→暂存并集-同步重放-即还原，见排错手册）+ 来源分区条目独立删除（.zf-src-item[data-block-id] 注入按钮→确认弹窗→blockDelete→refresh）｜ 面试列表页/节点页来源分区 ｜ fn_block_delete（#10 既有，零新 SQL）。
 
 ## 函数定位索引
 
@@ -84,6 +85,7 @@
 - b112 ｜ 入口 `ZM.define('b112'` ｜ 暴露 `window.ZF_B112 = {` ｜ 内部 `function paintMatDelState(`/`function openMatDel(`/`function storageDelete(`/`function wrapRefresh(`/`function probeMat(`/`function onAct(`
 - b113 ｜ 入口 `ZM.define('b113'` ｜ 暴露 `window.ZF_B113 = {` ｜ 内部 `function renderPanel(`/`function schedulePaint(`/`function paintSummary(`/`function paintBatchList(`/`function wrapRefresh(`/`function onAct(`
 - b121 ｜ 入口 `ZM.define('b121'` ｜ 暴露 `window.ZF_B121 = {` ｜ 内部 `function init(`/`function ensureIvObs(`/`function wrapIvSearch(`/`function bindFlowGuard(`
+- b127 ｜ 入口 `ZM.define('b127'` ｜ 暴露 `window.ZF_B127 = {` ｜ 内部 `function onCompareClick(`/`function fetchAllQuestions(`/`function replayClick(`/`function paint(`/`function openConfirm(`/`function doDelete(`/`function errText(`
 - b74 ｜ 入口 `ZM.define('b74'` ｜ 暴露 `window.ZF_BT74 = {` ｜ 内部 `function renderSnapshotList(`/`function renderBmSummary(`/`function paint(`/`function ensureLoadTplBtn(`/`function openBookmarkModal(`/`function probeRpc(`
 - b75 ｜ 入口 `ZM.define('b75'` ｜ 暴露 `window.ZF_B75 = {` ｜ 内部 `function paintAll(`/`function refresh(`/`function ensureStyle(`/`function ensureUI(`/`function wrapApi(`/`function confirmImpact(`
 - b76 ｜ 入口 `ZM.define('b76'` ｜ 暴露 `window.ZF_BT76 = {` ｜ 内部 `function renderLedger(`/`function renderAdjust(`/`function doRawSave(`/`function doMatSave(`/`function openExit(`/`function openRawModal(`
@@ -119,7 +121,7 @@
 
 ## 我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`。
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`。
 
 - 坑↔条目：函数缺失/降级→「排错手册」PGRST202 条→待连接 `function probe(`；探针材料残留→资料 `AGING_DAYS =`；p_expect_rev 冲突→乐观锁 `function revOf(`；导入模板清空→导入 `function rebuildPlan(`；类型字典三处渲染接管→类型字典 `function fetchDict(`；区块行缺失隐藏→区块 `function paintTypeBar`；收件箱转出口径→收件箱 `BLOCK_TYPES =`；搜索命中资料正文→搜索 `function searchQuery(`。
 
@@ -251,6 +253,9 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - fn_material_add 没有 tags / batch 参数：批次号只能写进标题与正文（标题带「（批次 <uuid>）」、正文写「导入批次号：<uuid>」+ 全文），fn_search 按正文可反查；资料正文默认脱敏出库（content_masked），回看需 fn_material_reveal(p_id)。
 - 线上函数存在性**必须按签名调用**判定：具名参数函数用空参体调会被 PostgREST 报 PGRST202（它只在「无参或单 jsonb 参」形态下匹配），须按字典签名传具名参数；fn_material_update / fn_material_delete / fn_type_keys 实测不存在（脚本已交付待执行），前端须置灰降级。
 - 无 fn_material_delete 时探针写入的 materials 行**无法删除**（materials 表级零授权 + 无删除函数），只能留待人工清理——探针材料标题必须带可识别前缀（如 __probe_…）便于事后辨认与清理。
+- BUG-200 对比选择器题目标签不进池（批次124 确诊/批次127 修复）：① m7Load() 只拉 v_interview_sessions+回收站视图、从不拉 ivQuestions；② ZO_M7.questions 仅 m7RenderSession()（打开场次）后赋值；③ m7TagPool() 只 take(sessions)/take(questions)；④ m7OpenCmpPicker() 空池 toast+return（先置 ZO_M7.edit={kind:'cmp'}）。修法（mod-b127「暂存并集-同步重放-即还原」）：window 捕获拦截 #compareAnswersBtn→v_interview_questions 全量拉取（select=id,session_id,tags&deleted_at=is.null）→按 id 并集暂存进 ZO_M7.questions→同步 replayClick（bypass 标记+btn.click()，m7OpenCmpPicker 在 click 派发内同步跑完）→立即还原。污染窗口收敛在一次同步 click 内，不影响题目视图兄弟导航（app.js 用 ZO_M7.questions 做 siblings 回落）；拉取失败必须不并集直接重放、保持修复前行为逐字一致；session 标签路径本就正常勿动。
+- 来源分区是聚合区块、常驻动作区 bid 恒空（批次127 定位）：#zfSourcePartition 由 zoSrcPartitionRender 渲染（data-block-id="agg:src"），其 .block-content 无 data-block-id → app.js zoBlockAlwaysEnsure 的 bid 读取为空 → 常驻动作区整组 display:none，故分区头部删除按钮永远不显示。条目级操作模式：分区条目是 .zf-src-item[data-block-id]（真实区块 id 在条目上），条目内 .zf-src-top 为 flex 行；按条目自行注入按钮（mod-b127 paint()，MutationObserver 盯 #page-knowledge 防抖重绘），删除走 fn_block_delete（移动式软删、blocks_trash 可找回），空态由 zoSrcPartitionRender 既有逻辑承载（无剩余条目时分区整体移除）。
+- 冒烟 SMOKE_DIST 相对路径必须按脚本 __dirname 解析（path.resolve(__dirname, ...)）：从 workdir 根跑会静默指向不存在目录，静态文件全 404、ZF_M7/ZF_MOD 均未定义，红控假红且 FATAL 于 undefined.openSession（批次127 实测）。
 
 ## 七、工程实践：一次通过率纪律
 
