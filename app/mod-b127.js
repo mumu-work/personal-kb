@@ -21,6 +21,12 @@
       ZM.api.refresh() 整刷 → toast。删到最后一条时 zoSrcPartitionRender 自清除分区（空态）。
       降级：PGRST202/PGRST205/404 → 「删除接口未就绪（依赖 SQL 未执行）」；
       42501 → 权限提示；其它 → 服务端原文。任何失败都不白屏、条目仍在。
+   ③ 批次一二九（BUG-212）：失败分级文案落「弹窗内持久错误区」。
+      根因：b127 的分级文案只走 toast——toast 2.9s 自动移除，观测晚于生命周期即
+      「全程静默」（QA TR-789 三类故障注入即此误判面）；且 toast 在弹窗外右下角，
+      与确认弹窗上下文脱节。修：doDelete 失败时把 errText 同时写进确认弹窗内
+      .zf-b127-err 持久错误区（role=alert，重试/关闭才消失）+ 保留 toast；
+      弹窗保持不关闭、按钮复位可重试；成功路径逐字不动。
    ============================================================ */
 (function () {
   'use strict';
@@ -28,7 +34,7 @@
   if (!ZM || !ZM.define) return;
   if (window.ZF_B127) return;
 
-  var VER = 'b127';
+  var VER = 'b129';
   function q(s, r) { return (r || document).querySelector(s); }
   function qa(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
   function locked() { return document.body && document.body.classList.contains('zf-locked'); }
@@ -94,7 +100,9 @@
   function style() {
     ZM.u.style('zf-b127-style',
       '.zf-source-partition .zf-b127-del{margin-left:auto;font-size:12px;cursor:pointer}' +
-      '.zf-source-partition .zf-b127-del[disabled]{opacity:.5;cursor:default}');
+      '.zf-source-partition .zf-b127-del[disabled]{opacity:.5;cursor:default}' +
+      '.zf-b127-err{padding:10px 12px;border:1px solid var(--red,#b42318);border-radius:8px;' +
+      'color:var(--red,#b42318);font-size:12px;line-height:1.6;background:rgba(180,35,24,.06)}');
   }
 
   /* 幂等注入：已注入的条目跳过；分区重渲染后 observer 再补 */
@@ -146,9 +154,31 @@
     return '删除失败：' + ((e && e.message) ? e.message : String(e || '未知错误')) + '（条目仍在）';
   }
 
+  /* 批次一二九（BUG-212）：失败分级文案写进确认弹窗内持久错误区——
+     toast 2.9s 自动移除，观测晚于生命周期即「全程静默」；弹窗内错误区随弹窗存活，
+     重试开始时清除，关闭弹窗随之销毁。 */
+  function showErr(msg) {
+    var body = q('#zfB127Del .zfmod-body');
+    if (!body) return;
+    var err = q('.zf-b127-err', body);
+    if (!err) {
+      err = document.createElement('div');
+      err.className = 'zf-b127-err';
+      err.setAttribute('role', 'alert');
+      body.insertBefore(err, body.lastChild);   /* 按钮行之前 */
+    }
+    err.textContent = msg;
+  }
+
+  function clearErr() {
+    var err = q('#zfB127Del .zf-b127-err');
+    if (err && err.parentNode) err.parentNode.removeChild(err);
+  }
+
   function doDelete(bid, btn) {
     if (SRC.deleting) return;
     SRC.deleting = bid;
+    clearErr();
     if (btn) { btn.disabled = true; btn.textContent = '删除中…'; }
     ZM.api.API.blockDelete(bid).then(function (r) {
       SRC.deleting = null;
@@ -162,7 +192,8 @@
     }).catch(function (e) {
       SRC.deleting = null;
       if (btn) { btn.disabled = false; btn.textContent = '确认删除'; }
-      ZM.api.toast(errText(e));
+      showErr(errText(e));                       /* 持久：弹窗内错误区，可重试 */
+      ZM.api.toast(errText(e));                  /* 瞬态：沿用既有降级文案风格 */
     });
   }
 
