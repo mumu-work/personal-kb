@@ -66,6 +66,7 @@
 - mod-b94 ｜ 94·IT-09/IT-07 ｜ SB.rpc 乐观锁注入+冲突提示；标签层级树 ｜ 标签库头部「层级」 ｜ fn_tag_parent_set（#33 探测）。
 - mod-b104 ｜ 104·M9-F36 ｜ 类型字典库侧落地：三处渲染同源（新增区块下拉/#relationType/字典面板接管）、改名不改存储值、停用启用、locked 禁删、本机自定义一次性并库 ｜ 节点页新增区块栏+建立关联弹窗 ｜ fn_type_keys/add/rename/set_disabled/delete（#36 探测，缺 SQL 零 DOM 改动回退 it21）。
 - mod-project ｜ 42·M6 ｜ 项目库主体 ｜ projects/project-detail 路由 ｜ fn_project_*+v_projects。
+- mod-b113 ｜ 113·M9-F30 ｜ 导入中心「AI 对话整理稿」未识别痕迹逐段三选一（剥离/转收件箱/保留为自定义区块）+ 原稿真留档 + 批次号反查 ｜ 导入页 #importPreview（运行时注入）+ #importBatchList 后处理 + 「AI 对话整理稿」页签（运行时接线） ｜ fn_apply_import（SB.rpc 层改写 p_plan）、fn_material_add、fn_search、读 v_materials。
 
 ## 二、接口手册
 
@@ -89,7 +90,7 @@ RPC 清单（写函数均 security definer；★ = 带 p_expect_rev，b94 自动
 - 关联：fn_relation_create/update(p_expect_note)/delete/extra_set/extra_keys/repoint/revive_one/create_to_project。
 - 待连接：fn_link_create(p_from,p_target_text,p_type,p_note,p_extra)（#22，幂等）/fn_link_delete（#24）。
 - 收件箱：fn_inbox_add/pending_list/pending_resolve/resolve_node/reopen/delete/restore/deleted_list/handled_list。
-- 资料：fn_material_add/update（#28）/reveal/link/unlink/split/recount。
+- 资料：fn_material_add(p_title,p_body,p_is_sensitive,p_type)/link/unlink/split/recount/reveal(p_id)。**线上无 fn_material_update / fn_material_delete**（字典 §2.6 与实测一致，PGRST202 判据）——资料改名/删除类能力须置灰降级，不得假装可用。
 - 标签：fn_tag_list/upsert/rename/merge/delete（仅解绑）/purge_unused/parent_set（#33）。
 - 附件：fn_attachment_register（幂等）/list/delete；对象读写走 Storage API。
 - 版本/批次：fn_create_version/version_list/version_scope/version_note/version_view/version_rollback/batch_list/batch_undo/batch_template_set。
@@ -180,3 +181,13 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - closeModals（index.html）只关 .modal-backdrop，不覆盖 mod-core U.openModal 的 .zfmod-backdrop——标签库抽屉等动态弹窗跨导航残留；mod-b112 模式：在 navigate 包装里确认「真实发生了导航」（active 页或 hash 变化）才 U.closeAll()，脏编辑拦截等未导航场景不误关。
 - mod-core U.extLoad 有 `if (EXT.ready && !force) return` 缓存闸，写路径（mod-it10 fn_node_role_set 等）只调 refresh() 时 EXT 永久 stale；手册口径修法：在 ZF_MOD.api.refresh 链前置 extLoad(true) 失效钩子（mod-b112 wrapRefresh），一处覆盖全部 EXT 消费方。
 - Storage 对象删除必须 DELETE 带 JSON body '{}'（sb.js deleteAvatar 范式）；sb.js 无通用对象删除接口，模块自写 fetch（apikey+Bearer 头）。
+
+
+- 导入「未识别痕迹逐段处置」的写入收口只有一处：app.js 原生 #confirmImportBtn 与 mod-b84 镜像处理器两条路都汇到 API.applyImport → call() → SB.rpc('fn_apply_import')。要按逐段选择改写 p_plan，只能包 SB.rpc 层（唯一收口）；mod-b84.rebuildPlan 每次重算 newPending（取自 parsed.unrecognized），故回填选择必须按**文本**匹配而不是序位匹配——序位会被 BUG-088「预览时改判入箱」行顶偏。
+- fn_apply_import 的 update 口径：节点 tags 仅当 jsonb_typeof(r_node->'tags')='array' 时才覆盖（合成 op 绝不能带 tags，否则抹掉节点标签）；区块按 (node_id, type, coalesce(title,'')) 匹配，**命中即 append**（同名「自定义」区块须在客户端先去重，否则重复追加）；newPending 恒写 pending_items(source_type='inbox') 且只存 text、无 source_id；新建区块自动带 source_batch=v_batch（批次号链路免费获得）；update 模式的 targetId 必须是**已存在的节点 uuid**（null 会整单失败）。
+- 批次撤销只标记不删行：fn_batch_undo 写 receipt.undoneAt（batches.undone_at 恒 null），fn_batch_list 仍返回全部批次（实测 89 条中含 17 条已撤销）。所以「撤销后批次历史消失」是**前端**问题：app.js renderBatches 把 label 截到 8 位 uuid、已撤销行降级成最多 5 条一行便签——批次号反查必须用完整 uuid，不要用 label。
+- renderBatches 会 host.innerHTML='' 再克隆首个子节点当模板（tmpl(host)）：模块**不得**清空 #importBatchList 的 innerHTML，只能后处理注入；且要配内容签名守卫防 MutationObserver 自激回环。
+- fn_search 会命中资料正文：留档原稿的正文里带批次号与全文，故剥离段落用 fn_search 查会落在 groups.others 的「原始资料/资料/inbox」下，而 v_blocks 命中为 0——「剥离段落零残留」按**区块检索口径**核（blocks=0），资料侧那条命中是留档本身、不是残留，须在验收里分开报数。
+- fn_material_add 没有 tags / batch 参数：批次号只能写进标题与正文（标题带「（批次 <uuid>）」、正文写「导入批次号：<uuid>」+ 全文），fn_search 按正文可反查；资料正文默认脱敏出库（content_masked），回看需 fn_material_reveal(p_id)。
+- 线上函数存在性**必须按签名调用**判定：具名参数函数用空参体调会被 PostgREST 报 PGRST202（它只在「无参或单 jsonb 参」形态下匹配），须按字典签名传具名参数；fn_material_update / fn_material_delete / fn_type_keys 实测不存在（脚本已交付待执行），前端须置灰降级。
+- 无 fn_material_delete 时探针写入的 materials 行**无法删除**（materials 表级零授权 + 无删除函数），只能留待人工清理——探针材料标题必须带可识别前缀（如 __probe_…）便于事后辨认与清理。
