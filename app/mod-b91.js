@@ -132,6 +132,8 @@
     }
     return false;
   }
+  /* BUG-232：子孙计数必须与可见目录树同口径——v_nodes 不排除软删行（回收站正是读它），
+     D.active 才按 deleted_at 过滤；此处跳过回收站节点，否则复制/移动预览会把已软删子孙算进来。 */
   function subtreeCount(rootId) {
     var nodes = (A().D && A().D.nodes) || [];
     var seen = {}; seen[rootId] = 1;
@@ -140,7 +142,7 @@
       var cur = frontier.pop();
       for (var i = 0; i < nodes.length; i++) {
         var x = nodes[i];
-        if (x && x.parent_id === cur && !seen[x.id]) { seen[x.id] = 1; cnt++; frontier.push(x.id); }
+        if (x && x.parent_id === cur && !seen[x.id] && !x.deleted_at) { seen[x.id] = 1; cnt++; frontier.push(x.id); }
       }
     }
     return cnt;
@@ -218,23 +220,66 @@
     document.body.classList.remove('zf-b91-dragging');
     clearDropMarks();
   }
-  function openMoveConfirm(srcId, targetId) {
-    if (S.probe.move === false) {
-      UopenModal('zfB91Move', '移动节点', degradedHtml('move'));
-      return;
+  var MOVE_SQL = 'SQL #32·fn_node_move';
+  /* 移动闸门三态（与 copyGate 同构）：null=结论未定 true=数据层就绪 false=缺 SQL 降级。
+     BUG-233①：降级不再整窗替换——弹窗与移动预览照常可看，仅确认键置灰 + 横幅「待后台更新后可用」+ 重新探测入口。 */
+  function moveGate() {
+    var st = S.probe.move;
+    if (st === true) return { disabled: false, text: '确认移动', banner: '' };
+    if (st === false) {
+      return {
+        disabled: true, text: '待后台更新后可用',
+        banner: '<div class="zf-b91-degraded">待后台更新后可用：写库数据层（' + MOVE_SQL + '）尚未执行，弹窗与移动预览信息照常可看，' +
+          '确认写库暂不可用。执行后点「重新探测」激活。' +
+          '<button type="button" class="btn small" data-b91-act="reprobe-move">重新探测</button></div>'
+      };
     }
-    var kids = subtreeCount(srcId);
+    return {
+      disabled: true, text: '检测数据层中…',
+      banner: '<div class="zf-b91-degraded">正在检测数据层（' + MOVE_SQL + '）…</div>'
+    };
+  }
+  /* 就地刷新移动弹窗的按钮态与横幅（不关窗重开，预览信息与用户拖拽上下文不丢；与 applyCopyGate / applyMergeDegraded 同模式） */
+  function applyMoveGate() {
+    var m = q('#zfB91Move');
+    if (!m) return;
+    var g = moveGate();
+    var btn = m.querySelector('[data-b91-act="move-confirm"]');
+    if (btn) {
+      btn.disabled = g.disabled;
+      btn.textContent = g.text;
+      btn.title = S.probe.move === false ? '待后台更新后可用（' + MOVE_SQL + ' 未执行）'
+        : S.probe.move == null ? '正在检测数据层（' + MOVE_SQL + '）' : '';
+    }
+    var host = m.querySelector('#zfB91MoveGate');
+    if (host) host.innerHTML = g.banner;
+  }
+  function openMoveConfirm(srcId, targetId) {
     S.pendingMove = { id: srcId, target: targetId };
-    var body = '<p>将 <b>' + Uesc(nodeLabelOf(srcId)) + '</b>' + (kids ? '（含 ' + kids + ' 个子孙节点）' : '') +
+    var kids = subtreeCount(srcId);
+    var g = moveGate();
+    var body = '<div id="zfB91MoveGate">' + g.banner + '</div>' +
+      '<p>将 <b>' + Uesc(nodeLabelOf(srcId)) + '</b>' + (kids ? '（含 ' + kids + ' 个子孙节点）' : '') +
       ' 移动到 ' + (targetId ? '<b>' + Uesc(nodeLabelOf(targetId)) + '</b> 之下' : '<b>顶层</b>') + '？</p>' +
       '<p class="zf-b91-note">移动后内部 ID 不变，既有关联仍双向可跳。</p>' +
-      '<div class="zf-b91-actions"><button type="button" class="btn primary" data-b91-act="move-confirm">确认移动</button>' +
+      '<div class="zf-b91-actions"><button type="button" class="btn primary" data-b91-act="move-confirm"' +
+      (g.disabled ? ' disabled' : '') + '>' + g.text + '</button>' +
       '<button type="button" class="btn" data-b91-act="move-cancel">取消</button></div>';
     UopenModal('zfB91Move', '移动节点（跨层级拖拽）', body);
+    applyMoveGate();
+    if (S.probe.move == null) {
+      probe('move', 'fn_node_move', { p_node: null, p_new_parent: null, p_expect_rev: null })
+        .then(function () { if (q('#zfB91Move')) applyMoveGate(); });
+    }
   }
   function doMove() {
     var p = S.pendingMove;
     if (!p) { Uclose('zfB91Move'); return; }
+    /* 降级守卫：RPC 不可用时禁止写库（按钮已置灰，此处兜双击/回车透传，避免反复打失败 RPC） */
+    if (S.probe.move === false) {
+      toast('数据层（' + MOVE_SQL + '）尚未执行，写库操作暂不可用');
+      return;
+    }
     var n = A().nodeById(p.id);
     var rev = n && typeof n.rev === 'number' ? n.rev : null;
     var el = q('#zfB91Move [data-b91-act="move-confirm"]');
@@ -250,6 +295,19 @@
       }
       A().refresh();
     }, function (e) {
+      /* 鉴权失效：弹窗保持打开，按闸门态恢复按钮（与复制路径同口径，不把 401 当「函数缺失」） */
+      if (isAuthErr(e)) {
+        toast('尚未登录，无法写库');
+        applyMoveGate();
+        return;
+      }
+      /* BUG-233②：RPC 实跑才发现缺失——就地关闸置灰（S.probe.move=false），弹窗与预览不丢，不再反复打失败 RPC */
+      if (isMissingRpc(e)) {
+        S.probe.move = false;
+        applyMoveGate();
+        toast('数据层（' + MOVE_SQL + '）尚未执行，已切换为待激活状态');
+        return;
+      }
       Uclose('zfB91Move'); S.pendingMove = null;
       toast('移动失败：' + errText(e));
     });
@@ -834,6 +892,12 @@
         : key === 'copy' ? { p_node: null, p_target_parent: null, p_mode: 'full', p_renames: null, p_dry_run: true }
         : { p_source: null, p_target: null, p_keep_blocks: null, p_expect_rev: null };
       probe(key, rpc, params).then(function (ok) {
+        if (key === 'move' && q('#zfB91Move')) {
+          /* 移动弹窗保持打开：重新探测后就地切换降级/激活态，移动预览与拖拽上下文不丢（BUG-233①） */
+          applyMoveGate();
+          toast(ok ? '数据层已就绪，移动功能已激活' : '仍未检测到数据层（SQL #32 未执行）');
+          return;
+        }
         if (key === 'copy' && q('#zfB91Copy')) {
           /* 复制弹窗保持打开：就地刷新闸门与横幅，不打断正在演示的交互（与合并弹窗同模式） */
           applyCopyGate();

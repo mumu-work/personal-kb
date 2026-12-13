@@ -276,3 +276,35 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 6. SQL 版本链:schema_version 守卫+按版本链排序执行,单事务内可安全回滚
 7. 测试夹具:夹具自声明前缀+测前测后基线对账;夹具残留不当真 bug 去修
 8. 派单自带验收标准:每批写清「怎样算修好」,开发不猜、QA 不吵
+
+## 九、批次142 修复补充（BUG-232 / BUG-233 · 2026-12-13）
+
+本节回写自批次142（M2 目录树 `app/mod-b91.js` 两缺陷同源同文件同批修）。本批**纯前端**：零 SQL、零 RLS、零 storage 变更，`app/app.js` 与 `index.html` 均未改动。
+
+### 9.1 缺陷与口径（BUG-232 软删计数）
+
+- **现象**：复制弹窗「含 N 个子孙节点」把回收站里的软删节点也算了进去（实测 2.2 显示「含 2 个子孙节点」，该 2 个均为软删）；移动预览共用同一计数，同错。
+- **根因**：`API.nodes()` 读的是 `v_nodes select=*`，该视图**不排除软删行**——回收站正是读同一个视图、用 `deleted_at=not.is.null` 筛出来（见 `api.js` 的 `trashNodes`）。而可见目录树用的是 `D.active = D.nodes.filter(n => !n.deleted_at)`（`app.js` 第 302 行附近），`moduleNodes()` 取 `D.active`；`nodeById()` 才用未过滤的 `D.nodes`。`subtreeCount()` 直接遍历 `A().D.nodes` 且未过滤 `deleted_at`，口径与可见树不一致。
+- **修法**：`subtreeCount()` 的入队条件追加 `&& !x.deleted_at`，即只统计「回收站之外」的子孙；根节点本身由 `seen[rootId]=1` 预先占用，不受影响（源节点若已被软删，它本来就不再是可见树上可拖拽的对象）。
+- **口径确认**：`v_nodes.deleted_at` 为 null ⇒ 存活（活节点口径见「三、数据字典速查」与「四、排错手册」的 `fn_node_trash` 条）；`fn_node_trash` 走 `nodes.deleted_at` 软删而非物理删。
+
+### 9.2 缺陷与修法（BUG-233 移动降级对齐 / isMissingRpc 关闸）
+
+- **①降级形态不同构**：批次135 已把复制/合并降级做成「弹窗照常 + 横幅 + 确认键置灰 + 重新探测」的就地交互形态，移动却仍是 `probe.move=false` 时整窗替换成 `degradedHtml('move')`——拖拽落点后看不到任何移动预览（源/目标/子孙数全丢）。
+  - 修法：新增 `MOVE_SQL = 'SQL #32·fn_node_move'`、`moveGate()`、`applyMoveGate()`，与 `copyGate()` / `applyCopyGate()`、`applyMergeDegraded()` 同构；`openMoveConfirm()` 不再整窗替换，改为一律渲染「移动预览 + `#zfB91MoveGate` 横幅宿主 + 确认/取消」，确认键按三态置灰（`null`⇒「检测数据层中…」、`false`⇒「待后台更新后可用」、`true`⇒「确认移动」）；横幅内嵌「重新探测」按钮（`data-b91-act="reprobe-move"`），按钮 `title` 带 `MOVE_SQL` 便于定位原因。
+  - `degradedHtml(key)` 目前只剩合并路径在用（`applyMergeDegraded()` 内 `degradedHtml('merge')`），后续再做移动相关改动不要把它当作移动降级入口。
+- **②失败路径未关闸**：`doMove()` 的失败回调原先不分错误类型，一律关窗 + 报错；若探测通过与实跑之间 RPC 掉线（或缺 SQL 但探测被绕过），会反复打失败 RPC。
+  - 修法：失败回调按复制路径同口径分三支——`isAuthErr(e)`⇒「尚未登录，无法写库」+ `applyMoveGate()` 恢复按钮态、弹窗不关（401 绝不当「函数缺失」）；`isMissingRpc(e)`⇒`S.probe.move=false` + `applyMoveGate()` 就地置灰 + toast「已切换为待激活状态」、弹窗与预览不丢；其余错误⇒关窗 + `errText`。另在 `doMove()` 入口加 `S.probe.move === false` 守卫，兜住按钮置灰后的回车/双击透传。
+- **重新探测就地刷新**：`UonAct('b91')` 的 `reprobe-move/copy/merge` 分支补 `move` 支——`q('#zfB91Move')` 存在时只 `applyMoveGate()` + toast，不关窗；与 copy/merge 分支同模式。
+
+### 9.3 附A 增补（函数定位索引）
+
+- `app/mod-b91.js｜M2｜目录树移动/子孙计数`：`subtreeCount()`（子孙计数，BUG-232 后按 `!x.deleted_at` 过滤软删）、`MOVE_SQL`（`SQL #32·fn_node_move` 常量）、`moveGate()`（移动闸门三态）、`applyMoveGate()`（就地刷新确认键与 `#zfB91MoveGate` 横幅）、`openMoveConfirm()`（移动预览弹窗装配 + 三态首探）、`doMove()`（写库，含 probe-false 守卫 / `isAuthErr` / `isMissingRpc` 三支失败路径）。
+
+### 9.4 附B 增补（我要改 X 看哪里）
+
+- 改子孙计数口径（复制/移动预览「含 N 个子孙节点」）→ `app/mod-b91.js` 的 `subtreeCount()`（软删过滤条件在 `!x.deleted_at`，与 `app.js` 的 `D.active` 对齐）。
+- 改移动降级文案或闸门口径 → `app/mod-b91.js` 的 `moveGate()` / `applyMoveGate()`（常量 `MOVE_SQL`）。
+- 改移动弹窗预览信息（源/目标/子孙数/落位说明）→ `app/mod-b91.js` 的 `openMoveConfirm()`（横幅宿主 id 固定 `zfB91MoveGate`）。
+- 改移动失败路径分型（鉴权 / 缺 SQL / 其他）→ `app/mod-b91.js` 的 `doMove()` 失败回调三支。
+- 改「重新探测」对移动的就地刷新 → `UonAct('b91')` 的 `reprobe-move` 分支（保持弹窗打开，只刷闸门）。
