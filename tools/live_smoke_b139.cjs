@@ -40,7 +40,8 @@ const DELETED_NODE = '463f06a9-44bb-4059-83d9-a1d1f35f2969'; /* BUG-229 缺陷�
     console.log('  [info] projects total=' + projs.length + ' alive=' + (alive && alive.name) + ' arc=' + (arc && arc.name) + ' del=' + (del && del.name));
     if (!alive || !arc) { ok('L0 夹具前置:存活/归档项目各一', false, 'alive=' + !!alive + ' arc=' + !!arc); throw new Error('no fixture'); }
 
-    /* L2 BUG-226 深链直达:整页载入 #project-detail/<id> */
+    /* L2 BUG-226 深链直达:整页载入 #project-detail/<id>(about:blank 隔断,同 URL 改 hash 不重载) */
+    await p.goto('about:blank');
     await go('#project-detail/' + alive.id);
     const l2ok = await waitFn(() => {
       const pg = document.querySelector('#page-project-detail');
@@ -73,10 +74,11 @@ const DELETED_NODE = '463f06a9-44bb-4059-83d9-a1d1f35f2969'; /* BUG-229 缺陷�
       ok('L4 已删除项目横幅=删除态口径(含 已删除/失效,不含 归档不失效)', l4 !== 'EMPTY_STATE' && l4 !== 'NO_BANNER' && l4.indexOf('已删除') >= 0 && l4.indexOf('失效') >= 0 && l4.indexOf('归档不失效') < 0, l4.slice(0, 200));
     } else { out.push('SKIP L4 产库 v_projects 无已删除行,删除态横幅线上无法取样'); console.log('SKIP L4 no deleted project'); }
     await p.evaluate(id => window.ZF_M6.openDetail(id), arc.id);
+    await p.waitForFunction((nm) => { const t = document.querySelector('#projectPageTitle'); return t && t.textContent === nm; }, { timeout: 15000 }, arc.name).catch(() => {});
     await waitFn(() => document.querySelector('#zfM6xArchiveBanner, #zfB139DeletedBanner'), 10000);
-    await sleep(400);
-    const l4b = await p.evaluate(() => { const b = document.querySelector('#zfM6xArchiveBanner, #zfB139DeletedBanner'); return b ? b.textContent : 'NO_BANNER'; });
-    ok('L4b 未删除归档项目保留「归档不失效」口径', l4b.indexOf('归档不失效') >= 0, l4b.slice(0, 200));
+    await sleep(600);
+    const l4b = await p.evaluate(() => { const b = document.querySelector('#zfM6xArchiveBanner, #zfB139DeletedBanner'); const t = (document.querySelector('#projectPageTitle') || {}).textContent || ''; return { banner: b ? b.textContent : 'NO_BANNER', title: t }; });
+    ok('L4b 未删除归档项目保留「归档不失效」口径', l4b.title === arc.name && l4b.banner.indexOf('归档不失效') >= 0 && l4b.banner.indexOf('已删除') < 0, JSON.stringify(l4b).slice(0, 300));
 
     /* L5 BUG-229 关联弹窗下拉只含存活节点 */
     await p.evaluate(id => window.ZF_M6.openDetail(id), alive.id);

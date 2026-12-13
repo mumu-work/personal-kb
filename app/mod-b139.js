@@ -153,6 +153,7 @@
     var st = m6State();
     var p = st && st.detail && st.detail.project;
     if (!p) return;
+    if (st && st.view && st.view.kind === 'detail' && st.view.id && p.id !== st.view.id) return; /* 加载窗口陈旧 detail 跳过 */
     var banner = q('#zfM6xArchiveBanner', host);
     if (p.deleted_at) {
       if (banner) {
@@ -232,7 +233,13 @@
     }
     window.addEventListener('load', function () { sweep('load'); });
     window.addEventListener('pageshow', function () { sweep('pageshow'); });
-    window.addEventListener('hashchange', function () { sweep('hashchange'); });
+    window.addEventListener('hashchange', function (e) {
+      try {
+        var m = String((e && e.newURL) || '').match(/#project-detail\/([^?#]+)/);
+        if (m) TK.initId = decodeURIComponent(m[1]); /* 处理器注册晚于 app,hash 或已被改写,newURL 仍是请求原值 */
+      } catch (e2) {}
+      sweep('hashchange');
+    });
     window.addEventListener('popstate', function () { sweep('popstate'); });
 
     /* 用户手势（非锁屏界面的真实导航意图）立即关闭接管窗口 */
