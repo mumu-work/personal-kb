@@ -3,6 +3,8 @@
         移动只改 parent_id——内部 ID 不变，关联端点不动天然双向可跳；原父节点子节点数相应减少
    M2-F07 复制节点或子树：fn_node_copy 两模式（structure 仅目录 / full 结构+内容）；副本全新内部 ID；
         dry-run 预检计划，编号重号时才要求重命名（无重号零打扰）
+        批次 M2 施工线2：写库闸门三态化（probe=null 未定 / true 就绪 / false 缺 SQL 降级），
+        缺 SQL 时入口可交互演示、确认按钮置灰并明示「待后台更新后可用」，预检不关窗
    M3-F17 节点拆分：块内选区浮动按钮 → 弹窗（标题/编号/预览）→ 文本守恒编排
         （createNode → createBlock → saveBlock 余文；源块最后写，失败只重不丢）
         BUG-206（批次一三五修）：全选时「余下为空」，fn_block_save 拒存空正文（P0001）导致
@@ -64,6 +66,15 @@
     var m = errText(e);
     return m.indexOf('PGRST202') >= 0 || m.indexOf('Could not find') >= 0 || /\b404\b/.test(m);
   }
+  /* 鉴权类错误（未登录 / 会话失效 / 401）：说明「还没问过服务端」，不是「函数不存在」。
+     与「函数缺失」严格区分：混淆会让未登录时把探测结果误判为就绪（假阳性），
+     闸门误开、写库按钮误亮。M2-F07 实测：probeAll 在解析期跑，此时未登录 → 必须留 null。 */
+  function isAuthErr(e) {
+    var m = errText(e);
+    return !!(e && (e.status === 401 || e.code === 'unauthenticated')) ||
+      m.indexOf('尚未登录') >= 0 || m.indexOf('会话已失效') >= 0 ||
+      m.indexOf('请先登录') >= 0 || m.indexOf('未通过访问校验') >= 0;
+  }
 
   var S = {
     probe: { move: null, copy: null, merge: null },   /* null=未探测 true=就绪 false=缺 SQL 降级 */
@@ -76,11 +87,22 @@
   function probe(key, rpc, params) {
     if (S.probe[key] != null) return Promise.resolve(S.probe[key]);
     return A().API.call(rpc, params).then(function () {
-      S.probe[key] = true; return true;
+      S.probe[key] = true; publishState(); return true;
     }, function (e) {
+      /* 鉴权错误＝结论未定（不是「函数不存在」）：保持 null，等登录后再探，避免假阳性 */
+      if (isAuthErr(e)) { S.probe[key] = null; publishState(); return null; }
       S.probe[key] = !isMissingRpc(e);
+      publishState();
       return S.probe[key];
     });
+  }
+  /* 探测态对外只读（QA / 冒烟观测用）：null=结论未定 true=就绪 false=缺 SQL 降级 */
+  function publishState() {
+    if (!window.ZF_B91) return;
+    window.ZF_B91.state = {
+      probe: { move: S.probe.move, copy: S.probe.copy, merge: S.probe.merge },
+      copyGate: copyGate().text
+    };
   }
   function probeAll() {
     probe('move', 'fn_node_move', { p_node: null, p_new_parent: null, p_expect_rev: null });
@@ -249,13 +271,46 @@
     });
     return html;
   }
+  var COPY_SQL = 'SQL #32·fn_node_copy';
+  /* 复制闸门三态：null=结论未定（未登录/探测中） true=数据层就绪 false=缺 SQL 降级 */
+  function copyGate() {
+    var st = S.probe.copy;
+    if (st === true) return { disabled: false, text: '确认复制', banner: '' };
+    if (st === false) {
+      return {
+        disabled: true, text: '待后台更新后可用',
+        banner: '<div class="zf-b91-degraded">写库数据层（' + COPY_SQL + '）尚未执行：入口可交互演示、预检计划可查，' +
+          '确认写库暂不可用。执行后点「重新探测」激活。' +
+          '<button type="button" class="btn small" data-b91-act="reprobe-copy">重新探测</button></div>'
+      };
+    }
+    return {
+      disabled: true, text: '检测数据层中…',
+      banner: '<div class="zf-b91-degraded">正在检测数据层（' + COPY_SQL + '）…</div>'
+    };
+  }
+  /* 就地刷新按钮态与横幅（不关窗重开，避免闪烁与交互状态丢失；与合并弹窗 applyMergeDegraded 同模式） */
+  function applyCopyGate() {
+    var m = q('#zfB91Copy');
+    if (!m) return;
+    var g = copyGate();
+    var btn = m.querySelector('[data-b91-act="copy-confirm"]');
+    if (btn) {
+      btn.disabled = g.disabled;
+      btn.textContent = g.text;
+      btn.title = g.disabled ? '待后台更新后可用（' + COPY_SQL + ' 未执行）' : '';
+    }
+    var host = m.querySelector('#zfB91CopyGate');
+    if (host) host.innerHTML = g.banner;
+  }
   function openCopyModal() {
     var a = A();
     var src = a.current.nodeId;
     if (!src) { toast('请先打开要复制的节点'); return; }
     S.copyCtx = { src: src, pre: null };
-    var body = degradedHtml('copy') ||
-      ('<p>复制 <b>' + Uesc(nodeLabelOf(src)) + '</b>（含 ' + subtreeCount(src) + ' 个子孙节点）</p>' +
+    var g = copyGate();
+    var body = '<div id="zfB91CopyGate">' + g.banner + '</div>' +
+      '<p>复制 <b>' + Uesc(nodeLabelOf(src)) + '</b>（含 ' + subtreeCount(src) + ' 个子孙节点）</p>' +
       '<div class="zf-b91-field"><label>复制模式</label>' +
       '<label class="zf-b91-radio"><input type="radio" name="zfB91Mode" value="full" checked> 结构 + 内容（正文区块一并复制）</label>' +
       '<label class="zf-b91-radio"><input type="radio" name="zfB91Mode" value="structure"> 仅目录结构（不带正文）</label></div>' +
@@ -263,12 +318,12 @@
       '<div id="zfB91CopyPlan" class="zf-b91-plan">尚未预检</div>' +
       '<div id="zfB91CopyRename"></div>' +
       '<div class="zf-b91-actions"><button type="button" class="btn" data-b91-act="copy-precheck">预检</button>' +
-      '<button type="button" class="btn primary" data-b91-act="copy-confirm">确认复制</button>' +
-      '<button type="button" class="btn" data-b91-act="copy-cancel">取消</button></div>');
+      '<button type="button" class="btn primary" data-b91-act="copy-confirm"' + (g.disabled ? ' disabled' : '') + '>' + g.text + '</button>' +
+      '<button type="button" class="btn" data-b91-act="copy-cancel">取消</button></div>';
     UopenModal('zfB91Copy', '复制节点或子树', body);
     if (S.probe.copy == null) {
       probe('copy', 'fn_node_copy', { p_node: null, p_target_parent: null, p_mode: 'full', p_renames: null, p_dry_run: true })
-        .then(function (ok) { if (!ok && q('#zfB91Copy')) openCopyModal(); });
+        .then(function () { if (q('#zfB91Copy')) applyCopyGate(); });
     }
   }
   function copyMode() {
@@ -304,12 +359,27 @@
       ctx.pre = r || {};
       renderCopyPlan(ctx.pre);
     }, function (e) {
-      if (isMissingRpc(e)) { S.probe.copy = false; Uclose('zfB91Copy'); openCopyModal(); return; }
+      if (isAuthErr(e)) {
+        if (plan) plan.textContent = '预检未完成：尚未登录，无法读取数据层';
+        return;
+      }
+      if (isMissingRpc(e)) {
+        /* 数据层确实不存在：关闭写库闸门（按钮置灰 + 待后台更新后可用），弹窗其余交互保留 */
+        S.probe.copy = false;
+        applyCopyGate();
+        if (plan) plan.textContent = '预检不可用：数据层（' + COPY_SQL + '）尚未执行';
+        return;
+      }
       if (plan) plan.textContent = '预检失败：' + errText(e);
     });
   }
   function doCopy() {
     var ctx = S.copyCtx; if (!ctx) return;
+    /* 降级守卫：RPC 不可用时禁止写库（按钮已置灰+置文案，此处为双击透传的安全网） */
+    if (S.probe.copy === false) {
+      toast('数据层（' + COPY_SQL + '）尚未执行，写库操作暂不可用');
+      return;
+    }
     var renames = null;
     var conflicts = (ctx.pre && ctx.pre.conflicts) || [];
     var newNumEl = q('#zfB91CopyNewNumber');
@@ -333,6 +403,18 @@
       S.copyCtx = null;
     }, function (e) {
       var m = errText(e);
+      if (isAuthErr(e)) {
+        toast('尚未登录，无法写库');
+        if (btn) { btn.disabled = false; btn.textContent = '确认复制'; }
+        return;
+      }
+      if (isMissingRpc(e)) {
+        /* 数据层确实不存在：关闭写库闸门（按钮置灰 + 待后台更新后可用），弹窗其余交互保留 */
+        S.probe.copy = false;
+        applyCopyGate();
+        toast('数据层（' + COPY_SQL + '）尚未执行，写库操作暂不可用');
+        return;
+      }
       if (m.indexOf('重号') >= 0) {
         /* 实跑撞重号（预检后目标位置又被人建了同编号）：就地展开重命名区 */
         toast(m);
@@ -739,6 +821,12 @@
         : key === 'copy' ? { p_node: null, p_target_parent: null, p_mode: 'full', p_renames: null, p_dry_run: true }
         : { p_source: null, p_target: null, p_keep_blocks: null, p_expect_rev: null };
       probe(key, rpc, params).then(function (ok) {
+        if (key === 'copy' && q('#zfB91Copy')) {
+          /* 复制弹窗保持打开：就地刷新闸门与横幅，不打断正在演示的交互（与合并弹窗同模式） */
+          applyCopyGate();
+          toast(ok ? '数据层已就绪，复制功能已激活' : '仍未检测到数据层（SQL #32 未执行）');
+          return;
+        }
         if (key === 'merge' && q('#zfB91Merge')) {
           /* 合并弹窗保持打开：重新探测后就地切换降级/激活态，用户勾选与选择不丢失 */
           applyMergeDegraded();
@@ -798,6 +886,7 @@
         try { decorateTree(); injectActions(); } catch (e) { console.error('[mod-b91] 首次打标失败', e); }
       }, 0);
       window.ZF_B91.ready = true;
+      publishState();   /* 批次 M2 施工线2：对外暴露三态探测结果，供 QA / 冒烟观测 */
     }
   });
 })();

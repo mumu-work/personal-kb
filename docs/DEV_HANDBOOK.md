@@ -63,6 +63,7 @@
 - mod-m6｜M6-F02/F11｜项目两日期必填闸门/自定义字段｜项目详情页｜fn_project_field_upsert/delete(#29 探测)
 - mod-m6x｜M6-F07/F09/F10 + 114 接线｜产出物/盲区面板(114 接线)｜项目详情页产出物区｜fn_project_deliverable_*/fn_project_blind_*(探测降级,无新 SQL)
 - mod-b91｜M2-F06/F07/M3-F17/F18+BUG-206(批135)｜节点拖拽/复制子树/选区拆分(全选改走块整体迁移,富文本DOM级保格式,守恒断言前置)/合并过户(缺SQL时表单照常+确认置灰+横幅)｜模块页节点树｜fn_node_move★/copy★/merge★(#32;头注「#30」系笔误)+fn_block_relocate(全选拆分)
+- mod-b91·M2-F07 写库闸门三态｜M2 施工线2 补：probe=null(结论未定)/true(就绪)/false(缺SQL降级)；缺 SQL 时复制弹窗可交互演示、确认按钮置灰并明示「待后台更新后可用」、预检不关窗；对外只读探针 window.ZF_B91.state（见 §八）
 - mod-b94｜IT-09/IT-07｜SB.rpc 乐观锁注入+冲突提示;标签层级树｜标签库头部"层级"｜fn_tag_parent_set(#33 探测)
 - mod-b104｜M9-F36｜三处渲染同源/改名不改存储值/停用启用/locked 禁删/本机自定义并库｜节点页新增区块栏+建立关联弹窗｜fn_type_*(#36 探测,缺 SQL 回退 it21)
 - mod-project｜M6｜项目库主体｜projects/project-detail 路由｜fn_project_*+v_projects
@@ -256,6 +257,10 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - 冒烟登录 mock 竞态(批132 实测):index.html 内联假 handler(原型 mock:清空密码直接 navigate('dashboard'),零网络请求)在 app.js CLICK capture 派发器装载完之前先命中→登录闸必须 `!!(window.ZF_API && window.ZF_MOD && document.querySelector('#lockEmailInput'))` 就绪后再点 #unlockBtn,否则走 mock 拿假解锁;慢网下 ZF_MOD 就绪要数分钟,等待窗给 240s
 - 慢网模块装载时序(批132 实测):ZF_MOD_FILES 30+ 模块串行装载(app.js 注册表/ loadMods),后位模块的全局探针(如 mod-m6 的 window.ZF_M6X)出现远晚于页面可用→冒烟调模块探针前先 waitFor 该模块全局变量存在再 probe,勿直接调用(undefined)
 - 沙箱线上冒烟环境(批132 实测):平台自带浏览器占 9222 端口,线上冒烟须起独立端口(9333 等);沙箱 shell 会等所有子进程,nohup/& 不真分离会卡死整轮→用 run_detached.py 双 fork 守护;github.io 站点时快时慢,登录前等待窗 120s 会偶发超时,放宽到 240s
+- 探针假阳性(批 M2 施工线2 实测):探测 RPC 的失败分支只判"函数缺失"会把 401/未登录当成"函数存在"→未登录时闸门误开、写库按钮误亮;探针须三态(null=结论未定/true=就绪/false=缺SQL),鉴权错误一律留 null,登录后再探
+- ZF_MOD_FILES 注册数组的"逗号+注释+逗号"是空洞(批 M2 施工线2 实测):写成 `'bxx',  /* 注释 */,` 会多出一个 undefined 槽→加载器请求 app/mod-undefined.js 全站 404;注册行只允许"名字+注释+末尾一个逗号";rebase 重放易把上游逗号挪到注释前,每次核数组长度与有效项数相等
+- 复制目标候选=同模块节点去掉源子树(批 M2 施工线2 实测):单节点模块、或复制源是该模块根节点时,目标下拉只剩「（顶层）」,属正确行为不是缺陷;断言要按模块实际节点数算,勿写死 >=2
+- 冒烟判"零异常"要用基线白名单(批 M2 施工线2 实测):应用既有 RPC 报错(fn_node_bookmark_set 400 / fn_link_delete 400 / fn_type_keys 404)是历史行为,须在干净 origin/main 工作树实测采集非 2xx 集合作白名单,再断言本批不新增非 2xx 端点
 ## 七、工程实践：一次通过率纪律
 
 1. **小批次**：一个 run 只装一组同源改动 + 一次冒烟 + 一次部署；大批次撞上限只能断点续跑，返工几乎都出在这里。
@@ -266,3 +271,51 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 6. **SQL 版本链**：schema_version 守卫 + 按文件自带版本链排序执行，单事务内可安全回滚。
 7. **测试夹具**：夹具自声明前缀 + 测前测后基线对账；夹具残留不当真 bug 去修。
 8. **派单自带验收标准**：每批写清「怎样算修好」，开发不猜、QA 不吵。
+
+
+---
+
+## 八、M2 施工线2 补充（批次 M2 施工线2 · 2026-12-13）
+
+本节回写自批次 M2 施工线2（范围变更后仅剩 M2-F07 复制节点或子树），供后续施工线复用。
+
+### 8.1 模块清单增补
+
+- **mod-b91**（`app/mod-b91.js`）：M2-F07「复制节点或子树」写库闸门三态化（**未新增模块，`app/app.js` 本批零改动**）。
+  - 两种复制模式沿用既有口径：`full`＝结构 + 内容（正文区块一并复制）、`structure`＝仅目录结构（不带正文）；默认 `full`。
+  - 复制目标候选＝**同模块节点去掉源子树**，首项固定为「（顶层）」。
+  - 闸门三态：`S.probe.copy`＝`null`（结论未定：未登录/探测中）/ `true`（数据层就绪）/ `false`（缺 SQL 降级）。对应按钮文案：就绪＝「确认复制」；未定＝「检测数据层中…」；缺 SQL＝「待后台更新后可用」且按钮 `disabled`。
+  - 降级态仍保留可交互演示面：模式单选可切、目标下拉可选、预检可点、弹窗不因预检失败而关闭；仅「确认复制」置灰。与合并弹窗 `applyMergeDegraded()`（批135）同模式（横幅 + 置灰 + 就地刷新，不关窗）。
+  - 对外只读探针：`window.ZF_B91.state = { probe: {move, copy, merge}, copyGate }`，供 QA / 冒烟观测闸门态。
+
+### 8.2 排错手册增补
+
+已在 §四 同步补 4 条，此处只强调要点：
+
+1. **探针假阳性**：`probe()` 失败分支若只判「函数缺失」，未登录时的 401 会被当成「函数存在」→闸门误开、写库按钮误亮。鉴权错误必须留 `null`（结论未定），登录后重探。
+2. **注册数组空洞**：`'bxx',  /* 注释 */,` 多一个逗号即产生 `undefined` 槽；rebase 重放常把上游逗号挪到注释前，须每次核 `ZF_MOD_FILES.length` 与「有效项数」相等。
+3. **复制目标候选口径**：源为模块根时目标只剩「（顶层）」是正确行为，断言须按模块节点数算。
+4. **零异常断言要用基线白名单**：既有 RPC 报错（见 8.3）是历史行为，先在干净工作树采集非 2xx 集合再比对。
+
+### 8.3 产库实测记录（2026-12-13）
+
+按具名签名调用 `POST /rest/v1/rpc/fn_node_copy`（参数 `p_node` / `p_target_parent` / `p_mode` / `p_renames` / `p_dry_run`）：
+
+- 产库响应 **HTTP 404**，`code=PGRST202`，`details=Searched for the function public.fn_node_copy with parameter … in the schema cache` → **SQL #32 未执行**，`fn_node_copy`（及同批 `fn_node_move` / `fn_node_merge`）均不存在。
+- 结论：M2-F07 只能按「探测降级」交付——入口可交互演示、确认写库置灰 +「待后台更新后可用」，**禁止直写表、禁止新起草 SQL**。
+- 浏览器实测非 2xx 基线（干净 `origin/main`=fc36c59 工作树对照采集，属历史行为非本批引入）：
+  - `fn_node_bookmark_set` → 400 `P0001` 节点不存在或未指定
+  - `fn_link_delete` → 400 `P0001` 来源节点不能为空
+  - `fn_type_keys` → 404 `PGRST202`（服务端无该函数，前端已按缺 SQL 置灰降级）
+
+### 8.4 附A 增补（函数定位索引）
+
+- `app/mod-b91.js｜M2｜复制子树写库闸门`：`probe()`（三态探针）、`isAuthErr()` / `isMissingRpc()`（错误分类）、`copyGate()`（闸门口径）、`applyCopyGate()`（就地刷新按钮态与横幅）、`openCopyModal()`（复制弹窗装配）、`copyTargetOptions()`（目标候选＝同模块去源子树）、`doCopyPrecheck()`（预检，dry_run）、`doCopy()`（写库，含降级守卫）、`publishState()`（对外只读探针）。
+
+### 8.5 附B 增补（我要改 X 看哪里）
+
+- 改复制模式（仅结构 / 结构加内容）→ `app/mod-b91.js` 的 `openCopyModal()`（`zfB91Mode` 单选，`full` / `structure`）。
+- 改复制目标候选范围 → `app/mod-b91.js` 的 `copyTargetOptions()`。
+- 改写库闸门口径或降级文案 → `app/mod-b91.js` 的 `copyGate()` / `applyCopyGate()`（`COPY_SQL` 常量即「SQL #32·fn_node_copy」）。
+- 改探针三态语义 → `app/mod-b91.js` 的 `probe()` / `isAuthErr()`。
+- 改「重新探测」行为 → `app/mod-b91.js` 的 `reprobe` 分支（复制态保持弹窗打开，就地刷新，不关窗重开）。
