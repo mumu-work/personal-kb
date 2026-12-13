@@ -68,7 +68,7 @@
 - mod-project｜M6｜项目库主体｜projects/project-detail 路由｜fn_project_*+v_projects
 - mod-b113｜M9-F30｜导入中心"AI 对话整理稿"未识别痕迹+ 原稿留档 + 批次号反查｜导入页 #importPreview/#importBatchList 后处理｜fn_apply_import(改写 p_plan)/fn_material_add/fn_search/读 v_materials
 - mod-b121｜M7-F08/BUG-156 复测｜面试搜索态计数修正(包装 ivSearch,#page-interviews observer,按去重 sessionId=场数/items.length=题数写 #zoIvListCount)+ 幂等重绘守卫(paintFlow/paintAll + data-b121-guard)｜面试复盘页+快照页流水｜零 SQL(纯前端)
-- mod-b127｜BUG-200(M7-F05)/来源分区条目删除｜对比选择器题目标签补池(BUG-200,见排错)+ 来源分区条目独立删除｜面试列表页/节点页来源分区｜fn_block_delete(#10 既有,零新 SQL)；批次129(BUG-212):删除失败补弹窗内持久错误区(.zf-b127-err,role=alert,按钮行之前),errText 三档分级(未就绪 PGRST202/404/权限 42501·401·403/原文兜底)双通道(错误区+toast),失败弹窗不关/按钮复位可重试/零误删
+- mod-b127｜BUG-200(M7-F05)/来源分区条目删除｜对比选择器题目标签补池(BUG-200,见排错)+ 来源分区条目独立删除｜面试列表页/节点页来源分区｜fn_block_delete(#10 既有,零新 SQL)
 
 ## 附A、函数定位索引
 
@@ -85,7 +85,7 @@
 - b112｜`define('b112'`｜`ZF_B112 =`｜`function openMatDel`/`function storageDelete`/`function probeMat`
 - b113｜`define('b113'`｜`ZF_B113 =`｜`function renderPanel`/`function schedulePaint`/`function paintSummary`
 - b121｜`define('b121'`｜`ZF_B121 =`｜`function fixIvCount`/`function wrapIvSearch`/`init(`
-- b127｜`define('b127'`｜`ZF_B127 =`｜`onCompareClick(`/`function doDelete`/`function fetchAllQuestions`/`function showErr`/`function clearErr`
+- b127｜`define('b127'`｜`ZF_B127 =`｜`onCompareClick(`/`function doDelete`/`function fetchAllQuestions`
 - b74｜`define('b74'`｜`ZF_BT74`｜`function renderSnapshotList`/`function paint`/`function probeRpc`
 - b75｜`define('b75'`｜`ZF_B75 =`｜`function impactOf`/`function paintAll`/`function wrapApi`
 - b76｜`define('b76'`｜`ZF_BT76`｜`BLOCK_TYPES =`/`function renderLedger`/`function doRawSave`
@@ -247,7 +247,6 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 
 - BUG-200 对比选择器题目标签不进池(批124 确诊/127 修复):m7Load() 只拉 v_interview_sessions+回收站视图/从不拉 ivQuestions;ZO_M7.questions 仅打开场次后赋值;m7TagPool() 只 take(sessions)/take(questions);m7OpenCmpPicker() 空池即 toast+return(先置 ZO_M7.edit={kind:'cmp'}).修法(mod-b127):window 捕获拦截 #compareAnswersBtn→v_interview_questions 全量拉取→按 id 并集暂存进 ZO_M7.questions→同步 replayClick→立即还原;拉取失败须不并集直接重放,保持修复前行为;session 标签路径勿动
 - 来源分区是聚合区块/常驻动作区 bid 恒空(批127 定位):#zfSourcePartition 由 zoSrcPartitionRender 渲染(data-block-id="agg:src"),其 .block-content 无 data-block-id→app.js zoBlockAlwaysEnsure 读 bid 为空,故分区头部删除按钮不显示.条目级模式:分区条目是 .zf-src-item[data-block-id](真实区块 id 在条目上),条目内 .zf-src-top 为 flex 行;按条目注入按钮(mod-b127 paint(),MutationObserver 盯 #page-knowledge 防抖重绘),删除走 fn_block_delete(移动式软删,blocks_trash 可找回),空态由 zoSrcPartitionRender 承载(无剩余条目时分区整体移除)
-- BUG-212 来源条目删除失败全程静默(批129 确诊/修复):根因非缺分级——批127 errText 已三档分级,但唯一出口是 index.html toast(setTimeout 2.9s 自动移除),QA 观察点在 toast 寿命之后即「全程静默」,且 toast 脱离弹窗上下文.修法(mod-b127 VER=b129):doDelete catch 里 showErr() 在确认弹窗 .zfmod-body 按钮行之前插入持久错误区(.zf-b127-err,role=alert,红边浅红底),保留 toast 双通道;进 doDelete 先 clearErr() 防旧文案残留;失败路径不关弹窗/按钮复位可原地重试;成功路径(关窗→refresh→空态分区移除)逐字未动.模式沉淀:异步操作失败反馈用「瞬态 toast+持久错误区」双通道,持久区须 role=alert 且位于操作上下文(弹窗/表单)内,单靠 toast 的交互在观察点晚于 toast 寿命时等同静默
 - 冒烟 SMOKE_DIST 相对路径须按脚本 __dirname 解析(path.resolve(__dirname,...)):从 workdir 根跑会静默指向不存在目录,静态文件全 404/ZF_M7/ZF_MOD 未定义,红控假红且 FATAL 于 undefined.openSession(批127 实测)
 ## 七、工程实践：一次通过率纪律
 
