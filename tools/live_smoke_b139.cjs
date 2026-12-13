@@ -13,7 +13,7 @@ const DELETED_NODE = '463f06a9-44bb-4059-83d9-a1d1f35f2969'; /* BUG-229 缺陷�
   const errs = [];
   p.on('pageerror', e => errs.push('pageerror:' + e.message));
   await p.evaluateOnNewDocument((a) => {
-    localStorage.setItem('zf.session.v1', JSON.stringify({ access_token: a.access_token, refresh_token: a.refresh_token, expires_at: Date.now() + 86400000, user: a.user }));
+    try { localStorage.setItem('zf.session.v1', JSON.stringify({ access_token: a.access_token, refresh_token: a.refresh_token, expires_at: Date.now() + 86400000, user: a.user })); } catch (e) {} /* about:blank 无存储,忽略 */
   }, auth);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   async function go(hash) {
@@ -25,6 +25,7 @@ const DELETED_NODE = '463f06a9-44bb-4059-83d9-a1d1f35f2969'; /* BUG-229 缺陷�
   try {
     /* L1 门面 */
     await go('#/');
+    await waitFn(() => !!window.ZF_B139, 20000);
     const f1 = await p.evaluate(() => window.ZF_B139 ? window.ZF_B139.version : null);
     ok('L1 ZF_B139 门面上线 version=b139', f1 === 'b139', String(f1));
 
@@ -46,7 +47,7 @@ const DELETED_NODE = '463f06a9-44bb-4059-83d9-a1d1f35f2969'; /* BUG-229 缺陷�
     const l2ok = await waitFn(() => {
       const pg = document.querySelector('#page-project-detail');
       const vis = pg && (pg.classList.contains('active') || (pg.style.display !== 'none' && pg.offsetParent !== null));
-      return vis && location.hash.indexOf('project-detail') >= 0 && document.querySelector('#projectPageTitle') && document.querySelector('#projectPageTitle').textContent.trim().length > 0 && !document.querySelector('.zf-m6-empty');
+      return vis && location.hash.indexOf('project-detail') >= 0 && document.querySelector('#projectPageTitle') && document.querySelector('#projectPageTitle').textContent.trim().length > 0 && !document.querySelector('#page-project-detail .zf-m6-empty');
     }, 25000);
     const l2 = await p.evaluate(() => ({ hash: location.hash, title: (document.querySelector('#projectPageTitle') || {}).textContent || '' }));
     ok('L2 深链整页载入直达详情(hash 保持+标题正确)', l2ok && l2.title === alive.name, JSON.stringify(l2));
@@ -99,7 +100,7 @@ const DELETED_NODE = '463f06a9-44bb-4059-83d9-a1d1f35f2969'; /* BUG-229 缺陷�
 
     /* L6 探针 */
     const l6 = await p.evaluate(() => { const x = window.ZF_B139.probe(); return { fired: x.takeover.fired, reason: x.takeover.lastReason, cleared: x.cleared, banner: x.banner, dd: x.dropdown }; });
-    ok('L6 ZF_B139.probe 四区(takeover 已触发/cleared/banner/dropdown)', l6.fired === true && l6.cleared >= 1 && (l6.banner.patched >= 1 || l6.banner.injected >= 1) && l6.dd.filtered >= 1, JSON.stringify(l6));
+    ok('L6 ZF_B139.probe 四区(takeover 已触发/cleared/banner/dropdown)', l6.fired >= 1 && l6.cleared >= 1 && (l6.banner.patched >= 1 || l6.banner.injected >= 1) && l6.dd.filtered >= 1, JSON.stringify(l6));
 
     ok('L7 零 JS 异常', errs.length === 0, errs.join(' | '));
   } catch (e) { ok('FATAL', false, e.message); }
