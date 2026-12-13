@@ -61,7 +61,7 @@
 - mod-b84 ｜ 84·BUG-184/182/185 ｜ 导入确认横幅接管、镜像防双写、备份+恢复预检对账 ｜ 导入页+数据页 ｜ fn_apply_import、fn_backup_full、fn_create_version。
 - mod-b86 ｜ 86·M8-F09/F10/M9-F13/F22 ｜ 资料按模板拆目录、老化分流、导入逐行策略、备份提醒 ｜ 首页+资料页 ｜ fn_material_link。
 - mod-m6 ｜ 87·M6-F02/F11 ｜ 项目两日期必填闸门、自定义字段 ｜ 项目详情页 ｜ fn_project_field_upsert/delete（#29 探测）。
-- mod-m6x ｜ 91·M6-F07/F09/F10 ｜ 产出物卡片（待 #30）、盲区清单 localStorage（待 #31）、归档横幅 ｜ 项目详情页 ｜ 读 v_projects。
+- mod-m6x ｜ 91·M6-F07/F09/F10 ＋ 114 接线 ｜ 产出物：#30 探测激活→逐条实体化（upsert/link/unlink/delete 全接、勾选落库），未执行→项目级引用预展+重探测；盲区：#31 探测激活→库端持久化+项目页面板（M6-F09），首激活 localStorage 存量幂等迁移（flag zf_m6_blind_migrated_v1 + 服务端 title+note+project_id 去重、只迁未处理），未执行→本机面板+重探测；归档横幅 ｜ 项目详情页/项目页 ｜ 读 v_projects/v_project_deliverables/v_deliverable_refs。
 - mod-b91 ｜ 91·M2-F06/F07/M3-F17/F18 ｜ 节点拖拽、复制子树、选区拆分、合并过户 ｜ 模块页节点树 ｜ fn_node_move★/copy★/merge★（#32；头注「#30」系笔误）。
 - mod-b94 ｜ 94·IT-09/IT-07 ｜ SB.rpc 乐观锁注入+冲突提示；标签层级树 ｜ 标签库头部「层级」 ｜ fn_tag_parent_set（#33 探测）。
 - mod-b104 ｜ 104·M9-F36 ｜ 类型字典库侧落地：三处渲染同源（新增区块下拉/#relationType/字典面板接管）、改名不改存储值、停用启用、locked 禁删、本机自定义一次性并库 ｜ 节点页新增区块栏+建立关联弹窗 ｜ fn_type_keys/add/rename/set_disabled/delete（#36 探测，缺 SQL 零 DOM 改动回退 it21）。
@@ -98,7 +98,7 @@ RPC 清单（写函数均 security definer；★ = 带 p_expect_rev，b94 自动
 - 搜索统计事件复习：fn_search/stats/event_add/review_add/review_due_list。
 - 面试（#14）：fn_interview_search/compare/upsert_session/upsert_question/upsert_answer/set_standard/tag_add/tag_detach/relation_create/relation_remove/delete/restore/purge。
 - 项目（#17/#29）：fn_project_upsert/delete/restore/archive/purge(p_confirm)/result_upsert/result_delete/link_node/link_remove/search/stats/field_upsert/field_delete。
-- 预留未执行（探测降级）：fn_project_deliverable_*（#30）、fn_project_blind_*（#31）。
+- 预留未执行（探测降级）：fn_project_deliverable_*（#30）、fn_project_blind_*（#31）——前端已接线（mod-m6x b114，ZF_M6X2.probe() 探测），产库执行后自动激活，无需再改码。
 
 视图读口：各主表同名 v_*（见「三」）+ v_block_ext/v_node_ext（含 rev）/v_pending_live/v_relation_repairs/v_tag_usage；anon 全拒，敏感正文只出遮罩。
 
@@ -148,7 +148,7 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 
 - #8 资料挂载；#9 tags/actions+fn_block_extra_set/clear（#9v2 加 fn_block_copy/relocate）；#10 回收站+指纹账本；#11 attachments/node_alias/来源四字段。
 - #13/#15v2 函数批+source_page；#14 面试库；#16 复习（review_log+nodes 6 列）；#17 项目库；#18 导出脱敏；#19 items/render_mode/source_anchor+node_role+v_block_ext/v_node_ext；#20 rev 乐观锁（zf_rev_bump+15 写函数 p_expect_rev）；#21 v3 授权整改。
-- #22 pending_links.extra+fn_link_create；#23 v2 附件体系（4 列+桶+策略）；#24 confidence/meta+fn_link_delete；#25 fn_block_source_set；#26 fn_node_bookmark_set；#27 关联三视图（v_relations 扩 dimension/verdict/note_updated_at）；#28 fn_material_update；#29 fn_project_field_*；#30/31/33 未执行（产出物/盲区跨设备/标签父级）；#32 fn_node_move/copy/merge。
+- #22 pending_links.extra+fn_link_create；#23 v2 附件体系（4 列+桶+策略）；#24 confidence/meta+fn_link_delete；#25 fn_block_source_set；#26 fn_node_bookmark_set；#27 关联三视图（v_relations 扩 dimension/verdict/note_updated_at）；#28 fn_material_update；#29 fn_project_field_*；#30/31 未执行·前端 b114 已接线（产出物逐条追踪/盲区持久化，执行即自动激活）；#33 未执行（标签父级）；#32 fn_node_move/copy/merge。
 - #35 快照清理（version_tombstones 软删+fn_version_delete/purge/retention_set/get+fn_version_list 过滤包装）；#36 类型字典（type_dict PK(kind,value)+fn_type_keys/add/rename/set_disabled/delete+fn_backup_full 包装 manifest 直带 schemaVersion/schema_version 双键）。
 - #37 fn_material_split 批量血缘幂等重建（四参，p_note 末位默认）；#38 fn_test_age_pending_item 测试时间回填；#39 fn_material_delete 资料删除（owner 校验+p_confirm 逐字确认+幂等 already）；#40 fn_pending_reopen 原子回滚包装（红线13 模式：原名改 _bak40+同签名包装，先调 _bak 再按最新 pending_convert/pending_material 留痕同事务回滚——block→fn_block_delete、node→fn_node_trash、material 跳过，返回 rolledBack 明细；幂等重放 alreadyPending 原样透传）。
 
@@ -175,6 +175,8 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - 收件箱转出三出口（转补充/新建节点/存资料）的 pending_items.handled_as 恒为 'resolve'：mode/blockId/nodeId/materialId 只存在 events(action='pending_convert') 的 detail 里；任何要「撤销转出」的逻辑（库侧或前端）必须读事件留痕，不能指望 pending_items 列。
 - fn_block_delete 是**移动式**删除：blocks 行删、blocks_trash 全量载荷落一行；blocks 表没有 deleted_at，「区块还在不在」= blocks 里还有没有这行。fn_node_trash 是软删（nodes.deleted_at），对已回收节点抛 P0001「节点不存在或已在回收站： <id>」——判节点存活看 deleted_at is null，包装函数调它前必须先查，否则二次撤回撞异常（SQL #40 的 alreadyGone 分支即此）。
 - 库函数包装做「先原逻辑后增强」时，原函数的提前 return 形态（如 alreadyPending 早退）会绕过增强——增强代码必须放在确认主操作成功之后，且早退分支要原样透传（SQL #40 §2 模式）。
+- 项目详情深链同 BUG-139 族：'#project-detail/<id>' 不在 routeTitles，被冻结外壳 popstate 兜回 dashboard 且 hash 已被改写；冒烟进详情页不能 goto hash 深链，走门面 window.ZF_M6.openDetail(pid)（应用内导航 pushState 不触发 popstate，批次114 实测）。
+- 红控脚本禁条件断言（HAS_NEW ? 新文案 : 旧文案）：断言随被测对象自适应，红控必绿、失去证伪力；特性断言无条件按新行为写，仅按环境变量（MODE on/off）分流，红控侧特性断言应全红、不变量（零 JS 异常/模块注册）两侧皆绿（批次114 教训）。
 
 - 面试深链兜回根因与纠偏模式（批次112，BUG-139）：冻结页 popstate 处理器拿 hash 当 route 走内部 navigate——'#interviews/q/<id>' 不在 routeTitles 被兜回 dashboard 且 pushState 改写 hash；**Chrome 对 location.hash 赋值与 history.back() 都是 popstate 先发、hashchange 后发**（tools/trace_b139_events.cjs 实测），冻结页重写后 location.hash 已丢原深链，但 hashchange 的 **e.newURL 仍携带原目标**——纠偏必须从 e.newURL 取 hash，且 ZF_M7.bootHash() 只读 location.hash，须先 history.replaceState 还原深链再重放（replaceState 不触发事件、无递归）。同一条深链须记忆去重（lastFixHash）：back 落回历史里的重复条目时让冻结页回退生效（→dashboard），否则返回键被纠偏顶回、看似失效；应用层真实导航（包装 navigate）到别处后清记忆，重进同链仍纠偏。'#interviews' 列表假空同根：内部 navigate 绕过 zoM7Init 包装，m7RenderList 从未调用。
 - BUG-173 登录卡残留根因（批次112）：boot() 末段 `nav('dashboard'); if (bootDeep) nav(bootDeep.slice(1));`——从 #lock 登录时 bootDeep='#lock'，登录成功后 boot 自己 nav('lock') 重入锁屏页。修法：navigate 包装「route==='lock' && !locked() && hasSession() → 改投 dashboard」（mod-b112 wrapNavigate）。另：冻结页 #unlockBtn 的 bubble 假 handler 看似会误导航 dashboard，实际被锁屏期 document capture 闸（GATE.on 时 stopPropagation）阻断、永不触发，无需处理。

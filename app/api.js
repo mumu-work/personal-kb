@@ -530,6 +530,41 @@
     nodeMerge: function (source, target, keepBlocks, expectRev) { return call('fn_node_merge', { p_source: source, p_target: target, p_keep_blocks: keepBlocks && keepBlocks.length ? keepBlocks : null, p_expect_rev: expectRev || null }); }
   });
 
+  /* ================= 批次一一四（M6-F07/F09 接线激活）：产出物逐条追踪 + 盲区库端持久化 =================
+     契约来源：SQL #30 / #31（批次101 交付，产库未执行时调用方按 PGRST202/404 探测降级）。
+     fn_project_deliverable_upsert(jsonb) 白名单键 id/project_id/title/body/sort_index → 返回整行；
+     fn_project_deliverable_delete(uuid) → {deleted,id,refsCascaded}；
+     fn_project_deliverable_link(jsonb) 白名单键 deliverable_id/ref_kind/node_id/question_id/note
+       → 返回引用整行 + {linked:true, existed}（同产出物同目标幂等改备注）；
+     fn_project_deliverable_unlink(uuid) → {deleted,id}；
+     fn_project_blind_create(jsonb) 白名单键 title/note/project_id → 返回整行（project_name 服务端快照）；
+     fn_project_blind_list(text,integer) → {items,status,limit}（created_at 倒序）；
+     fn_project_blind_resolve(uuid,text,text) p_action=assign|dismiss → 整行 + {changed}（幂等）。 */
+  Object.assign(API, {
+    /* ---------- 只读视图（SQL #30/#31） ---------- */
+    projectDeliverables: function (projectId) {
+      return read('v_project_deliverables', 'select=*&project_id=eq.' + pjq(projectId) +
+        '&order=sort_index.asc,created_at.asc').then(function (r) { return r || []; });
+    },
+    deliverableRefs: function (projectId) {
+      return read('v_deliverable_refs', 'select=*&project_id=eq.' + pjq(projectId) +
+        '&order=created_at.asc').then(function (r) { return r || []; });
+    },
+    /* ---------- 写（SQL #30 产出物逐条） ---------- */
+    deliverableUpsert: function (p) { return call('fn_project_deliverable_upsert', { p: p || {} }); },
+    deliverableDelete: function (id) { return call('fn_project_deliverable_delete', { p_deliverable: id }); },
+    deliverableLink: function (p) { return call('fn_project_deliverable_link', { p: p || {} }); },
+    deliverableUnlink: function (refId) { return call('fn_project_deliverable_unlink', { p_ref: refId }); },
+    /* ---------- 写（SQL #31 盲区条目） ---------- */
+    blindCreate: function (p) { return call('fn_project_blind_create', { p: p || {} }); },
+    blindList: function (status, limit) {
+      return call('fn_project_blind_list', { p_status: status || null, p_limit: limit || 200 });
+    },
+    blindResolve: function (id, action, note) {
+      return call('fn_project_blind_resolve', { p_item: id, p_action: action, p_note: note || null });
+    }
+  });
+
   /* 批次四十九（Batch B / IT-02~12）：把底层 read/call/list 暴露给模块层 ——
      mod-core 的 U.extLoad（读 v_block_ext / v_node_ext）与 mod-it* 直调 RPC（fn_block_items_set 等）都走这三个口 */
   API.read = read;
