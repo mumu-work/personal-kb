@@ -304,6 +304,10 @@
       /* BUG-233②：RPC 实跑才发现缺失——就地关闸置灰（S.probe.move=false），弹窗与预览不丢，不再反复打失败 RPC */
       if (isMissingRpc(e)) {
         S.probe.move = false;
+        /* 批次142-补：失败路径改了内部态就必须同步对外观测面——否则 ZF_B91.state.probe.move 滞留 true，
+           与闭包内实际态（false）相反：按钮已灰、弹窗未关、RPC 不再复打全对，唯观测面错，
+           后续批次（SQL #32 激活后复验等）读它会得出错误结论。与 probe() 内发布口径对齐。 */
+        publishState();
         applyMoveGate();
         toast('数据层（' + MOVE_SQL + '）尚未执行，已切换为待激活状态');
         return;
