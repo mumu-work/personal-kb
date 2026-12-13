@@ -69,6 +69,7 @@
 - mod-b113｜M9-F30｜导入中心"AI 对话整理稿"未识别痕迹+ 原稿留档 + 批次号反查｜导入页 #importPreview/#importBatchList 后处理｜fn_apply_import(改写 p_plan)/fn_material_add/fn_search/读 v_materials
 - mod-b121｜M7-F08/BUG-156 复测｜面试搜索态计数修正(包装 ivSearch,#page-interviews observer,按去重 sessionId=场数/items.length=题数写 #zoIvListCount)+ 幂等重绘守卫(paintFlow/paintAll + data-b121-guard)｜面试复盘页+快照页流水｜零 SQL(纯前端)
 - mod-b127｜BUG-200(M7-F05)/来源分区条目删除｜对比选择器题目标签补池(BUG-200,见排错)+ 来源分区条目独立删除｜面试列表页/节点页来源分区｜fn_block_delete(#10 既有,零新 SQL)
+- mod-b131｜BUG-213｜M7 题目级挂标签补 UI 生产端:题目新增/编辑弹窗注入 .b131-tagblock 多选块(池取 fn_tag_list 全库字典,失败回退在用标签),包装 API.ivUpsertQuestion 按差量调 fn_interview_tag_add/detach('question');不动 m7TagPool/对比消费端(BUG-200)与 session 标签路径｜题目编辑/新增弹窗｜fn_tag_list+fn_interview_tag_add/detach(#14 既有,零新 SQL)
 
 ## 附A、函数定位索引
 
@@ -86,6 +87,7 @@
 - b113｜`define('b113'`｜`ZF_B113 =`｜`function renderPanel`/`function schedulePaint`/`function paintSummary`
 - b121｜`define('b121'`｜`ZF_B121 =`｜`function fixIvCount`/`function wrapIvSearch`/`init(`
 - b127｜`define('b127'`｜`ZF_B127 =`｜`onCompareClick(`/`function doDelete`/`function fetchAllQuestions`
+- b131｜`define('b131'`｜`ZF_B131 =`｜`function inject(`/`function tick(`/`function wrapUpsert(`/`function syncDiff(`/`function loadDict(`/`function blockInner(`｜探针 `ZF_B131.state`(active/qid/before/selected/dict)
 - b74｜`define('b74'`｜`ZF_BT74`｜`function renderSnapshotList`/`function paint`/`function probeRpc`
 - b75｜`define('b75'`｜`ZF_B75 =`｜`function impactOf`/`function paintAll`/`function wrapApi`
 - b76｜`define('b76'`｜`ZF_BT76`｜`BLOCK_TYPES =`/`function renderLedger`/`function doRawSave`
@@ -121,7 +123,7 @@
 
 ## 附B、我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`。
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`。
 
 - 坑↔条目：函数缺失/降级→「排错手册」PGRST202 条→待连接 `function probe(`；探针材料残留→资料 `AGING_DAYS =`；p_expect_rev 冲突→乐观锁 `function revOf(`；导入模板清空→导入 `function rebuildPlan(`；类型字典三处渲染接管→类型字典 `function fetchDict(`；区块行缺失隐藏→区块 `function paintTypeBar`；收件箱转出口径→收件箱 `BLOCK_TYPES =`；搜索命中资料正文→搜索 `function searchQuery(`。
 
@@ -247,6 +249,8 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 
 - BUG-200 对比选择器题目标签不进池(批124 确诊/127 修复):m7Load() 只拉 v_interview_sessions+回收站视图/从不拉 ivQuestions;ZO_M7.questions 仅打开场次后赋值;m7TagPool() 只 take(sessions)/take(questions);m7OpenCmpPicker() 空池即 toast+return(先置 ZO_M7.edit={kind:'cmp'}).修法(mod-b127):window 捕获拦截 #compareAnswersBtn→v_interview_questions 全量拉取→按 id 并集暂存进 ZO_M7.questions→同步 replayClick→立即还原;拉取失败须不并集直接重放,保持修复前行为;session 标签路径勿动
 - 来源分区是聚合区块/常驻动作区 bid 恒空(批127 定位):#zfSourcePartition 由 zoSrcPartitionRender 渲染(data-block-id="agg:src"),其 .block-content 无 data-block-id→app.js zoBlockAlwaysEnsure 读 bid 为空,故分区头部删除按钮不显示.条目级模式:分区条目是 .zf-src-item[data-block-id](真实区块 id 在条目上),条目内 .zf-src-top 为 flex 行;按条目注入按钮(mod-b127 paint(),MutationObserver 盯 #page-knowledge 防抖重绘),删除走 fn_block_delete(移动式软删,blocks_trash 可找回),空态由 zoSrcPartitionRender 承载(无剩余条目时分区整体移除)
+- BUG-213 题目级挂标签无 UI 入口(批131):后端/弹窗本就支持(m7OpenTagModal 收 'question',fn_interview_tag_add 传 p_object_type='question' 可用,假 uuid 只报「问题不存在或已删除」),缺的只是题目表单侧入口;M7 只消费 tags(题目行/详情页无挂载按钮).修法(mod-b131):MutationObserver 盯 #zoIvModalQuestion,向 .modal-body 注入 .b131-tagblock(点选切换写 S.selected,不碰问题字段);池优先 `fn_tag_list {}`(返 {items:[{id,name,usageCount,canonicalName…}],total,zeroUse},authenticated 可用/anon 42501),失败回退在用标签+本题已挂标签;包装 ivUpsertQuestion:原 upsert resolve 后按「打开时已有 vs 选中」差量逐条 ivTagAdd/ivTagDetach('question',qid,name),新题用 r.id
+- 保存语义易误判(批131):m7SaveSession 有「字段全无改动→没有改动,未提交」早退,m7SaveQuestion 没有——题目保存总是整体 upsert 5 字段.故题目侧「只改标签」也会照常调 ivUpsertQuestion,包装一个入口即可覆盖改字段/只改标签/新增三路径;勿照搬 session 的 window 捕获接管保存点击(正文为空被 app.js 拦下时会误写标签)
 - 冒烟 SMOKE_DIST 相对路径须按脚本 __dirname 解析(path.resolve(__dirname,...)):从 workdir 根跑会静默指向不存在目录,静态文件全 404/ZF_M7/ZF_MOD 未定义,红控假红且 FATAL 于 undefined.openSession(批127 实测)
 ## 七、工程实践：一次通过率纪律
 
