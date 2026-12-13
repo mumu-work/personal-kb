@@ -163,8 +163,15 @@
      首帧 paint 可能早于 D.events(40) 与 b75(500) 任一就绪（baseList()=0）——
      旧版 initCount 首帧落定 0 且不复算，atEnd 第三分支永真，按钮消失+假「库内共 40 条」，页面生命周期内不自愈。 */
   function baseReady() { return baseList().length > 0; } // 基窗任一（D.events 40 窗 / b75 500 窗）拿到数据才算就绪
+  /* 基窗拉取完成信号（空库判据，KM 二轮附带项2）：D.events 初始即 []（app.js:9）无法区分未加载/已加载空；
+     但 D.stats 初始 null、loadAll 同一 Promise.all 完成后赋 {}（app.js:296）；b75 state.events 初始 null、拉取后变数组（mod-b75.js:180）。 */
+  function baseLoaded() {
+    try { var d = D(); if (d && d.stats != null) return true; } catch (e) {}
+    try { var b = window.ZF_B75 && ZF_B75.state; if (b && Array.isArray(b.events)) return true; } catch (e) {}
+    return false;
+  }
   function atEnd() {
-    if (!baseReady()) return false; // 未就绪绝不能判到底
+    if (!baseReady()) return baseLoaded(); // 未就绪≠未拉完：拉取完成且基窗 0 行 = 空库，直接判到底（不再永 loading）
     if (st.reachedEnd) return true;
     try {
       var b = window.ZF_B75 && ZF_B75.state;
@@ -286,7 +293,7 @@
   function fillBar(bar, filt) {
     if (!bar) return;
     var isFiltered = !!(filt && (filt.type || filt.node || filt.from || filt.to));
-    if (!baseReady()) { // 未就绪：等待文案，绝不显示「已到最早记录 · 库内共 N 条」（竞态修复）
+    if (!baseReady() && !baseLoaded()) { // 未就绪且未拉完：等待文案；空库（拉完 0 行）走 atEnd 分支显「已到最早记录 · 库内共 0 条」
       bar.innerHTML = '<span class="dim" style="opacity:.7;">流水加载中…</span>';
     } else if (st.fetching) {
       bar.innerHTML = '<button type="button" class="mini-btn" disabled>加载中…</button>';
@@ -336,7 +343,7 @@
     if (st.initCount == null && baseList().length > 0) st.initCount = baseList().length; // 只在基窗首次非空后落定（竞态修复：首帧 0 不落定）
     var filt = ev._filt || {};
     var shown = nativeShownFlow(sec);
-    var sig = ['f', fullList().length, filtered.length, shown, st.reachedEnd ? 1 : 0, st.fetching ? 1 : 0, st.err,
+    var sig = ['f', baseLoaded() ? 1 : 0, fullList().length, filtered.length, shown, st.reachedEnd ? 1 : 0, st.fetching ? 1 : 0, st.err,
       filt.type || '', filt.node || '', filt.from || '', filt.to || ''].join('|');
     var bar = ensureBox(sec, 'zfB205FlowBar');
     // 若 it18 重建了行，bar 可能已不在末尾 → 强制重排（幂等）
@@ -385,7 +392,7 @@
     if (st.initCount == null && baseList().length > 0) st.initCount = baseList().length; // 只在基窗首次非空后落定（竞态修复：首帧 0 不落定）
     var bFilt = (b.state && b.state.filt) || {};
     var shown = nativeShownAll(sec);
-    var sig = ['a', fullList().length, filtered.length, shown, st.reachedEnd ? 1 : 0, st.fetching ? 1 : 0, st.err,
+    var sig = ['a', baseLoaded() ? 1 : 0, fullList().length, filtered.length, shown, st.reachedEnd ? 1 : 0, st.fetching ? 1 : 0, st.err,
       bFilt.type || '', bFilt.node || '', bFilt.from || '', bFilt.to || ''].join('|');
     var bar = ensureBox(sec, 'zfB205AllBar');
     if (sig === st.sigAll && bar.parentNode === sec && sec.lastElementChild === bar) return;
@@ -396,14 +403,20 @@
     sec.appendChild(more);
     fillBar(bar, bFilt);
     sec.appendChild(bar);
-    // 见底时改写 b75 计数为全量口径（模块没到底不动计数）
-    if (st.reachedEnd) {
+    // 计数口径重定（KM 二轮附带项1）：到底显库内全量真值；翻页途中同步「已加载 N 条」（sig 含 fullList 长度，每次翻页自动刷新）
+    if (st.reachedEnd || st.fetches > 0 || st.older.length) {
       var c = sec.querySelector('#zfb75Count');
       if (c) {
         var total = fullList().length;
-        c.textContent = (filtered.length === total)
-          ? ('共 ' + total + ' 条（库内全量）')
-          : ('筛出 ' + filtered.length + ' / 共 ' + total + ' 条');
+        if (st.reachedEnd) {
+          c.textContent = (filtered.length === total)
+            ? ('共 ' + total + ' 条（库内全量）')
+            : ('筛出 ' + filtered.length + ' / 共 ' + total + ' 条');
+        } else {
+          c.textContent = (filtered.length === total)
+            ? ('已加载 ' + total + ' 条')
+            : ('筛出 ' + filtered.length + ' / 已加载 ' + total + ' 条');
+        }
       }
     }
   }
@@ -420,7 +433,8 @@
     s.id = 'zfb205-style';
     s.textContent =
       'section.zfb75-all #zfB205FlowMore,section.zfb75-all #zfB205FlowBar{display:none!important}' +
-      'section:not(.zfb75-all) #zfB205AllMore,section:not(.zfb75-all) #zfB205AllBar{display:none!important}' +
+      '#zfB205AllMore,#zfB205AllBar{display:none}' +
+      'section.zfb75-all #zfB205AllMore,section.zfb75-all #zfB205AllBar{display:block!important}' +
       '#zfB205FlowBar,#zfB205AllBar{padding:8px 0 2px;text-align:center;border-top:1px dashed var(--line,#e5e7eb)}';
     (document.head || document.documentElement).appendChild(s);
   }
@@ -432,7 +446,10 @@
     var sec = hostSec();
     if (!sec) return;
     obs = new MutationObserver(debounce(function () { repaint(); }, OBS_MS));
-    try { obs.observe(sec, { childList: true, subtree: true }); } catch (e) {}
+    /* 连 class 属性一起盯：b75 视图切换只改宿主 section 的 zfb75-all 类（mod-b75.js:285），纯 childList 观察抓不到——
+       未就绪期（b75 events=null 不画行）无任何子树变更，allBar 迟迟不注入（T10a 偶发无等待文案的根因）。
+       本模块自身不改 section 类、重绘有 sig 幂等早退，无循环风险。 */
+    try { obs.observe(sec, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] }); } catch (e) {}
   }
   function wrapFacades() {
     try {

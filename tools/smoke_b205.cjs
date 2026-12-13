@@ -23,9 +23,24 @@
    T10 【区分】首屏竞态·全部事件视图（KM 实测同锁死）：T10a 延迟中同口径（#zfB205AllBar 无「已到最早记录」、atEnd=false）；
        T10b b75 500 窗就绪后按钮出现、点击翻页 allMoreRows>0
    T11 【两侧不变量】竞态两轮零 JS 异常
+   —— 批次二〇五s（KM 二轮复验打回：全部事件视图翻页入口恒隐藏 + 计数口径 + 空库边角）——
+   T12 【区分】全部视图可见性（KM 前置判据方法论：先量计算样式与渲染高度，再真实点击）：
+       T12a allBar/按钮/续接区 computed display≠none 且渲染高度>0、续接行>0
+           （红控：注入 CSS 的 :not(.zfb75-all) 误配外层 #page-snapshots → 规则恒成立 → DOM 有按钮但 display:none、渲染高度 0，字面复现）；
+       T12b 真实 puppeteer click（对 display:none 元素抛错=天然可点击性判据）→ fetches=1
+   T13 【区分】翻页途中计数新口径（附带项1）：点一次后 #zfb75Count 显「已加载 699 条」（500 基窗+200−锚点去重1）
+       （红控：改写只在 reachedEnd 触发 → 停滞在原生「共 500 条（库内最近 500 条）」）
+   T14 【区分】空库边角（附带项2，/__empty?on=1）：拉取完成 0 行直接判到底——操作条「已到最早记录 · 库内共 0 条」、
+       atEnd=true、不永显「流水加载中…」（红控：atEnd 永 false → 永 loading）
+   T15 【两侧不变量】可见性/空库两轮零 JS 异常
    跑法：node tools/smoke_b205.cjs（SMOKE_DIST 默认 .. 即仓库根；
        红控 SMOKE_DIST=../../dist_before（dist_before 与 personal-kb 同级，相对 tools/ 须上两级；
-       路径错了会静默 404 全站、红控假红——批127 教训），T0/T1/T2/T3/T4/T5/T7/T9a/T9b/T9c/T10a/T10b 预期红且全程不中断，T0b/T6/T8/T11 两侧皆绿） */
+       路径错了会静默 404 全站、红控假红——批127 教训）且全程不中断。双基线实测（批205s）：
+       红控A dist_before=00f3867（批205 原版，竞态+CSS 双缺陷）：T9a/T9b/T9c/T10a/T10b（竞态锁死字面复现）+
+         T12a（DOM 有按钮但 display:none、h=0、moreRows=300 字面复现）/T12b（click 抛 not clickable）/T13（计数停滞
+         「共 500 条（库内最近 500 条）」）红；T14 绿属预期——旧版无 baseReady 守卫、initCount 首帧落定 0 碰巧判到底（非区分）；
+       红控B dist_205r=16e4dbb（线上版，仅 CSS/计数/空库三缺陷）：T12a/T12b/T13/T14（「流水加载中…」永 loading 字面复现）红、
+         T9a~T10b 绿（竞态已修）；T0~T8/T0b/T11/T15 两基线皆绿） */
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const puppeteer = require('/opt/nodejs/22/lib/node_modules/@agent-infra/mcp-server-browser/node_modules/puppeteer-core');
 const DIST = process.env.SMOKE_DIST ? path.resolve(__dirname, process.env.SMOKE_DIST) : path.join(__dirname, '..');
@@ -54,7 +69,7 @@ for (let i = 0; i < 700; i++) {
 function pick(view, query) {
   const qy = decodeURIComponent(query || '');
   if (view === 'v_events') {
-    let rows = EVENTS;
+    let rows = emptyDb ? [] : EVENTS;
     const mLte = qy.match(/created_at=lte\.([^&]+)/);
     if (mLte) rows = rows.filter(e => e.created_at <= mLte[1]);
     const mLim = qy.match(/limit=(\d+)/);
@@ -82,12 +97,14 @@ const RPCS = {
 };
 
 let raceMs = 0; // 竞态模拟：>0 时 v_events 非 lte 初始窗请求延迟 raceMs 毫秒（keyset 翻页不延迟）
+let emptyDb = false; // 空库模拟（T14）：true 时 v_events 恒返回 []（含 keyset 翻页）
 const srv = http.createServer((req, res) => {
   const u = req.url.split('?')[0];
   const J = (o, code) => { res.writeHead(code || 200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
   const readBody = cb => { let b = ''; req.on('data', c => b += c); req.on('end', () => cb(b)); };
   if (u === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (u === '/__race') { raceMs = Number((req.url.match(/ms=(\d+)/) || [])[1] || 0); res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"raceMs":' + raceMs + '}'); }
+  if (u === '/__empty') { emptyDb = /on=1/.test(req.url); res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"emptyDb":' + emptyDb + '}'); }
   if (u === '/app/config.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end('window.ZF_CONFIG = ' + JSON.stringify({ SUPABASE_URL: 'http://localhost:' + PORT, SUPABASE_KEY: 'sb_publishable_test' }) + ';'); }
   if (u.startsWith('/rest/v1/rpc/')) {
     const fn = u.split('/rest/v1/rpc/')[1];
@@ -387,6 +404,84 @@ const ok = (n, c, d) => { out.push((c ? 'PASS ' : 'FAIL ') + n + (d !== undefine
 
     /* ========== T11 竞态两轮零 JS 异常（两侧不变量） ========== */
     ok('T11 竞态两轮零 JS 异常', errs2.length === 0 && errs3.length === 0, (errs2.concat(errs3)).join(' | '));
+
+    /* ----- T12 全部视图可见性（KM 前置判据：先量计算样式与渲染高度，再真实点击） ----- */
+    const errs4 = [];
+    const p4 = await racePage(errs4);
+    await p4.waitForFunction(() => window.ZF_B205 && window.ZF_B205.probe().baseCount >= 40, { timeout: 15000 }).catch(() => { });
+    await p4.evaluate(() => { const sw = document.querySelector('#zfb75Sw button[data-v="all"]'); if (sw) sw.click(); }).catch(() => { });
+    await p4.waitForFunction(() => {
+      const sec = document.querySelector('#page-snapshots [data-tab-panel-id="events"] > section');
+      return sec && sec.classList.contains('zfb75-all') && sec.querySelector('#zfB205AllBar [data-b205-more]');
+    }, { timeout: 12000 }).catch(() => { });
+    await wait(600);
+    const vis = await p4.evaluate((sel) => {
+      if (!window.ZF_B205) return null; /* 红控守卫：不中断 */
+      const meas = el => {
+        if (!el) return null;
+        const cs = getComputedStyle(el); const r = el.getBoundingClientRect();
+        return { display: cs.display, vis: cs.visibility, h: Math.round(r.height), w: Math.round(r.width) };
+      };
+      const sec = document.querySelector(sel);
+      return {
+        bar: meas(sec && sec.querySelector('#zfB205AllBar')),
+        btn: meas(sec && sec.querySelector('#zfB205AllBar [data-b205-more]')),
+        more: meas(sec && sec.querySelector('#zfB205AllMore')),
+        moreRows: sec ? sec.querySelectorAll('#zfB205AllMore .zfb205-row').length : -1
+      };
+    }, sec$);
+    ok('T12a 全部视图可见性：allBar/按钮/续接区 computed display≠none 且渲染高度>0、续接行>0（红控字面复现 DOM 有按钮但 display:none）',
+      !!(vis && vis.bar && vis.btn && vis.more &&
+        vis.bar.display !== 'none' && vis.bar.h > 0 &&
+        vis.btn.display !== 'none' && vis.btn.h > 0 &&
+        vis.more.display !== 'none' && vis.more.h > 0 && vis.moreRows > 0),
+      JSON.stringify(vis));
+
+    let t12clicked = false, t12clickErr = '';
+    try { await p4.click(sec$ + ' #zfB205AllBar [data-b205-more]'); t12clicked = true; } catch (e) { t12clickErr = String(e && e.message || e); }
+    await p4.waitForFunction(() => window.ZF_B205 && window.ZF_B205.probe().fetches === 1, { timeout: 10000 }).catch(() => { });
+    await wait(600);
+    const pr12 = await p4.evaluate(() => window.ZF_B205 ? window.ZF_B205.probe() : null);
+    ok('T12b 真实点击「加载更早 200 条」成功（display:none 时 puppeteer click 抛错）：fetches=1',
+      !!(t12clicked && pr12 && pr12.fetches === 1),
+      JSON.stringify({ t12clicked, t12clickErr, fetches: pr12 && pr12.fetches }));
+
+    /* ----- T13 翻页途中计数新口径（附带项1） ----- */
+    const d13 = await p4.evaluate((sel) => {
+      const c = document.querySelector(sel + ' #zfb75Count');
+      return { count: c ? (c.textContent || '').trim() : null,
+        allMoreRows: document.querySelectorAll(sel + ' #zfB205AllMore .zfb205-row').length };
+    }, sec$);
+    ok('T13 翻页途中计数新口径：#zfb75Count 显「已加载 699 条」（500 基窗+200−锚点去重1），不停滞在 500',
+      !!(d13.count && d13.count.indexOf('\u5df2\u52a0\u8f7d 699 \u6761') >= 0), JSON.stringify(d13));
+    await p4.close();
+
+    /* ----- T14 空库边角（附带项2）：拉取完成 0 行直接判到底 ----- */
+    await new Promise(r => http.get(`http://localhost:${PORT}/__empty?on=1`, res => { res.resume(); res.on('end', r); }));
+    const errs5 = [];
+    const p5 = await racePage(errs5);
+    await p5.waitForFunction(() => window.ZF_MOD && window.ZF_MOD.api && window.ZF_MOD.api.D && window.ZF_MOD.api.D.stats != null, { timeout: 15000 }).catch(() => { });
+    await p5.waitForFunction((sel) => {
+      const bar = document.querySelector(sel + ' #zfB205FlowBar');
+      return bar && (bar.textContent || '').indexOf('\u5df2\u5230\u6700\u65e9\u8bb0\u5f55') >= 0;
+    }, { timeout: 8000 }, sec$).catch(() => { });
+    const d14 = await p5.evaluate((sel) => {
+      if (!window.ZF_B205) return null; /* 红控守卫 */
+      const pr = window.ZF_B205.probe();
+      const bar = document.querySelector(sel + ' #zfB205FlowBar');
+      return { atEnd: pr.atEnd, barTxt: bar ? (bar.textContent || '').trim() : null };
+    }, sec$);
+    ok('T14 空库边角：拉取完成 0 行判到底——「已到最早记录 · 库内共 0 条」、atEnd=true、不永显「流水加载中…」',
+      !!(d14 && d14.atEnd === true && d14.barTxt &&
+        d14.barTxt.indexOf('\u5df2\u5230\u6700\u65e9\u8bb0\u5f55') >= 0 &&
+        d14.barTxt.indexOf('\u5e93\u5185\u5171 0 \u6761') >= 0 &&
+        d14.barTxt.indexOf('\u6d41\u6c34\u52a0\u8f7d\u4e2d') < 0),
+      JSON.stringify(d14));
+    await new Promise(r => http.get(`http://localhost:${PORT}/__empty?on=0`, res => { res.resume(); res.on('end', r); }));
+    await p5.close();
+
+    /* ========== T15 可见性/空库两轮零 JS 异常（两侧不变量） ========== */
+    ok('T15 可见性/空库两轮零 JS 异常', errs4.length === 0 && errs5.length === 0, (errs4.concat(errs5)).join(' | '));
   } catch (e) {
     ok('FATAL 异常中断', false, String(e && e.stack || e));
     try {
