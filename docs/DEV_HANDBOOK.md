@@ -74,12 +74,13 @@
 - mod-b133｜BUG-214/215｜首刷假空态幂等重放+场次标签快照同步｜面试页｜零 SQL
 - mod-b134｜M7-F01｜整场复盘总结(textarea≤4000)+表单标签｜场次弹窗/详情页｜fn_interview_session_summary_set(#41)
 - mod-b134x｜BUG-221/215(批134)｜picker 穿透误关弹窗守卫｜M6 弹窗+日期输入｜零 SQL
-- mod-b224｜BUG-224/M6-F09(批135 施工线1,批次号撞名按缺陷号命名)｜盲区面板补「转新节点」:两态条目行注入按钮(data-bid 锚定,包装 ZF_M6X2.scan+observer 防重绘),弹窗选模块/父节点/标题/正文→createNode→createBlock→projectLinkNode(note 必填)→resolve(本机 resolveBlindItem+nodeId;库端 blindResolve assign)｜项目详情页盲区面板｜fn_node_create/fn_block_create/fn_project_link_node(#17)/fn_project_blind_resolve(#31),零新 SQL
+- mod-b224｜BUG-224/M6-F09(批135,撞名按缺陷号命名)｜盲区面板补「转新节点」:两态条目行注入按钮(data-bid 锚定,包装 ZF_M6X2.scan+observer 防重绘),弹窗选模块/父节点/标题/正文→createNode→createBlock→projectLinkNode(note 必填)→resolve(本机 resolveBlindItem+nodeId;库端 blindResolve assign)｜项目详情页盲区面板｜fn_node_create/fn_block_create/fn_project_link_node(#17)/fn_project_blind_resolve(#31),零新 SQL
+- mod-b139｜BUG-226~229(批139)｜项目详情:深链接管/失败空态清残留/横幅 deleted_at 优先/关联下拉滤已删｜项目详情页+关联弹窗｜零新 SQL
 
 
 ## 附A、函数定位索引
 
-用法:锚=目标文件内 `grep -n` 唯一命中的特征行(不写行号,避免腐化);列序=入口｜对外暴露｜关键内部函数(3 条,改动最频繁优先)。先查"附B",再按模块进文件
+用法:锚=文件内唯一命中特征行(不写行号);列序=入口｜对外暴露｜关键内部函数;先查附B
 
 ### app.js 内部(16 页面路由 + 核心段)
 
@@ -109,6 +110,7 @@
 - core｜`'core'`｜`U.pickerArmed =`/`U.pickerSuppressClick =`｜`function q(`/`function qa`/`function one`;picker 守卫 `var PICKER = { armedAt`/`var DATE_INPUT_SEL`
 - b134x｜`define('b134x'`｜`ZF_B134X =`｜document 捕获守卫(锚 `e.stopPropagation();`)｜探针 ZF_B134X.guardOn
 - b224｜`define('b224'`｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
+- b139｜`define('b139'`｜`window.ZF_B139 = {`｜`function takeover(`/`function clearResidue(`/`function patchBanner(`/`function filterLinkDropdown(`
 - it02｜`define('it02'`｜无｜`function renderList`/`opener`/`function openEditor`
 - it03｜`define('it03'`｜无｜`function renderEmbeds`/`function paintSelects`/`function blocksOf`
 - it04｜`define('it04'`｜无｜`function render`/`function paint`/`function ensureTab`
@@ -135,9 +137,7 @@
 
 ## 附B、我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(通用捕获守卫 b134x `define('b134x'`；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`(注入 `function inject(`)。；复制子树 b91 `function openCopyModal(`(目标 `function copyTargetOptions(`;闸门 `function copyGate(`)；面试时间时区 app `function m7LocalToUtcIso(`(保存 `function m7SaveSession(`;问题引用日期 project `function fmtLocalDay(`
-
-- 坑↔条目:缺函数/降级→PGRST202 条;rev 冲突→`function revOf(`;模板清空→`function rebuildPlan(`;字典接管→`function fetchDict(`;收件箱口径→`BLOCK_TYPES =`;搜索正文→`function searchQuery(`;探针残留→`AGING_DAYS =`
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(通用捕获守卫 b134x `define('b134x'`；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`(注入 `function inject(`)。；复制子树 b91 `function openCopyModal(`(目标 `function copyTargetOptions(`;闸门 `function copyGate(`)；面试时间时区 app `function m7LocalToUtcIso(`(保存 `function m7SaveSession(`;问题引用日期 project `function fmtLocalDay(`；项目深链接管 b139 `function takeover(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`
 
 
 ## 二、接口手册
@@ -212,7 +212,7 @@ RPC 清单(写函数均 security definer):
 - events:流水;object_type/object_id/action/detail
 - blocks_trash(#10):区块回收站,零授权;reason/merged_into/payload
 - content_hash_ledger(#10):指纹账本,零授权;block_id/new_content_hash/old_content
-- config:键值;schema_version+各批自检报告;SQL42 审计键 sql42_report / sql42_applied_at / sql42_backup(见下)
+- config:键值;schema_version+各批自检报告;SQL42 审计键(见下)
 - tags(#9):标签,零授权;name 唯一/definition/parent_id/merged_into
 - actions(#9):动作,零授权;key/label/scope/enabled/handler/requires
 - review_log(#16):复习流水(读 v_review_log)
@@ -240,22 +240,22 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - 缺 SQL 探测降级(含批135 弹窗):PGRST202/404→置灰+明示+点击重探测;整窗替换不丢勾选(表单照常+#zfB91MergeDegraded 横幅+确认置灰,isMissingRpc 就地置灰不关窗);401≠函数缺失,探针须三态,鉴权错误留 null
 - 撞上限:进度按业务 key 落 progress.jsonl,下轮只处理差集;撞 HEAD:部署前重核远端 HEAD,不一致重定基线,禁旧基线覆盖
 - 事件委托:app.js document click capture(`}, true);`)命中即 stopPropagation→index.html 内联同元素 handler(#editNodeBtn) 是死代码;模块拦截器只挂 window(b95)
-- 冒烟环境:同 URL 只改 hash 不重载→p.reload() 或 about:blank 再 goto;登录后 pushState 回 #dashboard,重载前重带目标 hash;登录闸等 ZF_API/ZF_MOD/#lockEmailInput 就绪(内联假 handler 抢在 CLICK capture 前);后位探针 waitFor;9222 被占→9333;nohup/& 不真分离→run_detached.py 双 fork
+- 冒烟环境:同 URL 只改 hash 不重载→p.reload() 或 about:blank 再 goto;登录后 pushState 回 #dashboard,重载前重带目标 hash;登录闸等 ZF_API/ZF_MOD/#lockEmailInput 就绪;后位探针 waitFor;9222 被占→9333;nohup/& 不真分离→run_detached.py 双 fork
 - fn_pending_reopen 重放返回 {ok:false,reopened:false,alreadyPending:true}(条目不存在才 P0001)→只看「没抛错」会把回滚当成功
 - 收件箱三出口 handled_as 恒 resolve:mode/blockId/nodeId/materialId 只在 events(action=pending_convert) 的 detail→撤销须读留痕
 - fn_block_delete 移动式删除:blocks 删+trash 落行,blocks 无 deleted_at,判存活看 blocks;fn_node_trash 软删(nodes.deleted_at),已回收抛 P0001→查 deleted_at is null(#40)
 - fn_block_save 拒空正文(P0001「区块内容不能为空」):清空无服务端路径→整块迁 fn_block_relocate;全选拆分 head+tail='' 走 saveBlock('') 必失败→子节点已建+原块保留=内容重复(BUG-206);修法=全选分流 relocate,部分选区 DOM 级拆分(cloneContents+deleteContents,非块级包 <p>),写前断言 textOfHtml 两侧之和=原文
-- session 保存早退(批134/131):m7SaveSession「无改动→未提交」吞掉「只改总结/只改标签」→编辑态字段未变但有差量时,window 捕获拦 save-session 自落库关窗;有改动路径包装 ivUpsertSession,resolve 后补写总结/标签;题目只改标签走 ivUpsertQuestion;增强须在确认成功后(alreadyPending 提前 return 会绕过)
-- 闭包状态计数缺陷(ZO_M7 不可达):包装 API(ivSearch)+observer 盯 #page-interviews+搜索态判据;多调用点须校验 query 与页面 h3 一致才覆盖(批121);QA 报计数不更新先多路径复测,未复现不盲改
+- session 保存早退(批134/131):m7SaveSession「无改动→未提交」吞「只改总结/只改标签」→window 捕获拦 save-session 自落库关窗;有改动包装 ivUpsertSession 成功后补写;题目只改标签走 ivUpsertQuestion;须在确认成功后(alreadyPending 提前 return 会绕过)
+- 闭包状态计数缺陷(ZO_M7 不可达,批121):包装 API(ivSearch)+observer 盯 #page-interviews;多调用点校验 query 与页面 h3 一致才覆盖;未复现不盲改
 - U.extLoad 有 if (EXT.ready && !force) return:只调 refresh() 会 EXT 永久 stale→refresh 链前置 extLoad(true)(b112 wrapRefresh)
-- 导入收口:镜像处理器汇到 SB.rpc(fn_apply_import),改写 p_plan 只能包该层;rebuildPlan 重算 newPending(unrecognized),回填按文本匹配非序位(BUG-088);tags 仅 jsonb_typeof=array 才覆盖;区块按 (node_id,type,title) 命中 append;targetId 须已存在 uuid
+- 导入收口:改写 p_plan 只能包 SB.rpc(fn_apply_import);rebuildPlan 重算 newPending,回填按文本匹配非序位(BUG-088);tags 仅 array 才覆盖;区块按 (node_id,type,title) 命中 append;targetId 须已存在 uuid
 - 线上函数按签名调:具名参数函数空参体调报 PGRST202(只「无参或单 jsonb 参」);fn_material_update/delete、fn_type_keys 不存在→置灰(标题带 __probe_)
-- BUG-221 picker 误关弹窗(批134):picker 气泡不在页面 DOM,点日期格指针穿透→日历溢出 .modal 盒时 target===.modal-backdrop 命中外侧关闭,弹窗与已填字段被销毁。修法=挂起态守卫:date input pointerdown 挂起,守卫只读,解除由 setTimeout(0) 排在点击序列末(Esc/Enter/Tab 即时);b134x 挡不住更早捕获→mod-project 关窗只能文件内接
-- BUG-200 题目标签不进池(批124/127):m7Load 只拉 sessions+回收站,m7TagPool 只 take(sessions)/take(questions)→空池 toast+return;修法(b127):window 捕获拦 #compareAnswersBtn→拉全量 v_interview_questions→id 并集进 ZO_M7.questions→replayClick
+- BUG-221 picker 穿透误关弹窗(批134):点日期格指针穿透,target===.modal-backdrop 命中外侧关闭销毁弹窗;修法=date input pointerdown 挂起守卫,setTimeout(0) 解除;b134x 挡不住更早捕获→mod-project 关窗文件内接
+- BUG-200 标签不进池(批127):m7TagPool 只 take 已拉 sessions/questions 致空池;修法=window 拦 #compareAnswersBtn 拉全量 v_interview_questions 并集进 ZO_M7.questions 再 replayClick
 - 来源分区是聚合区(批127):#zfSourcePartition 的 .block-content 无 data-block-id→分区头删除按钮不出;条目级 .zf-src-item[data-block-id] 才有真 id→按条目注入(b127),删除走 fn_block_delete
-- BUG-213 题目挂标签无 UI(批131):后端已支持(fn_interview_tag_add p_object_type=question),缺表单入口→observer 盯 #zoIvModalQuestion 注入 .b131-tagblock(池 fn_tag_list);包装 ivUpsertQuestion 按差量 ivTagAdd/ivTagDetach
-- BUG-214 首刷假空态(批133):面板停「暂无面试场次」而 ZO_M7.loaded=true/#interviewMain 空;根因=冻结页 .position-note 只由 m7Shell 隐藏,渲染被 boot await 挂住→boot 链外幂等重放 ZF_M7.bootHash()(判据:#interviewMain 无已落笔内容)
-- BUG-215 场次标签快照陈旧(批133):have 只读 ZO_M7.session.tags,而 m7Load(true) 只替换 sessions 不回写→包装 ivTagAdd/ivTagDetach 成功即同步 tags
+- BUG-213 挂标签无 UI(批131):observer 盯 #zoIvModalQuestion 注入 .b131-tagblock(池 fn_tag_list);包装 ivUpsertQuestion 差量 ivTagAdd/Detach
+- BUG-214 首刷假空态(批133):渲染被 boot await 挂住→boot 链外幂等重放 ZF_M7.bootHash()(判据:#interviewMain 无已落笔内容)
+- BUG-215 标签快照陈旧(批133):m7Load(true) 只替换 sessions 不回写 tags→包装 ivTagAdd/Detach 成功即同步
 - BUG-225 面试时间固定 +8h 回环(批137,2026-12-13):m7SaveSession 把 datetime-local 原值直传 timestamptz→东八区填 16:40 存成 16:40+00,回读按本地渲染成次日 00:40;mod-project 第 524 行「被引用的面试问题」String(v).slice(0,10) 截 UTC 字符串同类(东八区 00:00–07:59 场次显示成前一天)。修法:app.js 新增 m7LocalToUtcIso(s)(本地墙钟→toISOString() 瞬时,空值/非法值原样返回)+编辑路径先差量判定(表单原值与 base 同为本地墙钟)再对真正要提交的 happened_at 转换;mod-project.js 新增 fmtLocalDay(v) 替换 524 行截断(纯 date 列仍走 fmtDay);存量 24 行由 SQL42 校正(happened_at-8h,切分点=前端修复部署时刻 2026-12-13T11:39:16Z),config 落 sql42_report / sql42_applied_at / sql42_backup
 - ZF_MOD_FILES 注册数组「逗号+注释+逗号」是空洞:'bxx', /* */, 多出 undefined 槽→全站 404;注册行只允许「名字+注释+末尾一个逗号」
 - 复制目标候选=同模块节点去源子树:源为模块根/单节点模块时下拉只剩「（顶层）」属正确;断言按实际节点数
@@ -263,6 +263,8 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - RPC 探测有 401 退避(批135):init 早于解锁首轮 probe 撞 401→留 null+nextTry 退避 30s;静止时 observer 不再 scan→probe 可长期 null;冒烟勿死等,显式 reprobe()
 - api.js 的 call 在 API 字面量外暴露(API.call = call 尾部赋值):grep `call:` 查不到≠没暴露,搜 API.call / ZF_API.call
 - 批次号撞名(批135 撞 M3-F17/BUG-206「批次一三五」):新模块命名先 grep 手册与 ZF_MOD_FILES 注释,撞了按缺陷号/需求号命名(如 mod-b224)
+- BUG-226~229 项目详情四缺陷(批139):①深链回落=boot 只特判 #interviews,navigate 对 project-detail/<id> 兜回 dashboard(DOM 已渲但 display:none)→boot 链外幂等重放 openDetail(锁屏/用户手势/hash 就位即停),mod-project 在 ZF_MOD_FILES 外注入(app.js 尾),目标 id 用 init 捕获/M6.view 兜底;②空态残留=m6x 横幅读 M6.detail,清残留须连 st.detail 置空,只摘 DOM 会被 observer 重注入;③横幅 deleted_at 优先判,已删除显删除态;④关联下拉 #zfM6LNode 滤 deleted_at(归档保留)
+
 ## 七、工程实践:一次通过率纪律
 
 1. 小批次:一个 run 只装一组同源改动+一次冒烟+一次部署;撞上限只能断点续跑
