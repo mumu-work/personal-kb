@@ -495,4 +495,4 @@ node tests/smoke/smoke.cjs
 | 导入导出 | `#page-import`、`#page-data`、`#zf22LoadTplBtn` | `#importBatchList` 回执 | app.js、mod-b74/b84/b113 |
 | 搜索 | `#page-search`、`#mainSearchInput` | `#searchResultCount` | app.js `renderSearch`、mod-b77 |
 | 回收站 | `#page-recycle`、`.recycle-row` | — | app.js `renderRecycle` |
-| 弹窗守卫 | `.modal-backdrop`、`.zfmod-backdrop` | `ZF_B134X.guardOn`、`U.pickerArmed` | mod-core、mod-b134x |
+| 弹窗守卫 | `.modal-backdrop`、`.zfmod-backdrop` | `ZF_B134X.guardOn`/`delegated`、`U.pickerArmed`、`U.pickerBackdropGuard`(b138 起拦截在 core，早期窗口探针) | mod-core、mod-b134x |

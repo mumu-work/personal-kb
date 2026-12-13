@@ -34,7 +34,7 @@
 
 模块(按注册顺序):
 
-- mod-core｜公共层 ZM.u(见"六")+date picker 挂起态守卫(b134x),无界面
+- mod-core｜公共层 ZM.u(见"六")+date picker 挂起态守卫+遮罩穿透拦截(b138 自 b134x 前移,探针 U.pickerBackdropGuard),无界面
 - mod-tag｜M3-F20/F22｜标签改名/合并/计数筛选｜标签库｜fn_tag_*
 - mod-it04｜IT-04｜未连接提及一键建链｜关系页第三页签｜fn_relation_create
 - mod-it05｜IT-05/06｜±1 跳图谱浮层｜首页窄条+节点页关联区｜读 v_relations/v_nodes
@@ -73,7 +73,7 @@
 - mod-b131｜BUG-213｜题目弹窗 .b131-tagblock 多选+差量落库｜题目弹窗｜fn_tag_list/fn_interview_tag_*(#14 既有)
 - mod-b133｜BUG-214/215｜首刷假空态幂等重放+场次标签快照同步｜面试页｜零 SQL
 - mod-b134｜M7-F01｜整场复盘总结(textarea≤4000)+表单标签｜场次弹窗/详情页｜fn_interview_session_summary_set(#41)
-- mod-b134x｜BUG-221/215/234｜picker 穿透误关弹窗守卫｜M6 弹窗+日期输入｜零 SQL
+- mod-b134x｜BUG-221/215/234/235｜picker 穿透误关弹窗守卫探针(delegated 标记)+旧缓存兜底安装,拦截本体在 core｜M6 弹窗+日期输入｜零 SQL
 - mod-b224｜BUG-224/M6-F09(批135,撞名按缺陷号命名)｜盲区面板补「转新节点」:两态条目行注入按钮(data-bid 锚定,包装 ZF_M6X2.scan+observer 防重绘),弹窗选模块/父节点/标题/正文→createNode→createBlock→projectLinkNode(note 必填)→resolve(本机 resolveBlindItem+nodeId;库端 blindResolve assign)｜项目详情页盲区面板｜fn_node_create/fn_block_create/fn_project_link_node(#17)/fn_project_blind_resolve(#31),零新 SQL
 - mod-b139｜BUG-226~229(批139)｜项目详情:深链接管/失败空态清残留/横幅 deleted_at 优先/关联下拉滤已删｜项目详情页+关联弹窗｜零新 SQL
 
@@ -107,8 +107,8 @@
 - b91·复制子树｜`function openCopyModal(`｜`function copyTargetOptions(`｜`function copyGate(`/`function applyCopyGate(`/`function doCopy(`/`function doCopyPrecheck(`/`function publishState(`/`function probe(`/`function isAuthErr(`/`function isMissingRpc(`｜探针 ZF_B91.state
 - b94｜`define('b94'`｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`
 - b95｜`define('b95'`｜`ZF_B95 =`｜`syncCheck =`/`function curMod`/`function pageModuleTitle`
-- core｜`'core'`｜`U.pickerArmed =`/`U.pickerSuppressClick =`｜`function q(`/`function qa`/`function one`;picker 守卫 `var PICKER = { armedAt`/`releaseOnClick = true;`
-- b134x｜`define('b134x'`｜`ZF_B134X =`｜document 捕获守卫(锚 `e.stopPropagation();`)｜探针 ZF_B134X.guardOn
+- core｜`'core'`｜`U.pickerArmed =`/`U.pickerSuppressClick =`/`U.pickerBackdropGuard =`｜`function q(`/`function qa`/`function one`;picker 守卫 `var PICKER = { armedAt`/`releaseOnClick = true;`;遮罩拦截监听锚 `U.pickerBackdropGuard = true;` 上方 addEventListener
+- b134x｜`define('b134x'`｜`ZF_B134X =`｜兼容兜底捕获守卫(锚 `function install(`)｜探针 ZF_B134X.guardOn/delegated(b138 起拦截在 core,delegated=true)
 - b224｜`define('b224'`｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
 - b139｜`define('b139'`｜`window.ZF_B139 = {`｜`function takeover(`/`function clearResidue(`/`function patchBanner(`/`function filterLinkDropdown(`
 - it02｜`define('it02'`｜无｜`function renderList`/`opener`/`function openEditor`
@@ -137,7 +137,7 @@
 
 ## 附B、我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(通用捕获守卫 b134x `define('b134x'`；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`(注入 `function inject(`)；复制子树 b91 `function openCopyModal(`(目标 `function copyTargetOptions(`;闸门 `function copyGate(`)；面试时间时区 app `function m7LocalToUtcIso(`(保存 `function m7SaveSession(`;问题引用日期 project `function fmtLocalDay(`；项目深链接管 b139 `function takeover(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`(注入 `function inject(`)；复制子树 b91 `function openCopyModal(`(目标 `function copyTargetOptions(`;闸门 `function copyGate(`)；面试时间时区 app `function m7LocalToUtcIso(`(保存 `function m7SaveSession(`;问题引用日期 project `function fmtLocalDay(`；项目深链接管 b139 `function takeover(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`
 
 
 
@@ -252,6 +252,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - 导入收口:改写 p_plan 只能包 SB.rpc(fn_apply_import);rebuildPlan 重算 newPending,回填按文本匹配非序位(BUG-088);tags 仅 array 才覆盖;区块按 (node_id,type,title) 命中 append;targetId 须已存在 uuid
 - 线上函数按签名调:具名参数函数空参体调报 PGRST202(只「无参或单 jsonb 参」);fn_material_update/delete、fn_type_keys 不存在→置灰(标题带 __probe_)
 - BUG-221/234 picker 穿透误关弹窗(批134/136):点日期格穿透命中 .modal-backdrop 误关销毁;修法=date input pointerdown 挂起守卫,解除=外侧手势 click 派发完成后(旧 setTimeout(0) 慢按跨任务失效=234);b134x 挡不住更早捕获→mod-project 关窗文件内接
+- BUG-235 非 M6 弹窗遮罩守卫注册真空(批138):拦截监听原挂 b134x(ZF_MOD_FILES 串行链队尾,QA 实测登录后约 72s 才注册),窗口内 #relationModal/zoIvModal* 挂起期慢按遮罩失守(234 同类);修法=拦截并入 mod-core(探针 U.pickerBackdropGuard),b134x 转探针上报(delegated)+旧缓存组合兜底安装;冒烟用请求拦截回 200 空体模拟「模块未注册」窗口(smoke_b138 Pass A)
 - BUG-200 标签不进池(批127):m7TagPool 只 take 已拉 sessions/questions 致空池;修法=window 拦 #compareAnswersBtn 拉全量 v_interview_questions 并集进 ZO_M7.questions 再 replayClick
 - 来源分区是聚合区(批127):#zfSourcePartition 的 .block-content 无 data-block-id→分区头删除按钮不出;条目级 .zf-src-item[data-block-id] 才有真 id→按条目注入(b127),删除走 fn_block_delete
 - BUG-213 挂标签无 UI(批131):observer 盯 #zoIvModalQuestion 注入 .b131-tagblock(池 fn_tag_list);包装 ivUpsertQuestion 差量 ivTagAdd/Detach
@@ -276,6 +277,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 6. SQL 版本链:schema_version 守卫+按版本链排序执行,单事务内可安全回滚
 7. 测试夹具:夹具自声明前缀+测前测后基线对账;夹具残留不当真 bug 去修
 8. 派单自带验收标准:每批写清「怎样算修好」,开发不猜、QA 不吵
+9. 守卫/拦截类监听禁止挂串行加载链晚位模块:注册窗口=守护真空(BUG-235,b134x 队尾 72s);拦截监听随最早可行模块(core)装载,晚位模块只留探针+旧缓存兜底;新守卫冒烟必须覆盖「依赖模块未注册」场景(请求拦截回空体模拟,勿靠计时猜窗口)
 
 ## 九、批次142 修复补充（BUG-232 / BUG-233 · 2026-12-13）
 

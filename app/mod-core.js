@@ -214,5 +214,26 @@
      只读不解除——解除由上方 click 捕获监听的派发后 setTimeout 负责（同一事件多处咨询须一致，BUG-234） */
   U.pickerSuppressClick = function () { return U.pickerArmed(); };
 
+  /* 批次138（BUG-235）：遮罩穿透拦截前移到 mod-core——批次134 把该监听放在 mod-b134x，
+     而 b134x 位于 ZF_MOD_FILES 串行加载链队尾（QA 环境实测登录后约 72 秒才注册完成），
+     注册窗口内 #relationModal / M7 zoIvModal* 等非 M6 弹窗在 picker 挂起期慢按遮罩仍失守
+     （BUG-234 同类）。本监听只读 U.pickerSuppressClick()、不依赖任何其它模块，
+     与注册顺序无关，并入 core 后随串行链首模块装载即生效，守护真空窗口收敛为
+     「core 文件本身加载」这一跳。被守护对象（index.html 静态弹窗 / M7 动态弹窗 /
+     U.openModal 抽屉）的关窗监听全部是元素级冒泡，document 捕获相位拦停天然先于它们
+     触发，不受本监听注册时刻影响；mod-project 的 M6 两条站内 pickerSuppress 兜底不变。 */
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.classList) return;
+    if (!t.classList.contains('modal-backdrop') && !t.classList.contains('zfmod-backdrop')) return;
+    /* picker 挂起期命中遮罩 = 穿透点击，拦停；解除由上方 click 捕获监听在派发完成后进行（BUG-234） */
+    if (U.pickerSuppressClick()) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
+  /* 探针：core 已安装遮罩拦截（b134x 据此转为纯探针上报；冒烟据此判定早期窗口守护就位） */
+  U.pickerBackdropGuard = true;
+
   ZM.define('core', { init: function () {} });
 })();
