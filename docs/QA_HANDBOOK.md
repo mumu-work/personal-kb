@@ -1,0 +1,498 @@
+# 知返 · 测试技术手册（QA_HANDBOOK）
+
+> 镜像 `docs/DEV_HANDBOOK.md` 的「定位索引」思路，但面向测试：每模块一节，给入口、核心测试路径、已知坑、历史缺陷模式、夹具造法与对账口径。
+> 配套资产：`tests/smoke/smoke.cjs`（只读冒烟脚本，用法见第十一章）。
+> 引用约定：BUG 编号来自需求追踪 Base 缺陷表（已关闭）；标注「DEV_HANDBOOK 记录」的条目来自开发手册 §四/§八 实测记录，缺陷表中无对应行。
+> 版本：2026-12-13 · 测试资产批次（本批不含任何业务代码改动）。
+
+---
+
+## 〇、使用说明
+
+1. **先查本章再进页面**：每个模块一节，节内「入口与路由」给选择器与 hash，「核心测试路径」给 Given/When/Then 粒度的只读路径，「已知坑」是前人踩过的判据陷阱。
+2. **缺陷模式不是回归清单**：「历史缺陷模式」回答「这个模块以前以什么方式坏过」，用于设计新用例时定向布防；具体复现步骤以缺陷表原文为准。
+3. **对账优先于断言**：本应用大量「界面成功、数据未落」类缺陷（BUG-012/037/076/142），任何写路径测试必须带测前测后基线对账（口径见 §一-4）。
+4. **只读冒烟是门槛不是验收**：`tests/smoke/` 只回答「页面能开、核心区块渲染、关键按钮存在、无未捕获异常」；功能正确性仍按本手册各模块路径实测。
+
+---
+
+## 一、测前准备（全模块通用）
+
+### 1. 环境与账号
+
+- 站点：`https://mumu-work.github.io/personal-kb/`（GitHub Pages 静态前端 + Supabase 后端，无构建步骤）。
+- 测试账号与口令由派单方随批次下发，不写进仓库任何文件。
+- `index.html` 为冻结基线（289,862 B，sha256 `d61e0c21…5724f`），任何批次不得改动；测试中发现界面文案/结构问题，先对冻结基线取证再定级。
+- 前端入口共 16 个页面路由，`index.html` 中以 `data-route` 标注：`dashboard / module / relations / pending / snapshots / projects / interviews / inbox / import / data / search / recycle`（侧栏可点），`knowledge / project-detail / lock`（详情与锁屏页，由点击或 hash 进入，不在侧栏）。
+
+### 2. 判可见/判存在的口径（headless 与真实环境通用）
+
+- 「存在」用 `document.querySelector`；「可见」必须用 `offsetHeight > 0` 或 computed `display`，不得只看 class——本应用多次出现「渲染了但 `display:none`」类缺陷（BUG-119 条目带 `data-zf-tpl` 属性且 `display:none`；标签库 0 使用筛选是置 `row.hidden=true` 而非移 DOM，`querySelectorAll` 会把隐藏行算进去）。
+- IntersectionObserver 驱动的内容在 headless 视口外可能不触发渲染：断言前先滚到目标容器，或以「容器内文本长度」替代「子元素可见」。
+
+### 3. 夹具造法与即造即清（通用规则）
+
+沿用 DEV_HANDBOOK §七-7 纪律：
+
+- **夹具自声明前缀**：测试用模块/节点/标签一律带可识别前缀（如 `QA-B2…`、探针资料标题带 `__probe_` 前缀），便于残留排查与即清。
+- **即造即清**：写路径用例结束当场清理（软删后进回收站清掉，或按该模块的删除 RPC 撤销）；清理撞「模块内无活跃节点不能删」时按 M2 节 BUG-040 的绕行法处理。
+- **夹具残留不当真 bug 修**：残留只记入清理清单，不得作为缺陷上报，也不得由开发顺手「修复」。
+- **探针资料注意老化口径**：资料区有 `AGING_DAYS` 老化分流（mod-b86），长期残留的探针资料可能被老化规则改判，造完尽快清。
+
+### 4. 测前测后对账口径（通用）
+
+- **基线三件套**：测前记录 ①各视图行数（`v_nodes` / `v_blocks` / `v_modules` / `v_materials` / `v_pending_items` 等，经 `window.ZF_API` 或直接 REST）②`localStorage` 相关键字节数 ③事件流水当前最大时点。
+- **写路径判定**：「界面提示成功」≠ 落库。必须回读视图或事件流水（`v_events` 按 `action` 过滤，如 `update`/`pending_convert`/`node_open`）；「没抛错」也不等于成功——`fn_pending_reopen` 对已撤回重放返回 200 `{ok:false, alreadyPending:true}`，必须读返回体。
+- **零残留判定**：按区块口径核（`v_blocks` 中夹具块 = 0）；注意 `fn_search` 会命中资料正文，留档原稿若带全文，剥离后按区块口径而非搜索口径判残留。
+- **删除语义**：`fn_block_delete` 是移动式删除（blocks 行删、`blocks_trash` 落一行）；`fn_node_trash` 是软删（`nodes.deleted_at`，已回收再删抛 P0001）。判存活分别看「行是否存在」与「deleted_at is null」。
+
+---
+
+## 二、M1 仪表盘
+
+### 入口与路由
+
+- 侧栏 `data-route="dashboard"`；hash `#dashboard`；渲染函数 `renderDashboard`（app.js）。
+- 核心元素：`#heroDonePct`（整理进度）、`#heroQuickInput`（快速捕捉输入框）、`#navNodeCount`（侧栏节点计数）。
+
+### 核心测试路径（只读冒烟级）
+
+1. Given 已登录完成 boot；When 停在 `#page-dashboard`；Then `.active` 命中、`#heroDonePct` 非 `—`、`#heroQuickInput` 存在。
+2. Given 全库装载完成（`ZF_MOD.ready===true` 且 `ZF_MOD.api.D.modules` 是数组）；When 看侧栏；Then `#navNodeCount` 是数字而非 `—`。
+3. Given 侧栏各模块行；When 逐行核对；Then 模块名与 `D.modules` 一致（目录树渲染真值）。
+
+### 已知坑
+
+- 登录完成信号别等「仪表盘出现」，等 `body.zf-locked` 解除（app.js `applyLock`/`applyUnlock`）；慢网下 boot 全量拉数可达数分钟。
+- `renderDashboard` 只遍历 `D.modulesActive`，**无零模块分支**（BUG-113）：新账号空库态的首屏入口承诺要逐一对代码核实。
+
+### 历史缺陷模式
+
+- **BUG-113（一般）**：首屏空态承诺的「导入模板」入口在 app.js 与 index.html 中 0 次出现——空态文案点名的入口必须在代码里逐个验存在。
+- **BUG-072（轻微）**：快速捕捉框留空点「存入收件箱」零反馈（无 toast 无弹窗，app.js 2776–2780 空值分支直接 return），而同族入口 `#addInboxBtn`/`#saveQuickNote` 有提示——同族入口的失败反馈口径必须逐一对照。
+
+### 夹具与对账
+
+- 仪表盘测试尽量只读；若测快速捕捉写入，夹具条目带前缀文本，测后在收件箱/待确认清单清除，并对账 `pending_items` 行数 ±1。
+
+---
+
+## 三、M2 知识库目录树与模块管理
+
+### 入口与路由
+
+- 侧栏 `data-route="module"`；hash `#module`；渲染 `renderModule` / `renderTree`（app.js）。
+- 写入口：新建模块弹窗、模块卡片悬停菜单（改名/归档/排序/删除）、新建节点弹窗。
+
+### 核心测试路径
+
+1. Given 已登录；When 打开 `#page-module`；Then 目录行渲染出至少一个真实模块名（与 `D.modules` 对照）。
+2. Given 模块卡片；When 逐卡核对字段；Then 名称/简介/节点总数/已整理比/备注/最近更新 六项齐全，无数据处为 0 而非空白。
+3. Given 任一模块；When 悬停卡片；Then 管理菜单四入口（改名/归档/排序/删除）全部可达。
+4. Given 新建节点弹窗；When 填写标题含编号（如「2.1.5 …」）；Then 编号、父节点、位置说明三字段均可采集（只验证表单能力，不提交或提交后即删）。
+
+### 已知坑
+
+- **建模块→建节点有竞态窗**：新建模块后 ~2s 内建节点可能 400「模块不存在」，~38s 后自愈（BUG-043）；创建成功到 `loadAll` 回填间 ~27ms 还有守卫误拦窗（BUG-044）。用例在「新建模块后立即建节点」处必须允许重试并注明等待时长。
+- 双击「创建节点」会同帧建出两条（BUG-041）：测新建流程时连点两下是必测动作。
+- 模块改名后 `v_nodes.path` 不重建，旧名仍可搜到（BUG-054）：改名用例必须带「新旧名各搜一次」的断言。
+
+### 历史缺陷模式
+
+- **BUG-022（严重）**：新建节点三项信息失效——编号不提取（无 `#newNodeNumber`）、位置说明不采集（`p_path` 从未调用）、父节点下拉无效一律落根。
+- **BUG-023（严重）**：模块卡片缺「备注/最近更新」，与 MVP-R1 同现象长期未修。
+- **BUG-024（严重）/BUG-009（严重）**：模块管理四入口缺失/调用次数为 0，后端函数可用前端未接（复验口径：改名 id 不变、排序落库、归档分组）。
+- **BUG-040（一般）**：模块内节点全软删时 `fn_module_delete` 报「模块不存在或无内容」阻断归档——清理夹具模块时先恢复一个节点再归档。
+- **BUG-041（一般）**：同帧双击建双节点，无在途去重。
+- **BUG-043（一般）/BUG-044（轻微）**：新模块写路径竞态与守卫误拦（见已知坑）。
+- **BUG-028（一般）**：同父重复编号直接落库无冲突标记（等 v3.4 SQL `numberConflict`）。
+- **BUG-142（严重）**：同名模块创建弹窗停留零提示，同批「备注」被静默丢弃（简介正常）——同名冲突与字段静默丢失是两条独立断言。
+- **BUG-054（一般）**：改名后旧名搜索仍命中、面包屑双模块名。
+
+### 夹具与对账
+
+- 夹具模块用 `QA-<批次>` 前缀；测后走归档/删除清掉（撞 BUG-040 按绕行法）。
+- 对账：`v_modules` 行数与名称集合测前后对比；排序类用例回读顺序数组；改名用例回读 `modules.name` 并抽查一条节点面包屑。
+
+---
+
+## 四、M3 节点详情
+
+### 入口与路由
+
+- 目录树点节点 → `openNode` → hash `#knowledge/…`；渲染 `renderKnowledge`（app.js）。
+- 核心元素：节点标题、`.block-content[data-block-id]`（区块）、`#nodeModuleName`（模块横幅）、`.block-actions`（区块操作）。
+
+### 核心测试路径
+
+1. Given 目录树有真实节点；When `openNode` 打开详情；Then `#page-knowledge` 激活、节点标题出现在正文、至少 1 个 `.block-content[data-block-id]` 渲染。
+2. Given 节点属于某模块；When 看横幅；Then `#nodeModuleName` 非 `—` 且「模块首页」按钮存在。
+3. Given 任一区块；When 悬停；Then `.block-actions` 的动作集与该区块类型匹配（对照 index.html 静态动作表）。
+
+### 已知坑
+
+- **编辑保存链路历史断裂点在 `data-block-id`**：`fillBlock` 未绑定 → 保存取不到区块 id → toast 成功但内容未落（BUG-037）；敏感遮蔽分支刻意不绑（防把遮罩文案存回）导致批量保存静默跳过（BUG-039）。凡测编辑保存，必须回读正文验证落库，不许只断言 toast。
+- 编辑中不保存直接切节点：历史行为是零提示丢内容（BUG-076）；复测时注意 `beforeunload` 是否已接线。
+- 未解锁编辑态保存静默无效（BUG-012）：编辑类用例先确认处于可编辑态。
+- 来源分区是聚合区（`#zfSourcePartition`，`data-block-id="agg:src"`），分区头无删除按钮，条目级删除按钮在 `.zf-src-item[data-block-id]` 上（mod-b127）。
+- `openNode` 会写一条 `node_open` 遥测事件（app.js → api.js `fn_node_open` 回退 `fn_event_add`）——这是人类点击的固有副作用，只读冒烟中作为唯一写副作用披露；对账时事件流水允许多一条 `node_open`。
+
+### 历史缺陷模式
+
+- **BUG-012（严重）**：保存提示成功但探针串两键皆无、刷新后消失——未解锁态静默丢失。
+- **BUG-037（严重）**：编辑→保存长期空转，`data-block-id` 未绑定，只断言 toast 属盲区。
+- **BUG-039（一般）**：敏感遮蔽分支不绑 id，批量保存静默跳过该区块且无提示。
+- **BUG-050（建议）**：同节点同类型第二条区块保存成功但不渲染、无提示（M3-F05~F08 四个单字段类型），用户误以为保存失败反复重试。
+- **BUG-076（严重）**：编辑未保存切节点，内容静默消失全程零提示。
+- **BUG-077（一般）**：`.block-actions` 恒 opacity .68 非「移入出现」；六动作写死无动作表，启用态组合不全。
+- **BUG-212（一般）**：来源分区条目级删除三类故障注入（403 权限/404 函数缺失/网络 Failed to fetch）——删除失败路径的提示与数据一致性是固定复测项。
+- **缺 SQL 族（降级）**：`fn_node_move`/`fn_node_copy`/`fn_node_merge` 产库 404 PGRST202（SQL #32 未执行），mod-b91 按三态闸门降级：入口可交互、确认置灰「待后台更新后可用」。测试判据：降级态弹窗可开、表单可选、确认键置灰带原因，不得报错。
+
+### 夹具与对账
+
+- 编辑类夹具节点带前缀标题；保存断言走视图回读（正文逐字）+ `v_events` `action=update` 的 `changed` 字段。
+- 测后软删夹具节点（进回收站），对账 `v_nodes` 与 `v_blocks` 行数。
+
+---
+
+## 五、M6 项目库
+
+### 入口与路由
+
+- 侧栏 `data-route="projects"`；详情 `data-route="project-detail"`（hash `#project-detail/<id>`）；主体 `app/mod-project.js`（`ZF_M6 = M6`）。
+- 核心元素：**列表态是运行时注入的 `#zfM6List`**（含 `#zfM6Count` 计数与 `#zfM6Rows` 行容器），行选择器 `.zf-m6-row[data-zf-m6-open]`；`#projectGrid` 与 `.toolbar` 被 `ensureListShell()` 隐藏，**不得作为断言对象**。
+- 详情态：`#projectPageTitle`（标题）；产出物/盲区面板由 mod-m6x 渲染（探测降级）。
+
+### 核心测试路径
+
+1. Given 已登录；When 打开 `#page-projects`；Then `#zfM6List` 注入、`#zfM6Count` 有值、`#zfM6Rows` 至少 1 行（或出现 `.zf-m6-empty` 空态）。
+2. Given 列表有行；When 点击首个 `.zf-m6-row[data-zf-m6-open]`；Then 路由进入 `project-detail`、`#projectPageTitle` 渲染。
+3. Given 列表页；When 找新建入口；Then `[data-zf-m6-act="new"]` 或 `[data-open="newProjectModal"]` 存在（仅存在性，不点击）。
+
+### 已知坑
+
+- **断言对象错误是本模块冒烟最大坑**：冻结页里的 `#projectGrid` 永远隐藏，真实列表在运行时壳 `#zfM6List` 中。
+- 项目详情深链测试注意：登录后 app 会 pushState 把 hash 改回 `#dashboard`，深链须在登录完成后重设。
+- 项目弹窗内的日期输入受原生 date picker 穿透问题影响（BUG-221），headless/CDP 环境点日期格可能误关弹窗（mod-b134x 守卫已接入，回归时验证守卫探针 `ZF_B134X.guardOn`）。
+
+### 历史缺陷模式
+
+- **BUG-169（严重）**：节点页「关联项目」403——RLS 未放通视图，项目→节点方向链接查询被拒，页面反复弹「读取失败」，用户误判为登录或数据损坏；面试方向正常。双向一致性（M6-F08）是固定复测项。
+- **BUG-146（严重）**：建立关联选「项目案例」填项目名一律判不存在——目标只能填节点标题，M4 与 M6/M7 实战链路断裂（复验：saveRelation 对线上实跑）。
+- **BUG-221（DEV_HANDBOOK 记录，批134）**：原生 date picker 气泡点击穿透误关弹窗，M6 项目弹窗两条自有关闭路径（modalEl 冒泡 + document 捕获）已接入统一挂起守卫。
+
+### 夹具与对账
+
+- 项目夹具带前缀名；项目删除走 `fn_project_*` 既有链路（`fn_project_deliverable_upsert`/`fn_project_blind_list` 当前 404 降级属预期，见 §十一白名单）。
+- 对账：`v_projects` 行数；详情页字段回读（两日期必填闸门：mod-m6 `fn_project_field_upsert`）。
+
+---
+
+## 六、M7 面试库
+
+### 入口与路由
+
+- 侧栏 `data-route="interviews"`；hash `#interviews`、`#interviews/{id}`、`#interviews/q/{id}`；主面板 `#interviewMain`。
+- 可观测状态：`window.ZF_M7._state`（mod-b133 暴露的可观测面）。**注意 `ZO_M7` 是 app.js 闭包内变量，页面脚本外不可达**，不得用 `page.evaluate(() => ZO_M7…)` 断言。
+- 批次补丁探针：`ZF_B133.probe()`（首刷重放）、`ZF_B131.state`（题目挂标签）、`ZF_B134.state`（整场总结）。
+
+### 核心测试路径
+
+1. Given 已登录；When 打开 `#page-interviews`；Then 页面激活，`#interviewMain` 渲染出真实场次内容（文本长度判据，>100 字且不含冻结占位文案「暂无面试场次」）。
+2. Given 有场次数据；When **整页重载**进入 `#interviews`（先 `about:blank` 再带 hash 进入，勿用同 URL `p.goto`）；Then 不出现假空态（BUG-214 回归）。
+3. Given 场次带标签；When 点「同类问题对比」；Then 对比选择器打开且标签池非空（或按数据给出正确空态文案）。
+4. Given 场次/题目弹窗；When 打开编辑；Then 新建/编辑/对比按钮存在（仅存在性，不提交）。
+
+### 已知坑
+
+- **假空态是本模块头号陷阱**：`#interviewMain` 停在冻结文案「暂无面试场次」≠ 真无数据；必须交叉核对 `ZF_M7._state` 或重载后行为（BUG-214：数据就绪但渲染被 boot await 链挂住）。
+- 深链 `#interviews/q/…` 历史上会掉回 `#dashboard`（BUG-139）；且登录后 pushState 会把 hash 改回 `#dashboard`，深链测试必须在登录完成后重设 hash 再重载。
+- `m7Load()` 只拉场次不拉题目（BUG-200 根因）：涉及题目的功能先确认 `ZO_M7.questions` 是否已被补丁拉全（经 `ZF_B127` 拦截补池）。
+- 场次保存有「字段全无改动→不提交」早退（DEV_HANDBOOK 批134）：只改总结/标签的用例要单独验证。
+- 搜索态场次计数由 mod-b121 包装 `ivSearch` 修正：复测计数先多路径跑，未复现不报缺陷。
+
+### 历史缺陷模式
+
+- **BUG-139（一般）**：重载/深链进面试详情掉回 `#dashboard`（仅 `#interviews` 根 hash 可用）。
+- **BUG-140（轻微）**：`thread_topic` 已落库仍显示「未设串题主题」——空态文案不按数据分态。
+- **BUG-200（严重）**：题目标签永远进不了对比标签池——`m7Load` 不拉 `ivQuestions`，空池 toast「还没有可用于对比的标签」。
+- **BUG-213（一般）**：题目级挂标签无 UI 入口，对比空态文案指向不存在的操作（「去加标签」只跳回场次列表）——文案承诺的每个动作都要找到真实入口。
+- **BUG-214（DEV_HANDBOOK 记录，批133）**：整页重载进 `#interviews` 首刷假空态（面板冻结文案、数据实际就绪）。
+- **BUG-215（DEV_HANDBOOK 记录，批133）**：场次标签弹窗「已挂标签」快照陈旧——`m7Load(true)` 只替换 sessions 不回写当前 session。
+- **BUG-212（一般）**：来源分区条目级删除故障注入三连（面试列表/节点页来源区同源）。
+- **BUG-221（DEV_HANDBOOK 记录，批134）**：日期 picker 穿透关弹窗（场次弹窗含日期输入，同样受影响）。
+
+### 夹具与对账
+
+- 场次/题目夹具带前缀标题；经 `fn_interview_*` 链路清理。
+- 对账：`v_interview_sessions` / `v_interview_questions` 行数；标签变更回读 `tags` 数组（弹窗快照与库值两处都要看，防 BUG-215 型陈旧）。
+
+---
+
+## 七、M8 资料与收件箱
+
+### 入口与路由
+
+- 侧栏 `data-route="inbox"`；hash `#inbox`；渲染 `renderInbox`（app.js）+ mod-b76/b86。
+- 结构坑：冻结页把 `#resourceView` 写在 `#inboxView` 内部（BUG-066 根源）；「原始资料库」页签切换走 `#resourceTabBtn`，断言资料视图要确认外层 `#inboxView` 未被 hidden。
+- 核心元素：`#inboxView`、`#inboxBigCount`/`#inboxNavCount`、`#inboxInput` + `#addInboxBtn`、资料卡 `data-revealMaterial`（敏感）/ 查看资料按钮（非敏感）。
+
+### 核心测试路径
+
+1. Given 已登录；When 打开 `#page-inbox`；Then `#inboxView` 有内容、`#inboxBigCount` 存在、录入区 `#inboxInput`+`#addInboxBtn` 存在。
+2. Given 收件箱页；When 点 `#resourceTabBtn`；Then `#resourceView` 可见且有内容（真实可见性判据，不是只看 class）。
+3. Given 分组视图；When 核对每个分组头日期与条目自身日期；Then 分组归属正确（BUG-073 回归）。
+4. Given 敏感资料卡；When 点「本次查看」；Then 敏感正文真实展示（不是只出提示文案，BUG-002 回归）。
+
+### 已知坑
+
+- **收件箱页只是待确认清单的过滤视图**（`sourceType='inbox'` 切片，同源 `fn_pending_list`，BUG-120）：条数对账必须与待确认页同源比，不能当成独立数据源。
+- 「标记已确认」后 `handled_as` 恒 `resolve`，转出方式只在 `v_events`（`action=pending_convert`）detail 里——撤销转出类用例要读事件留痕。
+- 非敏感资料的「查看资料」曾是零 handler 假控件（BUG-069）：每个可点按钮都要实测一次真实响应。
+- 资料卡展开态历史上有「切页不清理」行为（BUG-070）：展开→切页→返回是固定路径。
+- `fn_material_add` 无 tags/batch 参数：批次号只能进标题与正文；正文默认脱敏，回看需 `fn_material_reveal`。
+- `fn_material_delete` 当前 404 降级（批次111 契约未交付，mod-b112 置灰）：资料删除按钮置灰属预期。
+
+### 历史缺陷模式
+
+- **BUG-119（致命）**：分组头与条数都在、正文区全空白——条目带 `data-zf-tpl` 且 `display:none`（用户真机截图实锤）。「结构在但内容不可见」是本模块最高危模式。
+- **BUG-120（严重）**：三条出口只兑现一种的伴生事实——垃圾桶按钮是静态占位，点击弹「删除接口待接入」；库里无独立收件箱表。
+- **BUG-112（一般）**：三条出口（转补充/新建节点/删除）只兑现「标记已确认」。
+- **BUG-002（严重）**：敏感资料「本次查看」只出提示文案，正文一字不显示（R2 修复声明曾不成立，R5 复验才钉死——对「已修复」声明必须实测回归）。
+- **BUG-066（一般）**：资料区嵌套在收件箱内层，切页签外层 hidden 导致点了等于没点。
+- **BUG-069（一般）**：非敏感资料「查看资料」假控件（只改文案无 handler）。
+- **BUG-070（一般）**：展开正文切页再返回仍展开，「切页即清理」未实现。
+- **BUG-073（一般）**：分组头「今天」下无一条属于今天；无平铺/分组切换控件。
+- **BUG-111（一般）**：「剩余待确认 N」恒比清单多 2——接口 remaining 与清单口径不一致，两个数字要成对记录。
+- **BUG-116（一般）**：计数清零后「0」不消失；`#inboxCount` 引用不存在元素。
+- **BUG-080（严重）**：资料拆解成节点后无回溯链——`v_materials` 无指向节点的外键，无 `fn_material_split`/`fn_material_link` 之外的挂载接口（`fn_material_link` 为 mod-b86 链路）。
+
+### 夹具与对账
+
+- 收件箱夹具用带前缀文本录入；测后逐条「标记已确认」或清理，对账 `v_pending_items` 行数与 `#inboxBigCount` 一致（清零后徽标消失）。
+- 资料夹具标题带 `__probe_` 前缀；注意默认脱敏，回读用 reveal 接口；对账 `v_materials` 行数。
+
+---
+
+## 八、M9 导入导出与备份
+
+### 入口与路由
+
+- 导入：侧栏 `data-route="import"`；hash `#import`；核心元素 `#importText`、`#parseImportBtn`、`#zf22LoadTplBtn`（加载模板，运行时注入，旧文档中的 `#loadTplBtn` 不存在）、`#importPreview`、`#importBatchList`（批次回执）。
+- 导出/备份：侧栏 `data-route="data"`；hash `#data`；核心元素 `#exportMarkdownBtn`、`#exportScope`、`#backupNowBtn`、`#versionList`、`#saveVersionBtn`。
+
+### 核心测试路径
+
+1. Given 已登录；When 打开 `#page-import`；Then 导入三件套（文本框+解析按钮+模板按钮）与批次回执区均存在。
+2. Given 导入页；When 打开 `#page-data`；Then 导出区（按钮+范围选择）与备份/版本区（备份按钮+版本列表+保存版本）均存在。
+3. Given 任一导出产物；When 回灌导入；Then 关联与类型字段是否可逆要逐字段核（BUG-086 回归）。
+4. Given 含敏感区块的节点；When 导出；Then 标题与正文都脱敏（BUG-134/137 回归）。
+
+### 已知坑
+
+- **模板按钮 id 是运行时注入的 `#zf22LoadTplBtn`**（mod-b74 注入），静态页里没有；旧用例里的 `#loadTplBtn` 会永远找不到。
+- 导入「确认导入」必须测连点（400ms 内双点 → 双批次，BUG-053）；按钮即时禁用是验收点。
+- 同模板重复导入要看回执 `skipped` 与内容是否堆砌（BUG-084：指纹曾不参与 append 决策，内容 ×3）。
+- 导出是「阅读版」而非标准导入模板（BUG-086）：回灌断言以当前实际格式为准，关联丢失是已知历史模式。
+- 导出脱敏只覆盖阅读版通道的历史（BUG-137）：`fn_export(placeholder:true)` 通道要单独验标题脱敏。
+- 「按批次撤销」与「版本回滚」历史上是死按钮/假文案（BUG-007/008）：撤销类用例必须前后比对数据层键值（`customNodes`/`batches`/`nodeUpdates`），不许只看 toast。
+- 备份验收按「五环」口径（payload 完整性/清单校验/恢复预览等，BUG-060）：假备份比没有备份更危险，定级从严。
+- 导入未识别痕迹写入走 `fn_apply_import`，`newPending` 只存 text 无 source_id（DEV_HANDBOOK §四）。
+
+### 历史缺陷模式
+
+- **BUG-003（严重）**：自定义模板导入仍展示固定 OEE 预览，输入未被真实解析（R2 修复声明不成立，R5 实锤）。
+- **BUG-004（一般）**：导出选整模块仍下载固定单节点阅读版文件。
+- **BUG-007（严重）**：「按批次撤销」点击后数据层零变化（修复后复验口径：只删本批、手工节点保留、二次撤销拒 400）。
+- **BUG-008（严重）**：版本历史无回滚、体积文案写死（修复后口径：字节随数据增长、列表字节=创建返回字节）。
+- **BUG-052（一般）**：「复制给 AI 的模版指令」剪贴板拿不到内容，AI 整理稿链路入口断裂。
+- **BUG-053（一般）**：确认导入未即时禁用，400ms 双点双批次。
+- **BUG-060（严重）**：全量备份/包清单校验/恢复预览五环全不成立。
+- **BUG-084（一般）**：同模板连续导入内容成倍堆砌、`skipped` 恒 0。
+- **BUG-086（一般）**：导出回灌关联直接消失（`relationOps` 0）、`[位置说明]` 类型不可逆。
+- **BUG-134（严重）/BUG-137（严重）**：敏感区块标题漏脱敏——导出包中标题原文出现（正文已屏蔽）；修复曾只覆盖阅读版通道，`fn_export` 通道漏网。
+
+### 夹具与对账
+
+- 导入夹具用自声明模板 + 探针节点编号（如 `ALPHA7731` 式），导入后按批次撤销清掉，对账 `v_batches`/`v_nodes` 行数与撤销后二次撤销被拒（400/P0001）。
+- 导出用例不写库；备份用例按批次口令执行，测后核对 `versions` 行数与体积真值。
+
+---
+
+## 九、搜索
+
+### 入口与路由
+
+- 侧栏 `data-route="search"`；hash `#search`；渲染 `renderSearch`（app.js）+ mod-b77（高亮与定位）。
+- 核心元素：`#mainSearchInput`、`#searchModuleFilter`（模块筛选）、`#searchPendingBtn`（只看待确认）、`#searchResults`、`#searchResultCount`、整理状态下拉。
+
+### 核心测试路径
+
+1. Given 已登录；When 打开 `#page-search`；Then 主搜索框、筛选控件、结果区与计数均存在。
+2. Given 输入一个已知命中关键词；When 叠加模块筛选；Then 结果数与列表真实变化（BUG-005 回归：曾选模块后结果不变）。
+3. Given 结果页；When 核对分组；Then 分组口径与需求一致（知识/项目/面试/资料是否独立成组，BUG-145 回归），空组显示 0。
+4. Given 待确认/待补充状态的节点；When 用状态筛选；Then 每个状态档都有对应控件且可筛出（BUG-106/155 回归）。
+
+### 已知坑
+
+- **`#searchModuleFilter` 曾只填充选项、无读取逻辑**（BUG-042）：筛选控件必须「切了之后结果真的变」才算通过，存在性不算。
+- `fn_search` 会命中资料正文：夹具留档原稿带全文时，「零残留」按区块口径核，不用搜索口径（DEV_HANDBOOK §四）。
+- 平铺分支与分组分支的未归属条目口径曾不一致（BUG-045：平铺静默丢弃无计数）。
+- 搜索页「只看待确认」是全局唯一状态筛选（BUG-106）；整理状态下拉是 index.html 静态选项，缺项要对照需求（BUG-155）。
+- 模块改名后旧名仍命中（BUG-054）：搜索用例覆盖「改名前后各搜一次」。
+
+### 历史缺陷模式
+
+- **BUG-005（一般）**：模块组合筛选不生效，结果数与列表不变。
+- **BUG-027（严重）**：`fn_search` 不索引模块名（改名前后均 0 命中）；无四组分组；标签未入索引（等 v3.4 SQL）。
+- **BUG-042（轻微）**：模块筛选下拉空转——控件可用但无效，误导性 UI。
+- **BUG-045（轻微）**：平铺分支静默丢未归属条目，与分组分支口径不一致。
+- **BUG-106（一般）**：状态筛选只有一颗「只看待确认」，「待补充」无控件，掌握三档只在文案。
+- **BUG-145（一般）**：分组实为「模块/知识节点/区块/项目·问答·关联说明·资料」，项目与面试并组。
+- **BUG-155（一般）**：整理状态下拉缺「未整理」「待补充」（静态选项）。
+- **BUG-054（一般）**（交叉引用，主条目在 M2）：改名后旧名搜索仍命中。
+
+### 夹具与对账
+
+- 搜索用例优先复用存量数据；如需夹具，建带唯一探针串的节点，测后删除并按区块口径验零残留。
+- 对账：同一关键词测前后命中数一致（搜索本身不写库）；筛选类断言记录「筛选前数 / 筛选后数」成对值。
+
+---
+
+## 十、回收站
+
+### 入口与路由
+
+- 侧栏 `data-route="recycle"`（侧栏最后一项）；hash `#recycle`；渲染 `renderRecycle`（app.js）。
+- 核心元素：回收站列表行 `.recycle-row`、「清空回收站」按钮（**冒烟只验存在，绝不点击**）。
+
+### 核心测试路径
+
+1. Given 已登录；When 打开 `#page-recycle`；Then 页面激活、列表区渲染（标题+行容器）。
+2. Given 有软删节点；When 核对列表行；Then 每行带真实标题、模块名、删除时间与恢复入口。
+3. Given 列表行；When 核对保留期显示；Then 「剩余 N 天」按 `deleted_at` 实算 30 天窗口，过期条目有「已过期」提示（BUG-026 回归）。
+
+### 已知坑
+
+- **侧栏布局会压住回收入口**：`.sidebar-bottom` sticky 高 137px，默认滚动位置下最后一项「回收站」可能被压（BUG-065）——打开回收站前先滚侧栏或用路由直达，判「入口可达」要排除布局遮挡因素。
+- 跳转已删目标节点历史行为是静默 no-op（BUG-078）：五处来源（搜索/关联/快照等）跳已删节点的提示文案要逐条对验收条文。
+- 「清空回收站」是高危不可逆按钮：任何自动化脚本不得点击；人工测试前单独审批。
+- 删除语义：节点软删看 `nodes.deleted_at`；区块移动式删除看 `blocks_trash`（§一-4）。
+
+### 历史缺陷模式
+
+- **BUG-026（严重）**：保留期写死「剩余 28 天」从不计算，10 条全显 28 天；过期节点不提示（取证更正：列表本身能列出软删节点，「回收站为空」不成立）。
+- **BUG-065（建议）**：侧栏底部常驻区块压住「回收站」项（1440×873 重叠 39px）。
+- **BUG-078（一般）**：目标节点已删时 `if(n){…}` 无 else 静默 no-op；`zoJump` 路径提示文案与验收条文不一致（两套跳转两套口径）。
+- **BUG-009（严重）**（交叉引用，主条目在 M2）：模块删除入口缺失曾导致「进回收站」路径无从产生——回收站用例依赖上游删除能力可用，测前先验上游。
+
+### 夹具与对账
+
+- 回收站夹具：软删一个带前缀的夹具节点产生，恢复验证后彻底清除。
+- 对账：测前后 `v_nodes`（`deleted_at is null`）行数不变；回收站行数 ±0（夹具行产生→恢复→归零）。
+
+---
+
+## 十一、登录与安全（附加节，非九大模块）
+
+### 历史缺陷模式
+
+- **BUG-006（严重）**：错误口令仍进知识总览，访问保护可绕过。
+- **BUG-013（一般）**：口令对象存 localStorage，`enabled` 改 false 刷新直进；`failures`/`lockUntil` 恒 0，失败延时未实现（BUG-006 仅部分修复）。
+- **BUG-017（严重）**：重置验证码输入框 `maxlength=6` 截断 8 位码，截断值恰好通过旧长度校验带错 token 发 verify → 401 被误读为「码过期」。
+- **BUG-019（严重）**：重置成功直接进入已登录态，跳过「用新密码重新登录」确认环节。
+- **BUG-020（一般）**：新密码同旧密码报「需要 6 位密码」，文案与真实原因不符。
+- **BUG-021（一般）**：错误口令暴露裸 HTTP 状态码（400/401/422），已修为统一友好文案。
+
+### 测试要点
+
+- 会话真伪判据：`localStorage['zf.session.v1'].access_token` 存在；**不得**以「进入了仪表盘」判登录成功——`index.html` 内联有一个 mock `#unlockBtn` 处理器（清空密码直接 navigate，不建会话）。app.js 的 document capture 派发器装载后真实 `doLogin` 才接管点击；自动化必须等 `ZF_API && ZF_MOD && #lockEmailInput` 就绪再点。
+- 错误口令文案、同密码拦截、验证码长度边界是每批固定回归三条。
+
+---
+
+## 十二、冒烟脚本使用说明（`tests/smoke/smoke.cjs`）
+
+### 1. 它做什么
+
+一条命令对线上站点跑 41 条只读检查：登录（4）→ 仪表盘（3）→ M1/M2 目录树（4）→ M3 节点详情（4）→ M6 项目库（4）→ M7 面试库（4）→ M8 资料与收件箱（4）→ M9 导入导出（5）→ 搜索（4）→ 回收站（3）→ 全局错误守卫（2：零未捕获异常 + RPC 非 2xx 白名单外为零）。
+
+- **只读纪律**：全部断言为存在性/渲染/激活态检查，不点击任何写按钮；唯一写副作用是 app 固有的 `openNode` 遥测（`node_open` 事件，与人类点击等价）。
+- **失败即非零退出**：有任意 FAIL → `exit 1`，可直接挂批次门禁。
+
+### 2. 怎么跑
+
+```bash
+node tests/smoke/smoke.cjs
+```
+
+- 依赖：仓库零依赖；脚本自动探测运行环境的 `puppeteer-core`/`puppeteer`，chromium 路径默认 `/usr/bin/chromium-browser`。
+- 环境变量（均有默认值）：`SMOKE_BASE`（站点）、`SMOKE_EMAIL` / `SMOKE_PASSWORD`（测试账号）、`SMOKE_CHROME`（浏览器路径）。
+- 慢网预算：登录解锁等待 660s、仪表盘 120s、各模块渲染 90s；整轮最坏 ~17 分钟，典型 6–10 分钟。**在会等待子进程的 shell 环境里用双 fork 守护方式后台运行**（沙箱 shell 会等所有子进程，`nohup`/`&` 不真分离）。
+
+### 3. 怎么读输出
+
+- 每条检查一行：`[PASS|FAIL] <模块>-<序号> <名称> | <失败时的证据摘要>`。
+- 末尾三段：控制台 `console.error` 摘要（信息性，探针 404 会出现于此，不代表失败）、未捕获异常（`pageerror`，必须为空）、总结行 `SMOKE ALL PASS (N checks)` 或 `SMOKE FAILS: n/N`。
+- FAIL 时的排查顺序：先看证据摘要里的选择器/计数 → 对照本手册该模块「已知坑」判是判据问题还是真缺陷 → 真缺陷进缺陷表，判据问题修脚本并注明批次。
+
+### 4. RPC 白名单（ERRGUARD-2 的判据基础）
+
+以下非 2xx 是**设计内的降级探测**（源码可溯），不是缺陷：
+
+- 历史固有 3 项（DEV_HANDBOOK §8.3 干净基线实测）：`fn_node_bookmark_set:400`、`fn_link_delete:400`、`fn_type_keys:404`。
+- 缺 SQL 降级探测 11 项：`fn_node_move/copy/merge:404`（mod-b91 probeAll，SQL #32）；`fn_project_deliverable_upsert:404`、`fn_project_blind_list:404`（mod-m6x）；`fn_block_copy:400`、`fn_block_relocate:400`（mod-it21）、`fn_block_source_set:400`（mod-it20）；`fn_tag_parent_set:400`（mod-b94）；`fn_version_retention_get:404`（mod-b103，SQL #35）；`fn_material_delete:404`（mod-b112，批次111 契约）。
+
+**白名单外的任何非 2xx 都是新线索**，必须查源码定位后二选一：确属新降级探测 → 带源码出处扩白名单；否则按缺陷流程上报。
+
+### 5. 新批次如何复用
+
+1. 批次开工：直接跑一轮取基线（全 PASS 才可开工；带 FAIL 开工须先分清存量/新增）。
+2. 批次收工：同命令再跑一轮，作为推送门禁之一。
+3. 新增模块/补丁带新探针：按 §十二-4 流程核白名单；新增「页面能开/区块渲染/按钮存在」级检查直接仿照现有 `check(mod, id, name, cond, detail)` 追加。
+4. 站点改版冻结页结构（如运行时壳变化）：修选择器并在本节登记，保持脚本与手册同步。
+5. 判「零异常」永远用基线白名单比对，不得裸断「网络请求全部 2xx」（DEV_HANDBOOK §8.2-4）。
+
+---
+
+## 十三、测试风险分级口径
+
+### 1. 分级定义（与缺陷表严重程度枚举对齐）
+
+| 级 | 定义 | 处置 |
+|---|---|---|
+| 核心路径 | 登录/会话、boot 全量装载、每模块首屏渲染、写主流程（建/编/删/导入/导出/恢复）、数据一致性 | **每批全测**，冒烟脚本兜底 + 人工写路径对账 |
+| 高频边缘 | 模块内非主流程但用户常达：改名/排序/筛选/分组/页签切换/深链/重载行为 | **触碰该模块的批次全测**，其余批次抽验 |
+| 低频边缘 | 缺 SQL 降级分支、日期 picker 穿透、双点击竞态、慢网时序、布局遮挡 | **抽验**：相关批次改到对应文件才测 |
+| 体验建议 | 文案一致性、反馈口径、空态承诺 | 按需，发现即记，不阻塞批次 |
+
+### 2. 定级硬规则（从历史缺陷提炼）
+
+- **静默数据丢失 ≥ 严重**：保存/导入/删除「提示成功或未提示但数据未落/丢失」一律不低于严重（BUG-012/037/076/142 模式）。
+- **假控件/死按钮 ≥ 一般**：界面承诺了动作但无 handler/无实现（BUG-069/007/120 模式）；文案点名的入口不存在按同档（BUG-113）。
+- **安全旁路 = 致命或严重**：会话/口令/脱敏泄漏（BUG-006/013/134/137 模式）；脱敏漏标题与漏正文同档。
+- **「已修复」声明必须实测回归**：本库有两例修复声明不成立（BUG-002/003 的 R2 声明被 R5 推翻），复验结论只认本轮实测。
+- **致命仅留给「用户可见的核心数据整块不可见」**：如 BUG-119（分组结构在、内容全体隐形）。
+
+### 3. 批次覆盖决策
+
+- 批次 diff 触碰 `app/<mod>.js`：该 mod 对应模块降为「核心路径」待遇全测。
+- 批次只动文档/测试资产：跑冒烟一轮即可，不做写路径人工测。
+- 任何批次的推送门禁：冒烟全 PASS + 冻结文件指纹未变（`index.html` sha256）+ 远端 HEAD 指纹核对（`curl --compressed` 取字节比 sha256，代理会截断大响应，按字节数判断必误判——DEV_HANDBOOK §四）。
+
+---
+
+## 附、测试点快速定位表（镜像 DEV_HANDBOOK 附A，测试视角）
+
+| 模块 | 入口选择器 | 可观测探针/状态 | 主体文件 |
+|---|---|---|---|
+| 仪表盘 | `#page-dashboard`、`#heroDonePct` | `ZF_MOD.api.D.modules` | app.js `renderDashboard` |
+| 目录树 | `#page-module`、`.directory-row` | `ZF_MOD.api.D` | app.js `renderModule` |
+| 节点详情 | `#page-knowledge`、`.block-content[data-block-id]` | `ZF_B91.state`（拖拽/复制/合并闸门） | app.js `openNode`、mod-b91 |
+| 项目库 | `#page-projects`、`#zfM6Rows .zf-m6-row` | `window.ZF_M6` | mod-project、mod-m6x |
+| 面试库 | `#page-interviews`、`#interviewMain` | `ZF_M7._state`、`ZF_B133.probe()`、`ZF_B131.state`、`ZF_B134.state`（**ZO_M7 闭包不可达**） | app.js M7 段、mod-b121/127/131/133/134 |
+| 收件箱/资料 | `#page-inbox`、`#resourceView` | `#inboxBigCount` | app.js `renderInbox`、mod-b76/b86 |
+| 导入导出 | `#page-import`、`#page-data`、`#zf22LoadTplBtn` | `#importBatchList` 回执 | app.js、mod-b74/b84/b113 |
+| 搜索 | `#page-search`、`#mainSearchInput` | `#searchResultCount` | app.js `renderSearch`、mod-b77 |
+| 回收站 | `#page-recycle`、`.recycle-row` | — | app.js `renderRecycle` |
+| 弹窗守卫 | `.modal-backdrop`、`.zfmod-backdrop` | `ZF_B134X.guardOn`、`U.pickerArmed` | mod-core、mod-b134x |
