@@ -75,7 +75,7 @@
 - mod-b134｜M7-F01｜整场复盘总结(textarea≤4000)+表单标签｜场次弹窗/详情页｜fn_interview_session_summary_set(#41)
 - mod-b134x｜BUG-221/215/234/235｜picker 穿透误关弹窗守卫探针(delegated 标记)+旧缓存兜底安装,拦截本体在 core｜M6 弹窗+日期输入｜零 SQL
 - mod-b224｜BUG-224/M6-F09(批135,撞名按缺陷号命名)｜盲区面板补「转新节点」:两态条目行注入按钮(data-bid 锚定,包装 ZF_M6X2.scan+observer 防重绘),弹窗选模块/父节点/标题/正文→createNode→createBlock→projectLinkNode(note 必填)→resolve(本机 resolveBlindItem+nodeId;库端 blindResolve assign)｜项目详情页盲区面板｜fn_node_create/fn_block_create/fn_project_link_node(#17)/fn_project_blind_resolve(#31),零新 SQL
-- mod-b139｜BUG-226~229(批139)｜项目详情:深链接管/失败空态清残留/横幅 deleted_at 优先/关联下拉滤已删｜项目详情页+关联弹窗｜零新 SQL
+- mod-b139｜BUG-226~229(批139)+BUG-226路径C/BUG-236(批142)｜项目详情:深链接管/历史回退深链重放(replayPopDeep)/失败空态清残留/横幅 deleted_at 优先+双态横幅去重(dedup)/关联下拉滤已删｜项目详情页+关联弹窗｜零新 SQL
 
 
 ## 附A、函数定位索引
@@ -110,7 +110,7 @@
 - core｜`'core'`｜`U.pickerArmed =`/`U.pickerSuppressClick =`/`U.pickerBackdropGuard =`｜`function q(`/`function qa`/`function one`;picker 守卫 `var PICKER = { armedAt`/`releaseOnClick = true;`;遮罩拦截监听锚 `U.pickerBackdropGuard = true;` 上方 addEventListener
 - b134x｜`define('b134x'`｜`ZF_B134X =`｜兼容兜底捕获守卫(锚 `function install(`)｜探针 ZF_B134X.guardOn/delegated(b138 起拦截在 core,delegated=true)
 - b224｜`define('b224'`｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
-- b139｜`define('b139'`｜`window.ZF_B139 = {`｜`function takeover(`/`function clearResidue(`/`function patchBanner(`/`function filterLinkDropdown(`
+- b139｜`define('b139'`｜`window.ZF_B139 = {`｜`function takeover(`/`function replayPopDeep(`/`function clearResidue(`/`function patchBanner(`/`function filterLinkDropdown(`｜去重计数 B228.deduped/重放计数 POP.fired(探针 replay 区)
 - it02｜`define('it02'`｜无｜`function renderList`/`opener`/`function openEditor`
 - it03｜`define('it03'`｜无｜`function renderEmbeds`/`function paintSelects`/`function blocksOf`
 - it04｜`define('it04'`｜无｜`function render`/`function paint`/`function ensureTab`
@@ -137,7 +137,7 @@
 
 ## 附B、我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`(注入 `function inject(`)；复制子树 b91 `function openCopyModal(`(目标 `function copyTargetOptions(`;闸门 `function copyGate(`)；面试时间时区 app `function m7LocalToUtcIso(`(保存 `function m7SaveSession(`;问题引用日期 project `function fmtLocalDay(`；项目深链接管 b139 `function takeover(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`(池 `function loadDict(`)；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`(落库 `function writeAll(`)；面试首刷假空态 b133 `function needPaint(`(重放 `function fire(`)；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`(注入 `function inject(`)；复制子树 b91 `function openCopyModal(`(目标 `function copyTargetOptions(`;闸门 `function copyGate(`)；面试时间时区 app `function m7LocalToUtcIso(`(保存 `function m7SaveSession(`;问题引用日期 project `function fmtLocalDay(`；项目深链接管 b139 `function takeover(`；历史回退深链重放 b139 `function replayPopDeep(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`
 
 
 
@@ -266,6 +266,8 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - api.js 的 call 尾部赋值暴露(API.call=call):grep `call:` 查不到≠没暴露
 - 批次号撞名(批135 撞「批次一三五」):新模块命名先 grep 手册与注册表,撞了按缺陷号命名(如 mod-b224)
 - BUG-226~229 项目详情四缺陷(批139):①深链回落=boot 只特判 #interviews,navigate 对 project-detail/<id> 兜回 dashboard(DOM 已渲但 display:none)→boot 链外幂等重放 openDetail(锁屏/手势/就位即停),mod-project 在 ZF_MOD_FILES 外注入(app.js 尾),目标 id 用 init 捕获(boot 先于模块 eval 改 hash 时取 performance navigation entry 初始 URL)/M6.view 兜底;②空态残留=m6x 横幅读 M6.detail,清残留须连 st.detail 置空,只摘 DOM 会被 observer 重注入;③横幅 deleted_at 优先判,已删除显删除态,切回未删除项目须摘除删除态让 m6x 重建;④关联下拉 #zfM6LNode 滤 deleted_at(归档保留)
+- BUG-226 路径C 历史回退(批142):index.html popstate 处理器直接 navigate(hash.slice(1)),project-detail/<id> 不在 routeTitles 白名单→兜 dashboard 且 pushState 改写 hash;index.html 冻结不可改→模块侧 hashchange 纠偏:e.newURL 在遍历时刻捕获、保存深链原值(popstate 先 fire 的 pushState 不影响它),命中 #project-detail/<id> 即 replayPopDeep→ZF_M6.openDetail(id)(自带 navigate+replaceState 复位页面与 hash);不受 boot 20s 窗口/userActed 限制,锁屏/未登录/解析失败一律不动 hash;POP 800ms 去抖防连发。已知边界:历史栈中冻结外壳 pushState 留下的 #dashboard 中间条目仍在,反复 back 会在 detail/dashboard 间弹跳(终态均正确,与白名单路由的既有行为 parity)
+- BUG-236 双态横幅重复(批142,批139 引入):竞态=b139 patchBanner 先于 m6x observer 注入 #zfB139DeletedBanner,m6x 再注 #zfM6xArchiveBanner,下轮 sweep 把后者也改写删除态→双横幅且 data-b139-deleted 早退永不去重;修=删除态分支早退前先去重:保留 #zfM6xArchiveBanner(m6x observer 按 id 自检,摘除会被重建造成循环),摘除本模块补注的 #zfB139DeletedBanner(B228.deduped 计数);clearResidue 同步双摘
 
 ## 七、工程实践:一次通过率纪律
 

@@ -10,6 +10,16 @@
         只要 #page-project-detail 未 active 或 hash 不对就调 ZF_M6.openDetail(id) 重放；
         有登录态才动手（锁屏期跳过），用户一旦在非锁屏界面 pointerdown/keydown
         （含导航离开）立即停手，到期自动关闭窗口。不碰 app.js boot 本体。
+      批次一四二增补（BUG-226 路径C「历史回退」）：boot 窗口接管只管冷启动 20s，
+        用户手势后即停——详情页→切他页→history.back() 时，index.html（冻结基线
+        289,862B 任何批次不得改动）的 popstate 匿名处理器先注册先执行，navigate()
+        只认 routeTitles 白名单，'project-detail/<id>' 必兜回 dashboard 并 pushState
+        改写 hash。模块侧无法抢先摘除该匿名处理器，改走「事后纠偏重放」：
+        hashchange 的 e.newURL 在遍历时刻捕获、保存深链原值（popstate 先 fire、
+        其 pushState 不影响已捕获的 newURL），命中 #project-detail/<id> 即调
+        ZF_M6.openDetail(id)（自带 navigate('project-detail') +
+        replaceState('#project-detail/<id>')，页面与 hash 一并复位）。
+        见下方「①+ 历史回退深链重放 replayPopDeep」。
    ② BUG-227「记录不存在时残留上一项目归档横幅/头部/警示区」
       根因链（取证）：loadDetail 失败/空记录分支只重写 #zfM6Detail innerHTML，
         不回重置 #projectPageTitle、.page-actions，也不清 M6.detail；
@@ -26,6 +36,14 @@
         （🗑 已删除 + 删除日期 +「30 天内可恢复；删除后两端关联一并失效」）；
         已删除但未归档（m6x 本就不注入）由本模块补一条同款删除态横幅；
         仅未删除的归档项目保留 m6x 原「归档不失效」文案。
+      批次一四二增补（BUG-236 双态横幅重复）：归档+已删除双态项目上，
+        本模块 patchBanner 先于 m6x observer 注入 #zfB139DeletedBanner 后，
+        m6x 再注入 #zfM6xArchiveBanner（其存在性自检只看自己的 id），下一轮 sweep
+        把后者也改写成删除态 → 两条逐字相同的删除横幅并存，且旧逻辑命中
+        data-b139-deleted 早退、永不去重。修法：删除态分支先去重（保留 m6x 横幅
+        承载删除态——摘除它会被 m6x observer 重建造成循环，故摘除本模块补注的
+        #zfB139DeletedBanner），再进入改写/早退；clearResidue 空态清残留同步改为
+        两条横幅都摘（旧逻辑 || 短路只摘第一条）。
    ④ BUG-229「+ 关联知识节点弹窗节点下拉混入已删除节点」
       根因：openLinkForm 的 #zfM6LNode 直接用 api().nodes()（v_nodes select=*）
         全量铺选项，含 deleted_at 非空的回收站节点，选中提交才被服务端拒。
@@ -110,6 +128,28 @@
     setTimeout(function () { try { takeover(reason); } catch (e) {} }, 0);
   }
 
+  /* ================= ①+ BUG-226：历史回退深链重放（批次一四二） =================
+     与 boot 窗口接管互补：本重放响应「刚刚发生的真实遍历事件」，不受 20s 窗口与
+     userActed 限制；解析失败 / 未命中 / 锁屏 / 无登录态一律不动 hash、不 pushState，
+     等效回退到修复前行为（boot 接管仍兜冷启动底）。 */
+  var POP = { fired: 0, lastId: null, lastAt: 0, lastReason: '' };
+  function replayPopDeep(u, reason) {
+    var m = String(u || '').match(/#project-detail\/([^?#]+)/);
+    if (!m) return false;
+    var id;
+    try { id = decodeURIComponent(m[1]); } catch (e) { id = m[1]; }
+    if (!id) return false;
+    if (locked() || !hasAuth()) return false; /* 锁屏期不动手，boot 接管兜底 */
+    if (detailActive() && curHashId() === id) return false; /* 已就位 */
+    var M = m6();
+    if (!M || typeof M.openDetail !== 'function') return false;
+    var now = Date.now();
+    if (POP.lastId === id && now - POP.lastAt < 800) return false; /* 同源事件级联去抖 */
+    POP.lastId = id; POP.lastAt = now; POP.lastReason = reason; POP.fired += 1;
+    try { M.openDetail(id); } catch (e) { console.warn('[b139] 历史回退深链重放失败：', (e && e.message) || e); }
+    return true;
+  }
+
   /* ================= ② BUG-227：失败空态清残留 ================= */
   var CLR = { cleared: 0 };
   function isEmptyState(host) {
@@ -127,8 +167,11 @@
     var page = q('#page-project-detail');
     var acts = page && q('.page-actions', page);
     if (acts && acts.innerHTML !== '') { acts.innerHTML = ''; changed = true; }
-    var stale = q('#zfM6xArchiveBanner', host) || q('#zfB139DeletedBanner', host);
-    if (stale) { stale.parentNode.removeChild(stale); changed = true; }
+    /* 批次142 BUG-236：双态项目两条横幅可能并存，空态清残留须都摘（旧 || 短路只摘第一条） */
+    var staleA = q('#zfM6xArchiveBanner', host);
+    if (staleA) { staleA.parentNode.removeChild(staleA); changed = true; }
+    var staleB = q('#zfB139DeletedBanner', host);
+    if (staleB) { staleB.parentNode.removeChild(staleB); changed = true; }
     var st = m6State();
     if (st && st.detail) { st.detail = null; }
     if (changed) CLR.cleared += 1;
@@ -136,7 +179,7 @@
   }
 
   /* ================= ③ BUG-228：删除态横幅 ================= */
-  var B228 = { patched: 0, injected: 0, restored: 0 };
+  var B228 = { patched: 0, injected: 0, restored: 0, deduped: 0 };
   var DELETED_STYLE = 'display:flex;align-items:center;gap:10px;padding:10px 14px;' +
     'border:1px solid rgba(164,34,26,.35);border-radius:12px;' +
     'background:rgba(164,34,26,.08);color:#a4221a;font-size:12px;margin-bottom:2px;flex-wrap:wrap';
@@ -156,13 +199,18 @@
     if (st && st.view && st.view.kind === 'detail' && st.view.id && p.id !== st.view.id) return; /* 加载窗口陈旧 detail 跳过 */
     var banner = q('#zfM6xArchiveBanner', host);
     if (p.deleted_at) {
+      var ownDel = q('#zfB139DeletedBanner', host);
       if (banner) {
+        /* 批次142 BUG-236 去重（先于我方标记早退）：m6x 横幅与补注横幅并存时只留一条——
+           保留 #zfM6xArchiveBanner 承载删除态（摘除它会被 m6x observer 按 id 自检重建、
+           造成摘除-重建循环），摘除本模块补注的 #zfB139DeletedBanner */
+        if (ownDel) { ownDel.parentNode.removeChild(ownDel); B228.deduped += 1; }
         if (banner.getAttribute('data-b139-deleted') === '1') return;
         banner.setAttribute('data-b139-deleted', '1');
         banner.style.cssText = DELETED_STYLE;
         banner.innerHTML = deletedBannerHtml(p);
         B228.patched += 1;
-      } else if (!q('#zfB139DeletedBanner', host)) {
+      } else if (!ownDel) {
         /* 已删除但未归档：m6x 不注入，由本模块补删除态口径 */
         var nb = document.createElement('div');
         nb.id = 'zfB139DeletedBanner';
@@ -238,6 +286,7 @@
         var m = String((e && e.newURL) || '').match(/#project-detail\/([^?#]+)/);
         if (m) TK.initId = decodeURIComponent(m[1]); /* 处理器注册晚于 app,hash 或已被改写,newURL 仍是请求原值 */
       } catch (e2) {}
+      try { replayPopDeep(e && e.newURL, 'hashchange'); } catch (e2) {} /* 批次142：历史回退/地址栏深链事后纠偏重放 */
       sweep('hashchange');
     });
     window.addEventListener('popstate', function () { sweep('popstate'); });
@@ -265,8 +314,9 @@
     probe: function () {
       return {
         takeover: { fired: TK.fired, lastReason: TK.lastReason, userActed: TK.userActed, initId: TK.initId, detailActive: detailActive(), hashId: curHashId() },
+        replay: { fired: POP.fired, lastId: POP.lastId, lastReason: POP.lastReason },
         cleared: CLR.cleared,
-        banner: { patched: B228.patched, injected: B228.injected, restored: B228.restored },
+        banner: { patched: B228.patched, injected: B228.injected, restored: B228.restored, deduped: B228.deduped },
         dropdown: { seen: D229.seen, filtered: D229.filtered }
       };
     }
