@@ -316,3 +316,18 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 
 - **批次142-补2 · copy/merge 三处失败路径补齐发布**：`doCopyPrecheck()`（预检 404）、`doCopy()`（实跑 404）、`merge` 失败回调（实跑 404）原先各自设 `S.probe.copy / S.probe.merge = false` 后只调闸门函数（`applyCopyGate()` / `applyMergeDegraded()`，两者自身不发布），`ZF_B91.state.probe.copy/merge` 同样滞留 `true`。三处各补一行 `publishState()`，与 `probe()` / `doMove()` 同口径；至此 move / copy / merge 三字段在成功、鉴权、缺函数三类路径上均同步发布。
 - **自查清单（扩展版）**：**所有**失败路径改内部态后必须 `publishState()`——`grep -n "publishState();" app/mod-b91.js` 应覆盖 `probe()` 三分支 + `doMove` + `doCopyPrecheck` + `doCopy` + `merge` + 初始化共 8 处；交付前逐字段核对 `ZF_B91.state.probe.{move,copy,merge}`，禁止靠「按钮置灰 / toast 弹了」推断观测面正确。
+## 十、批次M8重跑（M8-F09/F10 复验 · 2026-12-13）
+
+### 10.1 结论与产物
+
+- 结论：M8-F09（原始资料按模板拆目录）/ M8-F10（收件箱老化与分流）已由批次86 `app/mod-b86.js` 完整实现并在线，本批次零新功能代码，产出 = 复验证据 + 冒烟脚本 + 本手册补充。
+- 冒烟脚本：`tools/smoke_b86.cjs`（本地 mock 5 项：T0 源码断言 / T1 F09 拆分写链 / T2 F10 转资料 / T3 F10 转节点 / T4 零 JS 异常）；红控 = HEAD 去掉 mod-b86.js 与注册行后 T0~T3 全红、T4 绿，判别力成立。
+- 线上复验 9 项全绿：真建模板资料 → 拆分预览 3 节点 → 确认后 v_nodes 3 节点 + v_material_links derived×3 + 原文逐字未动；真进箱 2 条 → Date.now +31 天客户端仿真老化 → 首页面板计数命中 → 批量转资料/转节点（条目出待办、资料落库、节点+原大纲块建成、面板计数即时减少）。
+- SQL 状态：产库探测（2026-12-13）本批所需 RPC 全部存在（fn_material_split 为 #8 三参体，#37 四参重建未执行、b86 有 fn_material_link 回退）；**fn_test_age_pending_item（#38）仍未执行**——真实老化样本造不了，老化验证只能客户端 Date.now 仿真（服务端数据不动），F10 缺陷单靠此条前无法完全关闭。
+
+### 10.2 排错增补（本次实踩）
+
+- **puppeteer 同 URL 仅变 hash = same-document 导航**：`p.goto(SITE+'#/inbox')` 从 `#/` 出发不刷新文档——`evaluateOnNewDocument` 不触发（Date.now 仿真不生效）、页面 D 缓存不更新（刚经 RPC 建的夹具卡片不渲染）。live 冒烟须先 `goto('about:blank')` 再进目标 hash 强制真实重载。
+- **RPC 参数名以 api.js 源码为准**：`fn_material_add` 是 `p_is_sensitive`（凭直觉写 `p_sensitive` 报 schema cache「Could not find the function」，与 PGRST202 同族、易被误判成「函数不存在」）。
+- **清理已转出收件箱夹具 = 先 `fn_pending_reopen{p_id}` 后 `fn_pending_delete`**：`fn_pending_restore` 是软删回收站还原，对 resolve 态条目返回 ok 但不动 handled_as，随后 delete 仍被「已处理」守卫拒绝。
+- **模板拆分夹具正文须用 `[原大纲]` 字段行**：parser.js 对纯文本行归「未归属段落」、不成区块，夹具正文只写 `# 标题` + 纯文本会导致拆分只有节点、零 fn_block_create。
