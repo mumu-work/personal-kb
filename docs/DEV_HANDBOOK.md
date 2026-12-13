@@ -4,7 +4,7 @@
 
 ## 〇、使用说明
 
-- 开发开工三步：① 读本节+「一」定位活在哪；② 查「二/六」拿现成调用；③ 改完按「四」自查。
+- 开发开工三步：① 读本节+「一/函数定位索引」定位活在哪；② 查「二/六」拿现成调用；③ 改完按「四」自查。
 - QA 定位入口：「一」入口列=页面+控件。
 - 手册没覆盖才可直读 app.js；新发现必须按一行格式补回本手册。
 - 开工前自查五条：① 读过对应章节；② 确认模块落点（新代码进 mod-*.js，app.js 只加注册行，index.html 冻结）；③ 确认要调的函数/RPC 存在；④ 确认配套 SQL 执行状态（缺则探测降级）；⑤ 不新建多余文件（含飞书云文档）。
@@ -68,6 +68,60 @@
 - mod-project ｜ 42·M6 ｜ 项目库主体 ｜ projects/project-detail 路由 ｜ fn_project_*+v_projects。
 - mod-b113 ｜ 113·M9-F30 ｜ 导入中心「AI 对话整理稿」未识别痕迹逐段三选一（剥离/转收件箱/保留为自定义区块）+ 原稿真留档 + 批次号反查 ｜ 导入页 #importPreview（运行时注入）+ #importBatchList 后处理 + 「AI 对话整理稿」页签（运行时接线） ｜ fn_apply_import（SB.rpc 层改写 p_plan）、fn_material_add、fn_search、读 v_materials。
 - mod-b121 ｜ 121·M7-F08/BUG-156 复测 ｜ 面试搜索态计数修正（包装 ivSearch 捕获 + #page-interviews observer，按去重 sessionId=场数/items.length=题数重写 #zoIvListCount，query 一致才覆盖）+ 状态流水计数守卫（render/筛选 change 后经门面重跑幂等 paintFlow/paintAll，data-b121-guard 标记） ｜ 面试复盘页 + 快照页流水/全部事件 ｜ 零 SQL（纯前端，fn_interview_search 既有）。
+
+## 函数定位索引
+
+用法：锚=文件内 `grep -n` 唯一命中的特征行（不写行号，避免腐化）；先查下面「我要改 X 看哪里」，再按模块表进文件。
+
+### app.js 内部（16 页面路由 + 核心段）
+
+- 16 页面路由 `function renderDashboard()`/`function renderModule()`/`function renderModuleEmptyState()`/`function renderTree()`/`function renderKnowledge()`/`function renderRelations()`/`function renderRepairs()`/`function renderPending()`/`function renderSnapshots()`/`function renderInbox()`/`function renderRecycle()`/`function renderSearch(`/`function renderImportConflicts(`/`function renderBatches()`/`function renderData()`/`function renderGaps()`；总绘 `function renderAll()`；启动 `async function boot()`；全量加载 `async function loadAll()`；锁屏 `function showLock(`；节点 `function openNode(`/`function openNodeRaw(`；提示 `function toast(`；跳转 `function nav(`；时点 `function when(`；D 缓存 `var D = { modules`；模块注册表 `var ZF_MOD_FILES`；命令面板 `function renderCommand(`。
+
+### 各 mod 模块：入口 / 暴露 / 关键内部函数
+
+- b103 ｜ 入口 `ZM.define('b103'` ｜ 暴露 `window.ZF_B103 = {` ｜ 内部 `function paintRule(`/`function paint(`/`function openDelete(`/`function openRetention(`/`function doDelete(`/`function refreshRule(`
+- b104 ｜ 入口 `ZM.define('b104'` ｜ 暴露 `window.ZF_TD36 = {` ｜ 内部 `function paintBlockType(`/`function paintRelationType(`/`function paint(`/`function openDictModal(`/`function refreshPanel(`/`function probe(`
+- b112 ｜ 入口 `ZM.define('b112'` ｜ 暴露 `window.ZF_B112 = {` ｜ 内部 `function paintMatDelState(`/`function openMatDel(`/`function storageDelete(`/`function wrapRefresh(`/`function probeMat(`/`function onAct(`
+- b113 ｜ 入口 `ZM.define('b113'` ｜ 暴露 `window.ZF_B113 = {` ｜ 内部 `function renderPanel(`/`function schedulePaint(`/`function paintSummary(`/`function paintBatchList(`/`function wrapRefresh(`/`function onAct(`
+- b121 ｜ 入口 `ZM.define('b121'` ｜ 暴露 `window.ZF_B121 = {` ｜ 内部 `function init(`/`function ensureIvObs(`/`function wrapIvSearch(`/`function bindFlowGuard(`
+- b74 ｜ 入口 `ZM.define('b74'` ｜ 暴露 `window.ZF_BT74 = {` ｜ 内部 `function renderSnapshotList(`/`function renderBmSummary(`/`function paint(`/`function ensureLoadTplBtn(`/`function openBookmarkModal(`/`function probeRpc(`
+- b75 ｜ 入口 `ZM.define('b75'` ｜ 暴露 `window.ZF_B75 = {` ｜ 内部 `function paintAll(`/`function refresh(`/`function ensureStyle(`/`function ensureUI(`/`function wrapApi(`/`function confirmImpact(`
+- b76 ｜ 入口 `ZM.define('b76'` ｜ 暴露 `window.ZF_BT76 = {` ｜ 内部 `function renderLedger(`/`function renderAdjust(`/`function doRawSave(`/`function doMatSave(`/`function openExit(`/`function openRawModal(`
+- b77 ｜ 入口 `ZM.define('b77'` ｜ 暴露 `window.ZF_BT77 = {` ｜ 内部 `function initSearchHighlight(`/`function initSearchJump(`/`function initTemplateVersion(`/`function injectHighlightStyle(`
+- b84 ｜ 入口 `ZM.define('b84'` ｜ 暴露 `window.ZF_B84 = {` ｜ 内部 `function doImportWrite(`/`function onConfirmImport(`/`function onCancelImport(`/`function parseMirrorOK(`/`function rebuildPlan(`/`function readSwitches(`
+- b86 ｜ 入口 `ZM.define('b86'` ｜ 暴露 `window.ZF_B86_INFO = {` ｜ 内部 `function renderStrategyPanel(`/`function UopenModal(`/`function openMatSplit(`/`function openAgingModal(`/`function importText(`/`function importDigest(`
+- b91 ｜ 入口 `ZM.define('b91'` ｜ 暴露 `window.ZF_B91 = {` ｜ 内部 `function renderCopyPlan(`/`function UopenModal(`/`function openMoveConfirm(`/`function openCopyModal(`/`function openSplitModal(`/`function openMergeModal(`
+- b94 ｜ 入口 `ZM.define('b94'` ｜ 暴露 `window.ZF_B94 = {` ｜ 内部 `function paintTree(`/`function loadRows(`/`function openTree(`/`function scheduleRefresh(`/`function probe(`/`function injectEntry(`
+- b95 ｜ 入口 `ZM.define('b95'` ｜ 暴露 `window.ZF_B95 = {` ｜ 内部 `function syncCheck(`/`function curMod(`/`function pageModuleTitle(`
+- core ｜ 入口 `ZM.define('core'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function q(`/`function qa(`/`function one(`
+- it02 ｜ 入口 `ZM.define('it02'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function renderList(`/`function opener(`/`function openEditor(`/`function collect(`
+- it03 ｜ 入口 `ZM.define('it03'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function renderEmbeds(`/`function paintSelects(`/`function blocksOf(`
+- it04 ｜ 入口 `ZM.define('it04'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function render(`/`function paint(`/`function ensureTab(`/`function derive(`/`function switchTo(`/`function relatedSet(`
+- it05 ｜ 入口 `ZM.define('it05'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function openGraph(`/`function ensureHomeStrip(`/`function ensureNodeEntry(`
+- it10 ｜ 入口 `ZM.define('it10'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function paint(`/`function curNode(`
+- it11 ｜ 入口 `ZM.define('it11'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function paint(`/`function blocksOfNode(`/`function isSourceBlock(`
+- it12 ｜ 入口 `ZM.define('it12'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function paint(`/`function repaint(`/`function openQuiz(`
+- it13 ｜ 入口 `ZM.define('it13'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function ensure(`/`function setOn(`/`function isOn(`
+- it14 ｜ 入口 `ZM.define('it14'` ｜ 暴露 `window.ZF_REL52 = {` ｜ 内部 `function finishSave(`/`function savePendingLink(`/`function saveToProject(`/`function saveToInterview(`/`function saveToMaterial(`/`function saveRelation(`
+- it15 ｜ 入口 `ZM.define('it15'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function paintSrcView(`/`function paintAlias(`/`function paintBlocks(`/`function paint(`/`function aliasLoad(`/`function srcSave(`
+- it16 ｜ 入口 `ZM.define('it16'` ｜ 暴露 无 window.ZF_*（仅 ZM.define 注册+ready/render 广播） ｜ 内部 `function paintRel(`/`function paintProp(`/`function paintTag(`/`function paintAttach(`/`function paint(`/`function ensureStyle(`
+- it17 ｜ 入口 `ZM.define('it17'` ｜ 暴露 `window.ZF_AT17 = {` ｜ 内部 `function paintAll(`/`function paintProg(`/`function storageUpload(`/`function downloadRow(`/`function openMenu(`/`function storageDelete(`
+- it18 ｜ 入口 `ZM.define('it18'` ｜ 暴露 `window.ZF_EV = ZF_EV;` ｜ 内部 `function paintFlow(`/`function paintFeed(`/`function ensureStyle(`/`function ensureBar(`
+- it19 ｜ 入口 `ZM.define('it19'` ｜ 暴露 `window.ZF_LK19 = {` ｜ 内部 `function paintHint(`/`function paintAffordance(`/`function confirmDelete(`/`function doDelete(`/`function probe(`/`function ensureStyle(`
+- it20 ｜ 入口 `ZM.define('it20'` ｜ 暴露 `window.ZF_SRC20 = {` ｜ 内部 `function paintBlocks(`/`function paintPartition(`/`function paintTree(`/`function paint(`/`function srcSave(`/`function openSrcModal(`
+- it21 ｜ 入口 `ZM.define('it21'` ｜ 暴露 `window.ZF_BT21 = {` ｜ 内部 `function paintTypeBar(`/`function paintBlocks(`/`function paint(`/`function saveUserTypes(`/`function openDictModal(`/`function openXferModal(`
+- it22 ｜ 入口 `ZM.define('it22'` ｜ 暴露 `window.ZF_BT22 = {` ｜ 内部 `function paintBlockTimes(`/`function paintHistory(`/`function openDel(`/`function ensureDeskHost(`/`function ensureMobHost(`/`function injectStyles(`
+- it23 ｜ 入口 `ZM.define('it23'` ｜ 暴露 `window.ZF_RL23 = {` ｜ 内部 `function renderFilterBar(`/`function saveWithDedup(`/`function probeExtraKeys(`/`function patchExportMarkdown(`/`function ensureStyle(`/`function injectTypeFields(`
+- m6 ｜ 入口 `ZM.define('m6'` ｜ 暴露 `window.ZF_M6X = M6X;` ｜ 内部 `function renderRows(`/`function paintFields(`/`function probeFields(`/`function init(`/`function ensureFieldsSec(`/`function injectReverseDates(`
+- m6x ｜ 入口 `function init(` ｜ 暴露 `window.ZF_M6X2 = M6X2;` ｜ 内部 `function loadDeliverables(`/`function blindDbLoad(`/`function probeDeliv(`/`function probeBlind(`/`function ensureProbes(`/`function init(`
+- project ｜ 入口 `ZF_M6 = M6;` ｜ 暴露 `window.ZF_M6 = {` ｜ 内部 `function paintStats(`/`function paintRows(`/`function paintDetailActions(`/`function m6NodeGroupPaint(`/`function m6QGroupPaint(`/`function loadList(`
+- tag ｜ 入口 `ZM.define('tag'` ｜ 暴露 `window.ZF_LK80 = {` ｜ 内部 `function paint(`/`function load(`/`function saveDef(`/`function openLib(`/`function startDelete(`/`function ensureNav(`
+
+## 我要改 X 看哪里
+
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`。
+
+- 坑↔条目：函数缺失/降级→「排错手册」PGRST202 条→待连接 `function probe(`；探针材料残留→资料 `AGING_DAYS =`；p_expect_rev 冲突→乐观锁 `function revOf(`；导入模板清空→导入 `function rebuildPlan(`；类型字典三处渲染接管→类型字典 `function fetchDict(`；区块行缺失隐藏→区块 `function paintTypeBar`；收件箱转出口径→收件箱 `BLOCK_TYPES =`；搜索命中资料正文→搜索 `function searchQuery(`。
 
 ## 二、接口手册
 
@@ -197,3 +251,14 @@ SQL 台账（#1~#7 见云文档；执行状态以 config.schema_version 与模�
 - fn_material_add 没有 tags / batch 参数：批次号只能写进标题与正文（标题带「（批次 <uuid>）」、正文写「导入批次号：<uuid>」+ 全文），fn_search 按正文可反查；资料正文默认脱敏出库（content_masked），回看需 fn_material_reveal(p_id)。
 - 线上函数存在性**必须按签名调用**判定：具名参数函数用空参体调会被 PostgREST 报 PGRST202（它只在「无参或单 jsonb 参」形态下匹配），须按字典签名传具名参数；fn_material_update / fn_material_delete / fn_type_keys 实测不存在（脚本已交付待执行），前端须置灰降级。
 - 无 fn_material_delete 时探针写入的 materials 行**无法删除**（materials 表级零授权 + 无删除函数），只能留待人工清理——探针材料标题必须带可识别前缀（如 __probe_…）便于事后辨认与清理。
+
+## 七、工程实践：一次通过率纪律
+
+1. **小批次**：一个 run 只装一组同源改动 + 一次冒烟 + 一次部署；大批次撞上限只能断点续跑，返工几乎都出在这里。
+2. **开工先取证**：动手前先验证任务书前提——产库真实状态、目标文件是否存在；凭记忆施工等于埋雷。
+3. **文档预习**：先读本手册 + 数据字典再动手，消灭在 611KB app.js 里翻函数的摸索时间。
+4. **探测降级**：功能代码先探 RPC 是否存在，不存在走降级路径并明示，不报错、不伪造可用；SQL 未执行不阻塞前端交付。
+5. **证据驱动交付**：每条修复带「操作→观察→结果」三段证据，外加远端 HEAD 指纹核对；复验不过不许标 done。
+6. **SQL 版本链**：schema_version 守卫 + 按文件自带版本链排序执行，单事务内可安全回滚。
+7. **测试夹具**：夹具自声明前缀 + 测前测后基线对账；夹具残留不当真 bug 去修。
+8. **派单自带验收标准**：每批写清「怎样算修好」，开发不猜、QA 不吵。
