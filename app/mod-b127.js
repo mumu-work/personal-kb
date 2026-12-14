@@ -144,6 +144,10 @@
   }
 
   function errText(e) {
+    /* BUG-257（批265）：超时=未确认，只说「未收到响应」，不断言「条目仍在」 */
+    if (e && e.code === 'ZF_TIMEOUT') {
+      return '未收到服务响应：本次删除结果未确认，请稍后刷新确认条目状态';
+    }
     var code = String((e && (e.code || (e.body && e.body.code))) || (e && e.status) || '');
     if (code === 'PGRST202' || code === 'PGRST205' || code === '404') {
       return '删除接口未就绪（依赖 SQL 未执行），本次未删除任何内容';

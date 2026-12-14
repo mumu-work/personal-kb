@@ -8686,6 +8686,11 @@
       });
     }).catch(function (e) {
       if (ok) { ok.disabled = false; ok.textContent = '确认删除'; }
+      /* BUG-257（批265）：超时=未确认，只说「未收到响应」，不断言「区块仍在」 */
+      if (e && e.code === 'ZF_TIMEOUT') {
+        toast('删除结果未确认：未收到服务响应，区块可能已删除也可能仍在，请稍后刷新确认');
+        return;
+      }
       toast('删除未完成：' + ((e && e.message) ? e.message : e) + '（区块仍在）');
     });
   }

@@ -25,7 +25,7 @@
 基座:
 
 - config.js｜ZF_CONFIG(Supabase URL+publishable key)
-- sb.js｜会话与 rest/auth 裸调,暴露 window.SB
+- sb.js｜会话与 rest/auth 裸调,暴露 window.SB;request() 18s AbortController 超时兜底(BUG-257 批265:超时抛 code='ZF_TIMEOUT'/status=0/unconfirmed=true「未收到服务响应…结果未确认」,opts.timeout 可按调用覆盖,头像上传 60s;refresh 遇 ZF_TIMEOUT 不清会话直接上抛)
 - parser.js｜模板解析纯函数 root.TemplateParser(单测 tests/parser.test.cjs)
 - api.js｜window.ZF_API:全部 RPC/视图包装,唯一数据口;versions() 窗口按墓碑数放大取数(BUG-241 批242:tombstoned→p_limit=n+1+t 再 slice(0,n),retention 取不到退 n+1 兜底)
 - app.js｜16 页面路由+renderAll/boot/loadAll/showLock/openNode+toast/nav/when+命令面板;快照按钮 busy 态 `snapBusySet`(按本次点击元素批量置/复位 + 30s 写超时兜底, BUG-242 批244);逐函数见附A
@@ -176,6 +176,14 @@
 - 冒烟｜tools/smoke_b262.cjs（18 断言：源码锚/文案/说明字段显隐/两行/详情非直跳零新标签/详情内开新标签/无说明「—」/内置同口径/清理对账/零异常）；红控 SMOKE_DIST=<修复前基线> 12 红字面复现「点条目直接新标签打开」
 
 
+### 批次265 新增锚（BUG-257 请求层超时兜底 · 2026-12-14）
+
+- sb.js·超时常量｜`var REQUEST_TIMEOUT_MS = 18000`（唯一）｜全请求默认 18s；改超时只动这一行，探针 `S.TIMEOUT_MS` 同步暴露给冒烟断言 15~20s 区间
+- sb.js·超时错误工厂｜`function timeoutError(`（唯一）｜产出 code='ZF_TIMEOUT'/status=0/unconfirmed=true，文案只说「未收到服务响应…结果未确认」不暗示成败；写路径调用方按 `e.code==='ZF_TIMEOUT'` 分支给「结果未确认」口径（已落地：b127 errText、app.js 区块删除 catch）
+- sb.js·request 超时段｜`var ctl = (typeof AbortController`（唯一）｜AbortController+setTimeout 覆盖「连接挂起」与「响应头已回但 body 停摆」；abort 后 catch 里以 `timedOut || e.name==='AbortError'` 归一为 ZF_TIMEOUT；timer 在 finally 必清
+- sb.js·refresh 超时分支｜`if (e && e.code === 'ZF_TIMEOUT') throw e`（唯一）｜平台抖动不销毁本地会话（不踢回锁屏），其余失败维持 saveSession(null)+return false
+- 冒烟｜tests/smoke/bug257.cjs（14 断言+1 BLOCKED 位：常量探针/合成挂死 22s 内 lockError+busy 复位+可重试/慢 10s 504 不误触发/rpc 直测 ZF_TIMEOUT/真实登录回归/零页级异常）；跨域合成响应必须带 ACAO 头并放行 OPTIONS 预检，否则 fetch 拿到 TypeError 而非 504 状态
+
 ## 附B、我要改 X 看哪里
 
 - 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`；面试首刷假空态 b133 `function needPaint(`；面试页 settle 加载占位 b231 `function paint(`；字典面板说明对齐 b104 `function paintDictNote(`；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`；复制子树 b91 `function openCopyModal(`；面试时间时区 app `function m7LocalToUtcIso(`；项目深链接管 b139 `function takeover(`；历史回退深链重放 b139 `function replayPopDeep(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`；导入逐节点策略例外 b86 `function exceptionList(`/`function globalStrategy(`/`function renderStrategyPanel(`/`function applyOverridesToDom(`；备份提醒与计时 b86 `function backupInfo(`/`function ensureBackupBanner(`/`function installBackupWatcher(`/`function dismissBackup(`；流水扩窗 b205 `function loadOlder(`；落地边界历史轨迹 project `function landingHistory(`)；子孙计数(复制/移动预览) b91 `function subtreeCount(`；移动降级闸门 b91 `function moveGate(`/`function applyMoveGate(`；移动失败分型 b91 `function doMove(`；项目日期必填 project `function submitForm(`；快照类型 chips 与空态 b103 `function applyKindFilter(`；快照窗口口径提示 b103 `function renderWinHint(`；存快照模块自动打标/导入后纠偏（**批244 起在数据层**）api `function scopeCtxId(`+`createVersion: function (`（老 api.js 缓存才回落 b103 `function wrapCreateVersion(`）；排序事件连记显示去重 b75 `function dedupSortConsecutive(`/b205 `function universeAll(`；项目/问题关联解除双口径 api `function isProjectLinkMissing(`+`projectLinkRemove: function`（BUG-240，回落 fn_relation_delete）；快照窗口放大取数 api `function versionTombstones(`+`versions: function`（BUG-241，墓碑数→p_limit）；存快照按钮 busy 态 app `function snapBusySet(`+`function zoSaveSnapshot(`（BUG-242，按点击元素批量复位+30s 超时兜底）；挂载条目说明/详情层/点击不直跳 b262 `function onWinClick(`/`function openDetail(`/`function attachDesc(`（挂载列表与上传本体在 app.js 批次十二段，锚 `var EXT_KEY = 'zf.mounts.v1'`）；全局搜索竞态 b260 `function b260InstallImeGuard(`+`function b260SrcOf(`+`function wrapSearchSeq(`+`function wrapIvChain(`（BUG-253，探针 ZF_B260.probe：guardOn/searchWrapped/ivWrapped/seq/reqTermPage）
@@ -280,6 +288,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 通用纪律:
 
 - 部署指纹:curl --compressed 比 sha256;代理截断大响应按字节必误判;撞 HEAD 时重定基线
+- ZF_TIMEOUT(批265):错误带 code='ZF_TIMEOUT'/status=0=请求层 18s 超时(平台抖动/挂死),文案「未收到服务响应…结果未确认」——超时≠操作失败,写操作可能已落库,提示用户刷新确认;排查先看 Supabase status 与网络,再看是否大负载(上传已放宽 60s);断言「条目仍在/区块仍在」类文案遇此码必须改「结果未确认」分支
 - storage.* 禁直写 DELETE(42501)→Storage API+JSON body '{}';RLS 全开,7 张零授权表只补函数
 - p_expect_rev 由 b94 从 ZM.u.ext() 注入;冲突报「该内容已被另一处修改」;成功单点 resync 不可乐观+1(save 早退不 bump)
 - 缺 SQL 探测降级:PGRST202/404→置灰+明示+点击重探,弹窗整窗替换不丢勾选;401≠缺失(探针三态留 null);具名参数空参体也报 PGRST202;参数名以 api.js 源码为准(如 fn_material_add 是 p_is_sensitive)

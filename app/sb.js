@@ -11,6 +11,21 @@
 
   var STORE_KEY = 'zf.session.v1';
 
+  /* BUG-257（批265）：请求层超时兜底。平台抖动时（TLS 握手完成后零响应字节）fetch 会
+     永久挂住，登录/读写一律静默卡死。统一 18 秒超时（可调常量）：超时抛 ZF_TIMEOUT
+     （status=0、unconfirmed=true）——超时=未确认，文案只说「未收到响应」，不暗示成功或失败；
+     断言数据状态的写路径调用方按 code === 'ZF_TIMEOUT' 分支改「结果未确认」口径。
+     opts.timeout 可按调用覆盖（如头像上传大文件放宽到 60s）。 */
+  var REQUEST_TIMEOUT_MS = 18000;
+
+  function timeoutError(ms) {
+    var e = new Error('未收到服务响应（' + Math.round(ms / 1000) + ' 秒超时），本次操作结果未确认，请稍后重试');
+    e.code = 'ZF_TIMEOUT';
+    e.status = 0;
+    e.unconfirmed = true;
+    return e;
+  }
+
   function loadSession() {
     try {
       var raw = localStorage.getItem(STORE_KEY);
@@ -51,12 +66,29 @@
     var body;
     if (opts.raw !== undefined) body = opts.raw;                 /* Blob：二进制直传，不做 JSON 化 */
     else body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
-    var res = await fetch(url, {
-      method: opts.method || 'GET',
-      headers: h,
-      body: body
-    });
-    var text = await res.text();
+    /* BUG-257：AbortController 超时，覆盖「连接挂起」与「响应头已回但 body 停摆」两种挂法 */
+    var timeoutMs = (opts.timeout > 0) ? opts.timeout : REQUEST_TIMEOUT_MS;
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timedOut = false;
+    var timer = null;
+    if (ctl) {
+      timer = setTimeout(function () { timedOut = true; try { ctl.abort(); } catch (e) {} }, timeoutMs);
+    }
+    var res, text;
+    try {
+      res = await fetch(url, {
+        method: opts.method || 'GET',
+        headers: h,
+        body: body,
+        signal: ctl ? ctl.signal : undefined
+      });
+      text = await res.text();
+    } catch (netErr) {
+      if (timedOut || (netErr && netErr.name === 'AbortError')) throw timeoutError(timeoutMs);
+      throw netErr;
+    } finally {
+      if (timer) { clearTimeout(timer); timer = null; }
+    }
     var data = null;
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
     if (!res.ok) {
@@ -115,7 +147,12 @@
         email: S.session.email
       });
       return true;
-    } catch (e) { saveSession(null); return false; }
+    } catch (e) {
+      /* BUG-257：超时=平台抖动、结果未确认，不销毁本地会话（不踢回锁屏），原样上抛由调用方提示；
+         其余失败（401 等）维持原口径：清会话、返回 false */
+      if (e && e.code === 'ZF_TIMEOUT') throw e;
+      saveSession(null); return false;
+    }
   };
 
   /* ---- 忘记密码（Supabase Auth 现成能力，不动数据库） ---- */
@@ -209,7 +246,7 @@
     var path = String(uid || 'me') + '/avatar.' + (ext || 'jpg');
     try {
       await request('/storage/v1/object/avatars/' + path, {
-        method: 'POST', raw: blob,
+        method: 'POST', raw: blob, timeout: 60000, /* BUG-257：大文件上传放宽时限，避免慢网误触发 */
         headers: {
           'Content-Type': (blob.type || 'image/jpeg'),
           'x-upsert': 'true',
@@ -271,6 +308,9 @@
   S.rpc = function (fn, args) {
     return request('/rest/v1/rpc/' + fn, { method: 'POST', body: args || {} });
   };
+
+  /* BUG-257 探针：冒烟断言超时常量落在 15~20s 区间（SMOKE 只读） */
+  S.TIMEOUT_MS = REQUEST_TIMEOUT_MS;
 
   root.SB = S;
 })(window);
