@@ -55,7 +55,7 @@ const delCalls = [];
 const RPCS = {
   fn_stats: () => ({ modules: 2, nodes: 3, blocks: 0, relations: 2, pendingItems: 0, versions: 0, statusCounts: {}, mastery: {}, schemaVersion: '4.24', lastBackupAt: iso(86400e3), lastBackupBytes: 1000 }),
   fn_pending_list: { items: [], total: 0 }, fn_batch_list: { items: [] }, fn_pending_handled_list: { items: [] },
-  fn_pending_deleted_list: { items: [] }, fn_review_due_list: { items: [], total: 0 }, fn_version_list: { items: [] },
+  fn_pending_deleted_list: { items: [] }, fn_review_due_list: { items: [], total: 0 }, fn_version_list: [],
   fn_search: { groups: {}, items: [], total: 0 }, fn_node_open: { ok: true },
   fn_interview_search: { total: 0, items: [] }, fn_relation_repairs: { items: [] },
   fn_attachment_list: { total: 0, items: [] }, fn_tag_list: { total: 0, zeroUse: 0, items: [] },
