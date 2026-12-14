@@ -35,6 +35,7 @@
 模块(按注册顺序):
 
 - mod-b231｜BUG-231｜面试页 settle 期加载态(占位块 .zf-b231-loading,M7 真实落笔即让位,隐藏冻结假空态)｜interviews 深链/首刷｜零 SQL(注册表首位)
+- mod-b256｜BUG-250/251(批256)｜快照页加载期空态口径:boot() await 链未走完的启动空窗内 #page-snapshots 加 zfb256-loading——#snapshotList 注入「正在加载快照…」(#zfB256Note)+其余子元素隐藏、b103 chips/窗口提示整排隐藏换「快照加载中…」(#zfB256BarHint)、分布数字/进度条隐藏换「加载中…」(#zfB256DistHint);就绪判据同 b205 baseLoaded(D.stats!=null,兜底真实卡片在场),就绪即摘类让位、真·空库恢复原生「尚无快照」;纯加类/占位不动 b103 逻辑(与 BUG-247 同拍重算不叠加)｜快照页首屏/整页 reload｜零 SQL(注册表第二位,紧随 b231)
 - mod-core｜公共层 ZM.u(见"六")+picker 挂起守卫+遮罩穿透拦截(b138 前移,探针 U.pickerBackdropGuard)+U.openModal 开窗即按在场可见浮层最大 z+1 内联提层(批246/BUG-245,后开压先开;无更高层保持基线 z:80)
 - mod-tag｜M3-F20/F22｜标签改名/合并/计数筛选｜标签库｜fn_tag_*
 - mod-it04｜IT-04｜未连接提及一键建链｜关系页第三页签｜fn_relation_create
@@ -116,6 +117,7 @@
 - b94｜｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`
 - b95｜｜`ZF_B95 =`｜`syncCheck =`/`function curMod`/`function pageModuleTitle`
 - b231｜｜`window.ZF_B231 =`｜`function paint(`(settle 占位)/`function realContent(`(剔除自身占位后判落笔)/`function tryPaint(`｜探针 ZF_B231.probe()
+- b256｜｜`window.ZF_B256 =`｜`var ON =`('zfb256-loading')/`function ready(`(就绪判据 D.stats!=null+真实卡片兜底)/`function update(`(加类+三占位)/`function tryUpdate(`/占位节点 id zfB256Note/zfB256BarHint/zfB256DistHint｜探针 ZF_B256.probe() 回 on/ready/painted/cleared 与三占位计算样式
 - core｜｜`U.pickerArmed =`/`U.pickerSuppressClick =`/`U.pickerBackdropGuard =`｜`function q(`/`function qa`/`function one`;picker 守卫 `var PICKER = { armedAt`/`releaseOnClick = true;`;遮罩拦截监听锚 `U.pickerBackdropGuard = true;` 上方 addEventListener
 - b134x｜｜`ZF_B134X =`｜兼容兜底捕获守卫(锚 `function install(`)｜探针 ZF_B134X.guardOn/delegated(b138 起拦截在 core,delegated=true)
 - b224｜｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
@@ -285,6 +287,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - 事件委托:app.js document click capture 命中即 stopPropagation→index.html 内联 handler 死代码;拦截器只挂 window(b95)
 - ZF_MOD_FILES 注册行只允许「名字+注释+末尾一个逗号」;「逗号+注释+逗号」空洞→全站 404;批次号撞名先 grep,撞了按缺陷号命名(如 b224);api.js 的 call 尾部赋值暴露,grep `call:` 查不到≠没暴露
 - 冒烟:同 URL 改 hash 不重载→about:blank 再 goto(读 localStorage 抛 SecurityError 须 try/catch);登录闸等 ZF_API/ZF_MOD/#lockEmailInput;nohup/& 不真分离→双 fork;零异常用基线白名单
+- 环境坑(批256 实测,2026-12-14 晚):沙箱出口策略封锁「携带有效 Supabase publishable key 的流量」——curl 代理(12388)/curl 直连/HTTP1.1/chromium 直连/挂代理 chromium/key 大小写与 query 参数变体一律黑洞(HTTP 000 挂起),而占位 key 的 401(边缘拒绝)0.3s 即回;症状差异:浏览器侧显 CORS 无 ACAO 头+net::ERR_FAILED。Supabase 平台本体正常(status 页)。此时线上登录类冒烟(tests/smoke 的 LOGIN-2/3 与一切带真实凭据的 REST)在本沙箱不可跑,勿反复硬试;只读核验(content-length/sha256/启动探针)不受影响(github.io 直连 0.8s 可用)
 - 冒烟 mock:SMOKE_DIST 相对脚本所在 tools/ 解析(批127/133 踩),写错一层→静默 404 假红;跑前 ls 目标 index.html
 - 门面时序(批133):ZF_MOD.ready≠后位自挂门面就位(mod-project 在 ZF_MOD_FILES 外、app.js 尾自挂载)→调 ZF_M6/ZF_B75 前 waitForFunction 等门面
 - 包装时序真空(批135/BUG-238):链中段模块的 API 包装赶不上早开表单首存(mod-project 在 app.js 尾独立注入先执行)→强制校验落表单同文件(submitForm 原生闸),包装只兜底;冒烟延迟该模块 js 复现
@@ -360,6 +363,8 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-247 回归锚点:`tools/smoke_b250.cjs` T5/T6/T6b/T7/T8(本地桩;50 张满窗删除 1 张,T6 探针实测 t+25ms 断言卡片/chips/提示三者同拍 49);红控 dist_before T6 字面复现 QA 现象(cards=49/chips 全部 50/提示写 50)且 T6b/T7 两侧绿(旧版去抖与整刷后亦收敛,不变量);复测指引:满窗快照页删除 1 条→不等刷新立看三处(卡片数=chips「全部 N」=提示「共 N 条」)一致
 - BUG-253(批260,2026-12-14,高优)全局搜索「首搜零结果、清空重搜才出」:根因双因子——①**IME 组词竞态**:app.js document 捕获相位 handler 对 #commandInput 逐键 renderCommand(无去抖),拼音组词中间态(z→zh→zhi,isComposing=true)也被逐键发出 fn_search,中间态词零命中;②**应答时序竞态**:无请求序号守卫,慢的旧词 RPC 应答晚到覆盖新词结果(renderCommand 失败路径任何异常都画「没有匹配结果」),之后无事件再重绘→永久卡在旧词零结果(暮暮截图:输入框已上屏「指标」、结果标签仍「搜索「zhi」没有匹配结果」,即双因子叠加的字面证据)。修法(mod-b260,零 SQL):window 捕获相位 isComposing 守卫先于 document 捕获 handler 拦截 + search/ivSearch 分桶序号 + 旧应答 never-settling(`new Promise(function(){})`,调用方 .then/.catch 永不触发)。与 BUG-250/251(批256,loadAll 启动就绪)口径:fn_search/fn_interview_search 是服务端 RPC 不读本地 D 缓存,「数据未就绪」假说排除,两批同域不同机制互不冲突
 - BUG-253 回归锚点:`tools/smoke_b260.cjs` 15 断言(本地桩;T1 IME 组词零 RPC/上屏一次 RPC命中、T2 旧慢新快应答不被覆盖、T3 失败诚实报错 data-zf-b260-err、T4 ivSearch 链旧词命中不并入、T5 清空重搜×3 稳定);红控 dist_b260_pre(d2a6193)9 红:T1 字面复现「搜索「zhi」」标签+零行、T2 覆盖回旧词「指」1 行、T3 旧版把失败画成「没有匹配结果」、T4 旧面试问答混入 3 行;复测指引:冷启动(禁缓存)命令面板 Ctrl+K 直接拼音输「指标」→首搜即命中(无需清空重搜);期间切碎词再输新词,结果标签与输入框终值一致;探针 ZF_B260.probe()={guardOn,searchWrapped,ivWrapped,seq,reqTermPage}
+- BUG-250/251(批256,2026-12-14,一般+建议级)快照页加载期空态口径:根因=boot() await 链(schema→loadAll)未走完前页面只有 index.html 冻结静态——renderSnapshots 对初始空 D.versions 渲染「尚无快照」、分布数字由初始 null 的 D.stats 填「—」、b103 chips 按卡片实数计全「0」,三者皆把「数据未到位」表达成「库为空」;4.6~6.4s 启动空窗(BUG-250,批246 QA 六轮实测 0/6 复现「14s 仍空」,属预存在首屏直载延迟)内尤其误导(BUG-251)。修法(mod-b256,纯展示层):见模块行三处占位;就绪判据 D.stats!=null 同 b205 baseLoaded(D.stats 初始 null、loadAll 同一 Promise.all 完成才赋值,「就绪窗口」判据先问「窗口就绪了吗」教训沿用);CSS 显隐一律「默认态+带类祖先正向命中」,:not() 只落叶子目标(批205s 反写教训沿用)。边界:refresh() 期间 D.stats 非空不误回加载态;冷缓存模块链下载前的极早期窗口仍冻结静态(与 b231 同边界);loadAll 失败停「正在加载快照…」不谎称空库
+- BUG-250/251 回归锚点:`tools/smoke_b256.cjs`(本地桩;fn_version_list 延迟 4s 拉开加载窗,9 断言:T1 占位可见且无原生空态/T2 chips visibility:hidden+条尾「快照加载中」/T3 分布数字 hidden/T4 收敛后卡片 3+chips 全部 3+分布数字非「—」/T5 真·空库恢复原生空态/T6 零 JS 异常);红控 dist_before(修复前 d2a6193 基线)5 红——T1「尚无快照 保存进度快照后…可见」/T2 chip「全部 0」visible/T3「—」visible 字面复现 QA 现象+T0a/T0b 源码锚缺失,全程无中断;复测指引:整页 reload 快照页→加载窗内列表「正在加载快照…」/chips 排隐藏+「快照加载中…」/分布「加载中…」(无「尚无快照/0/—」误导态)→到位后卡片/chips 计数/分布正常
 
 - BUG-061(批234)定性:fn_interview_search 返回 jsonb 对象 {items:[…],total,limit,offset},旧码按 iv.length 判空 → 合并分支永不进入 → 搜索「面试问答」桶只剩 fn_search 的问答命中、面试问题行不渲染、跳转载体不成立;修=按 iv.items 判定并映射,摘要取 qitem.snippet(RPC 无 answer 字段,旧码取 answer 恒空)
 - BUG-208(批234)定性:index.html 冻结页的 [data-route] 委托与 popstate 走的是裸 navigate(绕过 window.ZF_UI.navigate),closeModals() 只隐藏 .modal-backdrop,动态弹窗(.zfmod-backdrop)永远留在 DOM → 导航后抽屉遮罩残留(z-index 80 压住侧边栏 z-index 60,坐标点侧边栏只会命中遮罩);修=mod-b112 双层侦测(层1 捕获阶段点击 [data-route] 后 setTimeout 比对 page/hash;层2 .page 的 active 翻转观察,覆盖 popstate/hashchange/地址栏跳转)→ 导航即清零动态抽屉
