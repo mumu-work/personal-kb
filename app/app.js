@@ -11171,6 +11171,7 @@ window.ZF_M7 = {
     ,'b205'                                     /* 批次二〇五：BUG-205 操作流水面板扩窗（突破「最近 40 条」窗口）——纯前端零新 SQL，v_events 只读视图 PostgREST keyset 分页（created_at=lte 锚点，每页 200 条），统一事件仓库合并写回 D().events 令筛选作用于全量；状态视图续接 it18 slice(0,50) 帽以外、全部事件视图续接 b75 slice(0,200) 帽以外并移除「仅显示前 200 条」提示；操作条四态（加载更早/加载中/失败重试/见底「已到最早记录·库内共 N 条」）；三层接管（门面包装+render 监听+observer）+ 签名幂等防循环；拉取失败 err 态重试不炸不白屏 */
     ,'b236'                                     /* 批次二三六（M4 域收口）：①BUG-214 关联枢纽「当前取数节点」指示条+select 直切+「查看该节点」，类型组空但该节点有此类型入边时补「另有 N 条入边见『被引用』组」提示（129b 旁证口径矛盾收口）②BUG-216 关联删除入口三处（[data-rel-id] 行内/节点页卡片/编辑关联弹窗脚）+二次确认+fn_relation_delete（零新 SQL）；it14 同款三通道触发幂等注入 */
  ,'b262'                                     /* 批次二六二（M8-F13 增强）：挂载条目「名称+知识说明」两行展示+点击开详情层（#zfB262Detail）不直接跳转、详情内「在新标签页打开」；上传面板注入说明字段（app.js extDoUpload 落库后模块补写 desc 到 IndexedDB meta）；既有记录无说明显「—」优雅降级、内置项同口径；window 捕获相位拦截 [data-ext-open]（先于 document 捕获分发器）。零新 SQL、零服务端写入 */
+    ,'b260'                                     /* 批次二六〇：BUG-253 全局搜索「首搜零结果、清空重搜才出」——①window 捕获相位 IME 组词守卫（isComposing 中间态不进 renderCommand/renderSearch，只搜提交后文本）②ZF_API.search 按来源分桶序号（旧词响应迟到吞掉不覆写新词结果；cmd 桶失败改画「搜索失败…请重试」不冒充「没有匹配结果」）③ZF_API.ivSearch 搜索页链按最近请求词比对（search 已换词、ivSearch 迟到响应吞掉），M7/对比选择器透传；零 SQL，index.html 不动 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';
