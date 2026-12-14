@@ -78,6 +78,12 @@
   function wrapCreateVersion() {
     var api = ZM.api && ZM.api.API;
     if (!api || typeof api.createVersion !== 'function' || api.createVersion.__zfb103) return;
+    /* BUG-246（批次244）：自动归属打标已内建在 app/api.js 的 createVersion（scopeCtxId + fn_version_scope），
+       那里随 index.html 静态装载、先于模块链执行 ⇒ 装载窗口为 0（本模块是注册表第 38 位，装载晚数十秒，
+       期间「直达模块页→存快照」会静默丢归属，即批次243 实测的回退）。见 `__zfScope` 即标记就绪、不再二次
+       包装（否则同一条快照会被 fn_version_scope 打两次）。仅当页面拿到的是老 api.js 缓存（无 __zfScope）时，
+       下面这套包装作为兜底仍生效——此时打标口径须与 api.js scopeCtxId() 保持一致（双重闸：moduleId + 页面在场）。 */
+    if (api.createVersion.__zfScope) { api.createVersion.__zfb103 = 1; window.ZF_B103_SCOPE = 'builtin-api'; return; }
     var orig = api.createVersion;
     var wrapped = function (label, milestone) {
       if (label === '自动快照（导入后）' && typeof api.call === 'function') {
@@ -98,6 +104,7 @@
     };
     wrapped.__zfb103 = 1;
     api.createVersion = wrapped;
+    window.ZF_B103_SCOPE = 'fallback-wrap';   /* 复测探针：本次打标走的是 b103 兜底包装（老 api.js 缓存） */
   }
   wrapCreateVersion();            /* api.js 先于模块加载，常规路径此处即成 */
   ZM.on('render', wrapCreateVersion);  /* 装配时序异常的兜底（幂等） */

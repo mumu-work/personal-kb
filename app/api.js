@@ -61,6 +61,26 @@
     return versionTombPending;
   }
 
+  /* BUG-246（批次244，BUG-218 回退）：『模块页/节点页存快照自动归属』的上下文判定，内建在数据层。
+     旧实现把打标放在 mod-b103 的 wrapCreateVersion 里——b103 是 ZF_MOD_FILES 第 38 位，模块链冷缓存下
+     要数十秒才执行；「清空会话后直达模块页 → 存快照」会落进「包装尚未安装」的窗口，createVersion 走的是
+     本文件的原始实现 → 记录落库但没有任何 fn_version_scope 请求，scope_module=null（QA 批次243 实测：
+     aba911bc/759a6c9a/61172f62 三条 id 正常返回、scope 全空，而批217 修复期样本 7db04102 有归属）。
+     api.js 由 index.html 静态引入、先于 mod 链与任何用户交互执行 ⇒ 打标放在这里，装载窗口为 0。
+     双重闸与 BUG-218/T7b 口径一致（不回退）：① ZM.api.current.moduleId 非空（ZF_MOD.api.current 是对象
+     引用，取当前值）；② #page-module / #page-knowledge 处于 active（current.moduleId 离开模块页后会滞留，
+     仅 renderModuleEmptyState/signOut 置空，必须再确认页面在场）。非模块页（快照页/导入页/数据页）一律不标。 */
+  function scopeCtxId() {
+    try {
+      var mf = root.ZF_MOD, cur = mf && mf.api && mf.api.current;
+      var mid = cur && cur.moduleId;
+      if (!mid) return null;
+      var pm = document.querySelector('#page-module'), pk = document.querySelector('#page-knowledge');
+      var on = (pm && pm.classList.contains('active')) || (pk && pk.classList.contains('active'));
+      return on ? mid : null;
+    } catch (e) { return null; }
+  }
+
   var API = {
     /* ---------- 会话 ---------- */
     session: function () { return SB.session; },
@@ -357,8 +377,27 @@
     },
     undoBatch: function (id) { return call('fn_batch_undo', { p_batch: id }); },
 
+    /* BUG-220 写侧 + BUG-246（批次244）：
+       ① 「自动快照（导入后）」改投 p_kind='auto'（原硬编码 manual → 存量名实不符，读侧 b103 kindOf 归一）；
+       ② 手动快照落库后按当前页面上下文自动 fn_version_scope 打标（scopeCtxId 双重闸，见上）；
+          导入后自动快照与里程碑不打模块归属（口径同批217：里程碑参与全库、归属由用户事后改）。 */
     createVersion: function (label, milestone) {
-      return call('fn_create_version', { p_kind: 'manual', p_label: label || '手动里程碑', p_milestone: !!milestone });
+      var auto = (label === '自动快照（导入后）');
+      var p = call('fn_create_version', {
+        p_kind: auto ? 'auto' : 'manual',
+        p_label: label || '手动里程碑',
+        p_milestone: !!milestone
+      });
+      if (auto || milestone) return p;
+      var mid = scopeCtxId();
+      if (!mid) return p;
+      return p.then(function (r) {
+        var vid = r && (r.id || r);   /* fn_create_version 返回 jsonb {id,bytes,createdAt} */
+        if (!vid) return r;
+        /* 打标失败静默不阻断创建：归属可事后改，创建成功本身才是承诺 */
+        return Promise.resolve(call('fn_version_scope', { p_version: vid, p_module: mid }))
+          .then(function () { return r; }, function () { return r; });
+      });
     },
     versionDetail: function (id) { return call('fn_version_view', { p_id: id }); },
     rollback: function (id) { return call('fn_version_rollback', { p_version_id: id }); },
@@ -619,5 +658,8 @@
   API.read = read;
   API.call = call;
   API.list = list;
+  /* BUG-246：标记「自动归属打标已内建在数据层」，b103 的 wrapCreateVersion 见此即不再二次包装
+     （避免同一快照被 fn_version_scope 打两次；老 api.js 缓存无此标记时 b103 兜底包装仍生效）。 */
+  API.createVersion.__zfScope = 1;
   root.ZF_API = API;
 })(window);
