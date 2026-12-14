@@ -172,8 +172,9 @@
 - mod-b262·点击拦截（**相位铁律**）｜`function onWinClick(`｜注册在 **window 捕获相位**——app.js 的 click 分发器在 document 捕获相位（`}, true)` 收尾的 addEventListener，批次十二段附近）且对 #zfExt* 容器 stopPropagation；同为 document 捕获则后注册者永远收不到事件，**必须上移一层到 window**。命中 `[data-ext-open]` 即 stopPropagation 阻断直跳、改开详情层；命中 `#zfExtDo` 只暂存说明不拦（真实落库仍走 app.js extDoUpload）
 - mod-b262·说明补写链｜`function stashDesc(` + `function attachDesc(`｜确认挂载点击时暂存「说明+名称+大小+时间窗」，落库后每 200ms 轮询 IndexedDB meta（键 `zf.mounts.v1` / store `meta`）按「名称 normName 归一 + size + at ≥ t-2s 且 desc 为空」命中即 put 回写，最多 25 次（~5s）；未命中兜底放弃——记录仍在、仅说明未写上，详情层可补填
 - mod-b262·详情层｜`function openDetail(` / `function openInTab(` / `function saveDesc(`（均 mod-b262.js 内唯一）｜详情层 DOM #zfB262Detail/#zfB262Backdrop（z-index 148/149，压挂载面板 141）；用户挂载走 blobGet→objectURL 新标签（先同步 window.open 再异步取 Blob，防非用户手势弹窗拦截，与 app.js extOpenRow 同口径）；内置项 builtinRec 只读「—」、保存钮隐藏
+- mod-b262·chips 悬浮 title（BUG-260）｜`var t = d ? d : '点开看详情';`（enhanceRows 内 chips 循环，mod-b262.js 唯一命中）｜悬浮 title 给说明全文：旧版 >60 字截断加「…」（QA 批263 实证 67 字 hover 仅 61 字符）→ 去截断给全文；说明上限 200 字（#zfExtDesc maxlength）原生 tooltip 可承载；列表 .zf-ext-desc 单行省略 CSS（nowrap/ellipsis）**不变**——列表展示层设计，只改 hover title
 - mod-b262·列表两行增强｜`function enhanceRows(` + `function relTarget(`｜observer 只对挂载四容器（#zfExtRows/#zfExtChips/#zfExtShelfList/面板族）的 childList 变动做 60ms 去抖增强，自身注入（.zf-ext-desc/#zfExtDescWrap）不算外来变动防自激循环；行 id 取行内 `[data-ext-open]` 属性（行本身不挂 id）
-- 冒烟｜tools/smoke_b262.cjs（18 断言：源码锚/文案/说明字段显隐/两行/详情非直跳零新标签/详情内开新标签/无说明「—」/内置同口径/清理对账/零异常）；红控 SMOKE_DIST=<修复前基线> 12 红字面复现「点条目直接新标签打开」
+- 冒烟｜tools/smoke_b262.cjs（23 断言：源码锚/文案/说明字段显隐/两行/详情非直跳零新标签/详情内开新标签/无说明「—」/内置同口径/BUG-260 悬浮 title 全文（67 字不截断+17 字不变+详情 67/67+行高与单行省略 CSS 不变）/清理对账/零异常）；红控 SMOKE_DIST=<修复前基线> 12 红字面复现「点条目直接新标签打开」
 
 
 ### 批次265 新增锚（BUG-257 请求层超时兜底 · 2026-12-14）

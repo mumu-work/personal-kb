@@ -232,7 +232,7 @@
           var id = chip.getAttribute('data-ext-open');
           var rec = map[id] || builtinRec(id);
           var d = descOf(rec);
-          var t = d ? (d.length > 60 ? d.slice(0, 60) + '…' : d) : '点开看详情';
+          var t = d ? d : '点开看详情';
           if (chip.getAttribute('title') !== t) chip.setAttribute('title', t);
         });
       });

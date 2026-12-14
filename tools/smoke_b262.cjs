@@ -11,9 +11,12 @@
    T6【区分·降级】再传一份不带说明的 → 该行 .zf-ext-desc 显「—」不报错
    T7【区分·内置同口径】点六西格玛内置 chip → 详情开、说明只读「—」、保存钮隐藏
    T8【两侧不变量】清理后回到 1 个（内置 1 个）挂载，零 JS 异常
+   T9【BUG-260】chips/挂载架悬浮 title 给说明全文：T9a 67 字 title=全文 67 字无省略号（旧版 61=60 截断+…，红控字面复现）；
+      T9b 17 字 title 行为不变；T9c 详情层 67/67 全文不受影响；T9d 夹具长度自检；T9e 列表行高不变+.zf-ext-desc 单行省略 CSS 未动
 
    跑法：node tools/smoke_b262.cjs（SMOKE_DIST 默认 .. 即仓库根）；
-       红控 SMOKE_DIST=<修复前基线目录>（git show d2a6193 构造），T0/T1/T2/T3/T4/T5/T6/T7 预期红且全程不中断，T8 绿。 */
+       红控 SMOKE_DIST=<修复前基线目录>（git show d2a6193 构造），T0/T1/T2/T3/T4/T5/T6/T7 预期红且全程不中断，T8 绿。
+       BUG-260 红控=仅回退 mod-b262.js title 行（d.slice(0,60)+'…'）：T9a 红（title 61 字）且全程不中断，其余绿。 */
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const puppeteer = require('/opt/nodejs/22/lib/node_modules/@agent-infra/mcp-server-browser/node_modules/puppeteer-core');
 const DIST = process.env.SMOKE_DIST ? path.resolve(__dirname, process.env.SMOKE_DIST) : path.join(__dirname, '..');
@@ -230,7 +233,70 @@ let fails = 0;
   await p.evaluate(() => { const b = document.querySelector('#zfB262Close'); if (b) b.click(); });
   await wait(200);
 
-  /* ---- T8 清理：删掉两份冒烟挂载，回到 1 个（内置） ---- */
+  /* ---- T9 BUG-260：chips 悬浮 title 给说明全文——67 字不截断无省略号；17 字行为不变；详情层全文不受影响；列表行高/单行省略 CSS 不变 ---- */
+  const DESC67 = '本页讲透六西格玛第一章核心框架与落地要点，包含定义测量分析改进控制五步流程及常用质量工具清单，适合课前预习和考前快速回顾与自测补缺用。';
+  const DESC17 = '第一章入门讲义，零基础也能看懂哦！';
+  /* 上传挂载 C（67 字说明） */
+  const fi3 = await p.$('#zfExtFile');
+  await fi3.uploadFile(fx);
+  await wait(700);
+  await p.evaluate((desc) => {
+    const n = document.querySelector('#zfExtName'); if (n) n.value = '批次262冒烟挂载C';
+    const d = document.querySelector('#zfExtDesc'); if (d) d.value = desc;
+  }, DESC67);
+  await p.click('#zfExtDo');
+  await wait(1600);
+  /* 上传挂载 D（17 字说明） */
+  const fi4 = await p.$('#zfExtFile');
+  await fi4.uploadFile(fx);
+  await wait(700);
+  await p.evaluate((desc) => {
+    const n = document.querySelector('#zfExtName'); if (n) n.value = '批次262冒烟挂载D';
+    const d = document.querySelector('#zfExtDesc'); if (d) d.value = desc;
+  }, DESC17);
+  await p.click('#zfExtDo');
+  await wait(1600);
+  const t9 = await p.evaluate(() => {
+    const chipOf = (sel, name) => Array.from(document.querySelectorAll(sel + ' [data-ext-open]'))
+      .filter(c => c.textContent.indexOf(name) >= 0)[0];
+    const rowOf = (name) => Array.from(document.querySelectorAll('#zfExtRows .zf-ext-row'))
+      .filter(r => { const s = r.querySelector('.zf-ext-rowcopy strong'); return s && s.textContent === name; })[0];
+    const chipC = chipOf('#zfExtChips', '批次262冒烟挂载C');
+    const shelfC = chipOf('#zfExtShelfList', '批次262冒烟挂载C');
+    const chipD = chipOf('#zfExtChips', '批次262冒烟挂载D');
+    const rowA = rowOf('批次262冒烟挂载A'), rowC = rowOf('批次262冒烟挂载C');
+    const emC = rowC ? rowC.querySelector('.zf-ext-desc') : null;
+    const cs = emC ? getComputedStyle(emC) : null;
+    return {
+      titleC: chipC ? chipC.getAttribute('title') : null,
+      titleShelfC: shelfC ? shelfC.getAttribute('title') : null,
+      titleD: chipD ? chipD.getAttribute('title') : null,
+      hA: rowA ? rowA.offsetHeight : -1, hC: rowC ? rowC.offsetHeight : -1,
+      ws: cs ? cs.whiteSpace : null, to: cs ? cs.textOverflow : null, ov: cs ? cs.overflow : null
+    };
+  });
+  ok('T9a chip-title-67-full', t9.titleC === DESC67 && t9.titleShelfC === DESC67 && DESC67.length === 67,
+    'titleC=' + JSON.stringify(t9.titleC && t9.titleC.length) + '（旧版 61=60+省略号）shelf=' + JSON.stringify(t9.titleShelfC && t9.titleShelfC.length));
+  ok('T9b chip-title-17-unchanged', t9.titleD === DESC17 && DESC17.length === 17, 'titleD=' + JSON.stringify(t9.titleD));
+  ok('T9e row-css-height-unchanged', t9.hA > 0 && t9.hA === t9.hC && t9.ws === 'nowrap' && t9.to === 'ellipsis' && t9.ov === 'hidden',
+    JSON.stringify({ hA: t9.hA, hC: t9.hC, ws: t9.ws, to: t9.to, ov: t9.ov }));
+  /* T9c/d 详情层全文不受影响（67/67） */
+  await p.evaluate(() => {
+    const rows = Array.from(document.querySelectorAll('#zfExtRows .zf-ext-row'));
+    const hit = rows.filter(r => { const s = r.querySelector('.zf-ext-rowcopy strong'); return s && s.textContent === '批次262冒烟挂载C'; })[0];
+    if (hit) hit.querySelector('[data-ext-open]').click();
+  });
+  await wait(800);
+  const t9d = await p.evaluate(() => {
+    const d = document.querySelector('#zfB262Detail'), ta = document.querySelector('#zfB262Desc');
+    return { open: !!(d && d.hidden === false), desc: ta ? ta.value : null };
+  });
+  ok('T9c detail-still-full-67', t9d.open && t9d.desc === DESC67, 'detail desc len=' + (t9d.desc && t9d.desc.length));
+  ok('T9d fixture-len-self-check', DESC67.length === 67 && DESC17.length === 17, 'fixture ' + DESC67.length + '/' + DESC17.length);
+  await p.evaluate(() => { const b = document.querySelector('#zfB262Close'); if (b) b.click(); });
+  await wait(300);
+
+  /* ---- T8 清理：删掉全部冒烟挂载，回到 1 个（内置） ---- */
   await p.evaluate(async () => {
     const rm = () => Array.from(document.querySelectorAll('#zfExtRows .zf-ext-del'));
     for (let guard = 0; guard < 8; guard++) {
