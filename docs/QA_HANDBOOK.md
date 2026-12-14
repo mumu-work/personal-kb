@@ -3,7 +3,7 @@
 > 镜像 `docs/DEV_HANDBOOK.md` 的「定位索引」思路，但面向测试：每模块一节，给入口、核心测试路径、已知坑、历史缺陷模式、夹具造法与对账口径。
 > 配套资产：`tests/smoke/smoke.cjs`（只读冒烟脚本，用法见第十一章）。
 > 引用约定：BUG 编号来自需求追踪 Base 缺陷表（已关闭）；标注「DEV_HANDBOOK 记录」的条目来自开发手册 §四/§八 实测记录，缺陷表中无对应行。
-> 版本：2026-12-13 · 测试资产批次（本批不含任何业务代码改动）。
+> 版本：2026-12-14 · 批次238 补录（手册补章 + 冒烟门禁扩至 44 条；本批不含业务代码改动）。
 
 ---
 
@@ -416,7 +416,7 @@
 
 ### 1. 它做什么
 
-一条命令对线上站点跑 41 条只读检查：登录（4）→ 仪表盘（3）→ M1/M2 目录树（4）→ M3 节点详情（4）→ M6 项目库（4）→ M7 面试库（4）→ M8 资料与收件箱（4）→ M9 导入导出（5）→ 搜索（4）→ 回收站（3）→ 全局错误守卫（2：零未捕获异常 + RPC 非 2xx 白名单外为零）。
+一条命令对线上站点跑 44 条只读检查：登录（4）→ 仪表盘（3）→ M1/M2 目录树（4）→ M3 节点详情（4）→ M5 快照窗口（6：页可达 / chips 五枚可读 / 恒等式 / 窗口口径 / 类型筛选文案与空态 / 切回复位）→ M7 面试库（4）→ M8 资料与收件箱（4）→ M9 导入导出（5）→ 搜索（5：含 BUG-061 的 `{items}` 桶断言）→ 回收站（3）→ 全局错误守卫（2：零未捕获异常 + RPC 非 2xx 白名单外为零）。批238 起 M5 与搜索桶已并入本门禁（原 37 项基线不回退，`tools/smoke_b234.cjs` 与 `tests/smoke/bug239.cjs` 保留为专项深测）。
 
 - **只读纪律**：全部断言为存在性/渲染/激活态检查，不点击任何写按钮；唯一写副作用是 app 固有的 `openNode` 遥测（`node_open` 事件，与人类点击等价）。
 - **失败即非零退出**：有任意 FAIL → `exit 1`，可直接挂批次门禁。
@@ -442,7 +442,7 @@ node tests/smoke/smoke.cjs
 以下非 2xx 是**设计内的降级探测**（源码可溯），不是缺陷：
 
 - 历史固有 3 项（DEV_HANDBOOK §8.3 干净基线实测）：`fn_node_bookmark_set:400`、`fn_link_delete:400`、`fn_type_keys:404`。
-- 缺 SQL 降级探测 11 项（批233 订正后共 15 条目）：<br>`fn_node_move/copy/merge`（mod-b91 probeAll，SQL #32）与 `fn_project_deliverable_upsert`（mod-m6x，SQL #30）**404/400 双收**——404=函数缺失 PGRST202、400=P0001 空参必填（函数已存在）；<br>`fn_project_blind_list:404`（mod-m6x，SQL 已落地后实测已转 200，条目留作回滚环境兜底）；`fn_block_copy:400`、`fn_block_relocate:400`（mod-it21）、`fn_block_source_set:400`（mod-it20）；`fn_tag_parent_set:400`（mod-b94）；`fn_version_retention_get:404`（mod-b103，SQL #35）；`fn_material_delete:404`（mod-b112，批次111 契约）。<br>**判码口径（批233 实证）**：未登录 anon 调这 4 个既有函数返回 `401 42501 permission denied for function <fn>`，调不存在函数返回 `404 PGRST202 Could not find the function …`——即 400 只会出现在「函数存在且被自身参数校验拒」的场景，与前端加载时序无关。
+- 缺 SQL 降级探测 12 项（批233 订正后共 16 条目；批238 补 `fn_project_field_upsert:404`，批135 挂账）：<br>`fn_node_move/copy/merge`（mod-b91 probeAll，SQL #32）与 `fn_project_deliverable_upsert`（mod-m6x，SQL #30）**404/400 双收**——404=函数缺失 PGRST202、400=P0001 空参必填（函数已存在）；<br>`fn_project_blind_list:404`（mod-m6x，SQL 已落地后实测已转 200，条目留作回滚环境兜底）；`fn_block_copy:400`、`fn_block_relocate:400`（mod-it21）、`fn_block_source_set:400`（mod-it20）；`fn_tag_parent_set:400`（mod-b94）；`fn_version_retention_get:404`（mod-b103，SQL #35）；`fn_material_delete:404`（mod-b112，批次111 契约）；`fn_project_field_upsert:404`（api.js `projectFieldUpsert`，批135 待办挂账，批238 补入）。<br>**判码口径（批233 实证）**：未登录 anon 调这 4 个既有函数返回 `401 42501 permission denied for function <fn>`，调不存在函数返回 `404 PGRST202 Could not find the function …`——即 400 只会出现在「函数存在且被自身参数校验拒」的场景，与前端加载时序无关。
 
 **白名单外的任何非 2xx 都是新线索**，必须查源码定位后二选一：确属新降级探测 → 带源码出处扩白名单；否则按缺陷流程上报。
 
@@ -483,6 +483,36 @@ node tests/smoke/smoke.cjs
 
 ---
 
+## 十四、测试常见问题速查（批次238 补录 · 2026-12-14）
+
+四条都对应「断言看着通过、实际没验住」的坑，按「现象→正确口径→失败判据」写，设计用例时直接照抄。
+
+### 1. `v_nodes.title` 服务端过滤静默失效——先拉全量，再客户端过滤断言
+
+- **现象**：对 `v_nodes` 发 `?title=eq./like./in.` 请求，HTTP 200、无 error，但返回的是**整张节点表**。前端若把「服务端已筛过」当正确性前提，用例必假绿。
+- **正确口径**：夹具与断言都先取全量（`api.nodes()` 或等效 `GET /v_nodes?order=...`），再在测试侧按同一条件 `filter`，断言命中集合的 id 与预期逐条相等；**不要**直接用服务端筛选结果断言条数。
+- **失败判据**：请求条件带 `title` 但返回行数等于全表行数 → 判定「过滤未生效」，用例记 FAIL 而不是 PASS。删除类用例另加一条：执行前必须打出命中数与 id 列表（`hit=N ids=[...]`），与预期不符即中止（批124 曾因此误删 25 节点，`fn_node_restore` 恢复 21/21，余 4 无快照）。
+
+### 2. 快照窗口「满 50」的对账口径
+
+- **口径**：窗口上限 `WIN_CAP = 50`，界面 chips 恒等式为 **`全部 = 手动 + 自动 + 里程碑 + 其他`，且 chip「全部」计数 = 列表卡片数**（批240 实测恒等式，非估算）。
+- **正确做法**：读 `#zfB103Bar .zfB103-chip` 四个 kind 的计数与「全部」，同时数 `#snapshotList .snapshot-card`（**排除 `data-zf-tpl` 模板行**），三者必须闭合：`all === manual+auto+mile+other` 且 `cards === all`。满窗时 `#zfB103Win` 文案出现「本窗口」、「共 N 条」只在未满窗时成立，**不要用「共 N 条」断言已满窗**。
+- **失败判据**：任一 chip 缺失、`all ≠` 分项之和、`cards ≠ all`，或满窗仍显示「共 N 条」——任一成立即 FAIL，不要只断言「列表非空」。
+
+### 3. 面试问答搜索的桶断言——`ivSearch` 返回 `{items}` 不是数组
+
+- **口径**：`api.ivSearch(q)` 走 `fn_interview_search`，返回 jsonb **对象** `{items,total,limit,offset}`；摘要字段是 `qitem.snippet`，**没有 `answer` 字段**（BUG-061 根因：按数组取 `iv.length` 恒为 undefined，桶恒空）。
+- **正确做法**：断言 `Array.isArray(iv.items)`，再断言 `iv.items.length > 0` 且每条含 `snippet`；界面侧数 `#page-search` 下 `.zf-search-group` 中「面试问答」组的 `.zf-sg-count` 与 `iv.items.length` 一致。
+- **失败判据**：`iv.items` 非数组（是数组本体或 undefined）→ FAIL；组内条数与 RPC 条数不等 → FAIL；用 `answer` 字段取摘要 → 用例本身错，需改写。
+
+### 4. BUG-241 删除场景的窗口回填缺口——tombstones 计入 `p_limit` 阶梯
+
+- **现象**：删除一条快照后，窗口显示条数比预期少 1（明明还有更早的手动快照没上来）。根因是 `api.versions()` 用 `p_limit = n + 1 + t`（t = 墓碑数）再 `slice(0,n)`：**软删的 tombstone 占用了 limit 配额**，阶梯按 n 递推时补不满，出现「窗口未满但无更多」。
+- **正确做法**：测删除场景必须走「测前基线 → 删 1 → 重拉」三段，断言删除后 `cards === min(50, 存量-1)` 且 chips 各项与基线差 1（对应 kind），并检查 `#zfB103Win` 是否误报满窗；批量删（≥2 条）时按 tombstone 数重算期望值，不要沿用单删公式。
+- **失败判据**：`cards` 比期望少 1 及以上、或「加载更多」按钮存在但点击后无新增 → 记为 BUG-241 同族缺口，附 tombstone 数与当次 `p_limit`。
+
+---
+
 ## 附、测试点快速定位表（镜像 DEV_HANDBOOK 附A，测试视角）
 
 | 模块 | 入口选择器 | 可观测探针/状态 | 主体文件 |
@@ -495,5 +525,8 @@ node tests/smoke/smoke.cjs
 | 收件箱/资料 | `#page-inbox`、`#resourceView` | `#inboxBigCount` | app.js `renderInbox`、mod-b76/b86 |
 | 导入导出 | `#page-import`、`#page-data`、`#zf22LoadTplBtn` | `#importBatchList` 回执 | app.js、mod-b74/b84/b113 |
 | 搜索 | `#page-search`、`#mainSearchInput` | `#searchResultCount` | app.js `renderSearch`、mod-b77 |
+| 快照窗口（M5） | `#page-snapshots`、`#zfB103Bar .zfB103-chip`、`#snapshotList .snapshot-card` | `ZF_B103.state`（`winLoaded`/`kindFilter`/`rule`）、`#zfB103Win`、`#zfB103Hint` | app.js `renderSnapshots`、mod-b103 `applyKindFilter`/`renderWinHint` |
+| 收件箱撤回 | `#zfB76Ledger`、`#zfB76LedgerList .zf-b76-lg-row`、`[data-b76-act="undo"]` | 撤回后 badge「已撤回」；`v_events?object_type=eq.pending` 对账 | mod-b76 `ensureLedger`/`renderLedger` |
+| 搜索·面试问答桶 | `#page-search`、`.zf-search-group`（`.zf-sg-name`/`.zf-sg-count`） | `api.ivSearch()` 返回 `{items,total,limit,offset}` | app.js `renderSearch` 合并分支、mod-b77、RPC `fn_interview_search` |
 | 回收站 | `#page-recycle`、`.recycle-row` | — | app.js `renderRecycle` |
 | 弹窗守卫 | `.modal-backdrop`、`.zfmod-backdrop` | `ZF_B134X.guardOn`/`delegated`、`U.pickerArmed`、`U.pickerBackdropGuard`(b138 起拦截在 core，早期窗口探针) | mod-core、mod-b134x |

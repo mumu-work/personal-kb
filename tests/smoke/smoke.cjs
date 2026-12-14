@@ -344,6 +344,90 @@ function check(mod, id, name, cond, detail) {
     check('M9', 5, '备份与版本区存在（#backupNowBtn + #versionList + #saveVersionBtn）',
       m9bk.backup && m9bk.versions && m9bk.saveVer, JSON.stringify(m9bk));
 
+    /* ---------- 8.5 M5 快照窗口（只读：仅读 chips/卡片计数与类型筛选文案，不点删除/保存） ---------- */
+    check('M5', 1, '快照页可打开（#page-snapshots 激活）', await navClick('snapshots', '#page-snapshots'));
+    const m5chips = await p.evaluate(() => {
+      const bar = document.querySelector('#zfB103Bar');
+      if (!bar) return { bar: false, chips: {} };
+      const out = {};
+      bar.querySelectorAll('.zfB103-chip').forEach(c => {
+        const k = c.getAttribute('data-kind') || '';
+        const n = parseInt(String(c.textContent || '').replace(/[^0-9]/g, ''), 10);
+        out[k === '' ? 'all' : k] = Number.isFinite(n) ? n : -1;
+      });
+      return { bar: true, chips: out };
+    });
+    check('M5', 2, '类型 chips 五枚齐备且计数可读（#zfB103Bar：全部/手动/自动/里程碑/其他）',
+      m5chips.bar && ['all', 'manual', 'auto', 'mile', 'other'].every(k => m5chips.chips[k] >= 0),
+      JSON.stringify(m5chips));
+    const m5cards = await p.evaluate(() => {
+      const host = document.querySelector('#snapshotList');
+      if (!host) return -1;
+      let n = 0;
+      host.querySelectorAll('.snapshot-card').forEach(c => { if (!c.hasAttribute('data-zf-tpl')) n += 1; });
+      return n;
+    });
+    const m5c = m5chips.chips;
+    const m5sum = (m5c.manual || 0) + (m5c.auto || 0) + (m5c.mile || 0) + (m5c.other || 0);
+    /* 恒等式口径见 docs/QA_HANDBOOK.md §十四-2（批240 实测）：全部=四类之和=实显卡片数（排除 data-zf-tpl 模板行） */
+    check('M5', 3, 'chips 对账恒等式（全部 = 手动+自动+里程碑+其他 = 实显卡片数）',
+      m5c.all === m5sum && m5cards === m5c.all,
+      'all=' + m5c.all + ' sum=' + m5sum + ' cards=' + m5cards);
+    const m5winTxt = await p.evaluate(() => {
+      const el = document.querySelector('#zfB103Win');
+      return el ? String(el.textContent || '').trim() : null;
+    });
+    const m5winOk = m5cards >= 50
+      ? /本窗口/.test(m5winTxt || '')
+      : (m5cards === 0 ? (m5winTxt === '') : new RegExp('^共 ' + m5cards + ' 条$').test(m5winTxt || ''));
+    check('M5', 4, '满窗/未满窗口径提示与实显条数一致（满窗含「本窗口」，未满为「共 N 条」）',
+      m5winOk, 'cards=' + m5cards + ' win="' + (m5winTxt || '') + '"');
+    /* 类型筛选：优先点一个 0 张的分项验证空态文案 #zfB103KindEmpty；无 0 张项则点最大分项验证筛选提示 */
+    const m5pick = await p.evaluate(() => {
+      const kinds = ['manual', 'auto', 'mile', 'other'];
+      let zero = null, any = null;
+      document.querySelectorAll('#zfB103Bar .zfB103-chip').forEach(c => {
+        const k = c.getAttribute('data-kind');
+        if (!k) return;
+        const n = parseInt(String(c.textContent || '').replace(/[^0-9]/g, ''), 10) || 0;
+        if (n === 0 && !zero) zero = k;
+        if (!any) any = k;
+      });
+      return { pick: zero || any, expectEmpty: !!zero };
+    });
+    await p.evaluate((k) => {
+      const chip = document.querySelector('#zfB103Bar .zfB103-chip[data-kind="' + k + '"]');
+      if (chip) chip.click();
+    }, m5pick.pick);
+    const m5filter = await p.evaluate(() => ({
+      hint: (document.querySelector('#zfB103Hint') || {}).textContent || '',
+      empty: !!document.querySelector('#zfB103KindEmpty'),
+      emptyTxt: (document.querySelector('#zfB103KindEmpty') || {}).textContent || '',
+      on: Array.prototype.slice.call(document.querySelectorAll('#zfB103Bar .zfB103-chip.on')).map(c => c.getAttribute('data-kind'))
+    }));
+    const m5filterOk = /（\d+\/\d+ 张）/.test(m5filter.hint) &&
+      (m5pick.expectEmpty ? (m5filter.empty && /暂无快照/.test(m5filter.emptyTxt)) : !m5filter.empty);
+    check('M5', 5, '类型筛选文案与空态联动（#zfB103Hint 显示 n/total 张；0 张项出现「当前类型暂无快照」）',
+      m5filterOk, 'pick=' + m5pick.pick + ' expectEmpty=' + m5pick.expectEmpty + ' ' + JSON.stringify(m5filter));
+    await p.evaluate(() => {
+      const chip = document.querySelector('#zfB103Bar .zfB103-chip[data-kind=""]');
+      if (chip) chip.click();
+    });
+    const m5back = await p.evaluate(() => ({
+      hint: (document.querySelector('#zfB103Hint') || {}).textContent || '',
+      empty: !!document.querySelector('#zfB103KindEmpty'),
+      cards: (function () {
+        const host = document.querySelector('#snapshotList');
+        if (!host) return -1;
+        let n = 0;
+        host.querySelectorAll('.snapshot-card').forEach(c => { if (!c.hasAttribute('data-zf-tpl')) n += 1; });
+        return n;
+      })()
+    }));
+    check('M5', 6, '切回「全部」复位（筛选提示清空、空态移除、卡片数回到全部）',
+      m5back.hint === '' && !m5back.empty && m5back.cards === m5c.all,
+      JSON.stringify(m5back) + ' all=' + m5c.all);
+
     /* ---------- 9. 搜索（只查控件存在，不提交查询） ---------- */
     check('SEARCH', 1, '搜索页可打开（#page-search 激活）', await navClick('search', '#page-search'));
     const s1 = await p.evaluate(() => !!document.querySelector('#mainSearchInput'));
@@ -360,6 +444,25 @@ function check(mod, id, name, cond, detail) {
     }));
     check('SEARCH', 4, '结果区存在（#searchResults + #searchResultCount）',
       s3.results && s3.count, JSON.stringify(s3));
+
+    /* BUG-061 契约：fn_interview_search 返回 jsonb 对象 {items,total,limit,offset}，不是数组；
+       按数组取长度恒为空 → 面试问答桶恒空。此处只读调用一次搜索 RPC 断结构，不写库。 */
+    const s5 = await p.evaluate(async () => {
+      try {
+        const iv = await window.ZF_API.ivSearch('测试');
+        if (!iv) return { ok: false, why: 'empty' };
+        return {
+          isObj: typeof iv === 'object' && !Array.isArray(iv),
+          items: Array.isArray(iv.items),
+          len: Array.isArray(iv.items) ? iv.items.length : -1,
+          hasSnippet: Array.isArray(iv.items) && iv.items.length ? (iv.items[0].snippet != null) : null,
+          total: iv.total
+        };
+      } catch (e) { return { ok: false, why: String((e && e.message) || e).slice(0, 120) }; }
+    });
+    check('SEARCH', 5, '面试问答搜索返回 {items} 对象且条目带 snippet（BUG-061 契约）',
+      s5.isObj === true && s5.items === true && s5.len > 0 && s5.hasSnippet === true,
+      JSON.stringify(s5));
 
     /* ---------- 10. 回收站（只看不动：不点恢复、不点清空） ---------- */
     check('RECYCLE', 1, '回收站页可打开（#page-recycle 激活）', await navClick('recycle', '#page-recycle'));
@@ -383,7 +486,7 @@ function check(mod, id, name, cond, detail) {
     check('ERRGUARD', 1, '全程零未捕获 JS 异常（pageerror = 0）',
       pageErrs.length === 0, pageErrs.slice(0, 5).join(' || ').slice(0, 400));
     const rpc = await p.evaluate(() => window.__SMOKE_RPC.slice());
-    /* 白名单 = 历史固有非 2xx（DEV_HANDBOOK §8.3）+ 各模块「缺 SQL 降级」的故意探测（null 参数/干跑，
+    /* 白名单 = 历史固有非 2xx（DEV_HANDBOOK §8.3）+ 各模块「缺 SQL 降级」的故意探测（null 参数/干跑（批238 起 12 项/16 条目），
        源码出处：mod-b91 probeAll / mod-m6x / mod-it20 probe / mod-it21 probe / mod-b94 probe）——
        探测失败是设计内行为（返回降级态），不是新缺陷。白名单外的任何非 2xx 都要当新线索查。 */
     const WHITELIST = {
@@ -398,10 +501,11 @@ function check(mod, id, name, cond, detail) {
       'fn_block_copy:400': 1, 'fn_block_relocate:400': 1, 'fn_block_source_set:400': 1,
       'fn_tag_parent_set:400': 1,
       'fn_version_retention_get:404': 1, /* mod-b103：SQL #35 未执行 → 版本保留规则置灰降级 */
-      'fn_material_delete:404': 1        /* mod-b112：批次111 契约未交付 → 资料删除置灰降级 */
+      'fn_material_delete:404': 1,       /* mod-b112：批次111 契约未交付 → 资料删除置灰降级 */
+      'fn_project_field_upsert:404': 1   /* 批135 挂账（api.js projectFieldUpsert）：SQL 未执行时 404 降级，批238 补录 */
     };
     const bad = rpc.filter(c => c.status >= 400 && !WHITELIST[c.fn + ':' + c.status]);
-    check('ERRGUARD', 2, 'RPC 非 2xx 白名单外为零（白名单=历史固有3项+降级探测11项/15条目，4项404与400双码，见脚本内注释）',
+    check('ERRGUARD', 2, 'RPC 非 2xx 白名单外为零（白名单=历史固有3项+降级探测12项/16条目，4项404与400双码，见脚本内注释）',
       bad.length === 0, JSON.stringify(bad.slice(0, 8)) + ' total_rpc=' + rpc.length);
 
   } catch (e) {

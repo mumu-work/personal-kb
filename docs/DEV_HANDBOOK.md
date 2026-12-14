@@ -143,6 +143,18 @@
 - project｜`ZF_M6 = M6`｜`ZF_M6 = {`｜`function paintStats`/`function paintRows`/`function loadList`/`function landingHistory(`(M6-F04 v_events 轨迹拉取,失败返 null)/`function landingRowText(`(旧档→新档,null→未标注)/`function submitForm(`(BUG-238 原生两日期必填闸+（必填）标签)
 - tag｜｜`ZF_LK80`｜`function mergedOf`/`function paint`/`function saveDef`
 
+### 近两日新增函数索引（批次238 补录 · 2026-12-14）
+
+只列既有附A 未覆盖或描述不全的锚；已在各模块行覆盖的（b103 `function kindOf(`/`function kindLabel(`/`function applyKindFilter(`/`function renderWinHint(`/`function moduleCtxId(`/`function wrapCreateVersion(`，b75/b205 `function dedupSortConsecutive(`/`function universeAll(`，b112 `function bindRealNavDetector(`，app.js `Array.isArray(iv.items)`）不重复叙述，锚名照旧可用。三处同名函数（`dedupSortConsecutive` 在 mod-b75/mod-b205/mod-it18 各一处）必须带文件限定再 grep。
+
+- b103·窗口阈值｜`var WIN_CAP = 50`｜满窗判据 `loaded >= WIN_CAP || (!modFiltered && act > loaded)`，与 api.js `versions: function` 的默认 p_limit=50 同源；改窗口条数须两处同步
+- b112·导航接管｜`function wrapNavigate()`｜包装 window.ZF_UI.navigate（导航即 U.closeAll()）；裸 navigate（index.html 冻结页 [data-route] 委托与 popstate 不走此包装）→ 由下一条兜底
+- b112·真实导航侦测（批234/BUG-208）｜`function bindRealNavDetector()`｜双层：层1 捕获阶段 [data-route] 点击后 setTimeout 比对 page/hash；层2 `.page` 的 active 翻转观察（覆盖 popstate/hashchange/地址栏跳转）；命中即 `function zfCloseBackdrops()` 清零 .zfmod-backdrop，两层共用 `function zfNavChanged()` 判变更
+- b127·删除失败三档文案（批129/BUG-212）｜`function errText(`（mod-b127.js 内唯一）｜PGRST202/PGRST205/404→「删除接口未就绪（依赖 SQL 未执行），本次未删除任何内容」；42501/401/403→「没有删除权限或登录已失效，请重新登录后再试」；其余→「删除失败：<msg>（条目仍在）」。落点是弹窗内持久错误区 `function showErr(` / `.zf-b127-err`（role=alert，重试开始或关闭弹窗才消失），toast 只是 2.9s 瞬态副稿
+- b134x·弹窗遮罩守卫（批134/136/138）｜`function install()`（mod-b134x.js 内唯一；探针 `window.ZF_B134X = { version:`）｜picker 挂起期命中 `.modal-backdrop`/`.zfmod-backdrop` 即 stopPropagation+preventDefault；批138 起拦截监听随 mod-core 装载（`U.pickerBackdropGuard`），本模块 `delegated=true` 只上报探针，旧 core 组合才站内兜底安装
+- b75/b205·排序事件去重（批234/BUG-194）｜`function dedupSortConsecutive(events)`（按文件限定 mod-b75.js / mod-b205.js / mod-it18.js）｜按 object_id 维护锚点 lastKept：同对象 ±10s 且 changed 仅 sortIndex 时丢弃当前行，不再要求相邻；b205 `function universeAll()` 返回去重后的统一仓库，全部视图计数/操作条按 probe.uniCount
+- app.js·面试问答合并分支（批234/BUG-061）｜`Array.isArray(iv.items)`（判 RPC 返回 jsonb 对象而非数组）+ `var snip = qitem.snippet`（摘要取 snippet，RPC 无 answer 字段）｜命中并入 groups.others，映射 type='面试问题'、route='interview-question'、field='面试问答'
+
 
 ## 附B、我要改 X 看哪里
 
@@ -347,3 +359,40 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 15. 窗口条数先查墓碑占位(批242/BUG-241):凡「列表恒少几条」,先按 `fn_version_retention_get` 的 `tombstoned` 算窗口(N-墓碑数)再判裁剪;取数侧放大 `p_limit=n+1+t` 后必须本地 `slice(0,n)`,放大系数只影响「取多少」、绝不影响「显多少」;放大探针失败一律退 n+1,别让降级路径把已修的 off-by-one 又退回页面
 16. busy 态复位按「本次操作对象」定位、别按选择器猜(批244/BUG-242):同一处理器被多处复用(快照按钮 3 个入口)时,`q('选择器')` 只回文档序第一个——复位错元素=被点那颗永停 disabled+aria-busy,而 disabled 会吞掉后续 click,用户既不能重试也拿不到提示。规矩三条:a) 记录本次 `el` 并「el ∪ 同选择器全部」批量复位;b) 复位收敛到幂等 `finish()`,成功/失败/抛错/超时四分支都必调一次,且写成功即复位(不把 loadAll/renderAll 耗时算进 busy);c) 加写超时兜底并给可见原因与重试路径。自查:「不可用」必须同时回答「为什么不可用、怎么恢复」,否则一律按缺陷记(异步态未复位无提示=Bug 模式)
 17. modal 层级管理规范(批246/BUG-245):两类弹窗并存——冻结页 `.modal-backdrop`(CSS z:100,index.html)+动态 `U.openModal` 抽屉 `.zfmod-backdrop`(CSS 基线 z:80,mod-core)。新开浮层一律走 mod-core 提层机制(开窗即按在场可见浮层最大 z+1 内联),**严禁再手写 z-index 硬压或靠「先开的总在顶」假设**;同理「确认弹窗叠在编辑弹窗上」这类流程,别用「先把下层弹窗 hidden 再恢复」自造状态机(取消还原/异常路径必漏)。自查三连:①新浮层 computed z 是否高于其下所有可见层;②elementFromPoint(按钮中心) 命中按钮自身而非任何 backdrop;③真实坐标点击后行为断言「该关的关没关、该发的 RPC 发没发」——`elementHandle.click()`/`evaluate el.click()` 对被遮盖元素照点不误,不可作唯一证据(批236 因此漏检 BUG-245)
+
+
+## 八、运维与数据一致性教训(批次238 补录 · 2026-12-14)
+
+本章三条都来自真实事故或本次实测,不是推演。每条按「现象—证据—纪律—自查」写,照做即可复现结论。
+
+### 1. PostgREST 对视图列过滤静默失效——曾因此误删 25 个节点(批124)
+
+**现象:** 对 `v_nodes` 用 `?title=eq.xxx`、`?title=like.*xxx*`、`?title=in.(a,b)` 请求,HTTP 200、无 warnings,但返回体是整个节点表,不是命中行,也不是空集。过滤条件被服务端**静默丢弃**,不是报错。
+
+**证据:** 同一次请求里加 `?limit=1` 仍返回首行(全表首行,不是命中行),说明条件根本没参与执行。批124 QA 遍历删除时按「服务端已筛出」的假设取结果集,把 25 个节点全删;靠 `fn_node_restore` 恢复 21/21,余 4 个无快照/无备份未回。
+
+**纪律:**
+- 列表过滤**一律客户端二次过滤**:拿到全量后按同一条件在 JS 再 `filter` 一遍,并断言 `filtered.length` 与预期命中数一致;服务端过滤只当性能优化,不当正确性保障。
+- 删除、覆盖、批量改写类操作,**执行前先打印命中数与 id 列表**(`hit=N ids=[...]`),与预期逐条对齐后才动手;数目不符立即中止。
+- 删除只走软删除 RPC(`fn_*_delete` 一族),不直接 `DELETE`;需要真删时也是 RPC 内部按 id 精确匹配。
+- 必须在服务端过滤时,改走底层表(不带视图重写)或自己写 RPC 内 `WHERE`,不要指望视图列可下推。
+
+**自查:** 断言返回行数**严格小于**全表行数,否则按「过滤未生效」处理;写测试时对同一查询同时算服务端结果与客户端结果,两者不等即报警(`tests/smoke/` 的搜索断言即用此口径)。
+
+### 2. 「built ≠ 产物完整」部署健康核验(清单已存在,此处只做索引与本次复核)
+
+核验清单在**四、排错手册**的「流水扩窗(b205 族)」§5,标题为 Pages「built」≠产物完整(批205s 事故),4 步照做即可,本章不重复抄写。要点仅一句:**Pages 的 build 状态只代表构建完成,不代表文件已一致传播**;CDN 与缓存期内会拿到旧文件,必须以字节/哈希实测收尾。
+
+本次批238 按该清单复核,结论:本地 6 个关键文件与线上 `content-length` 逐一相等——`app.js` 634,798 B、`mod-b103.js` 28,399 B、`mod-b112.js` 21,412 B、`mod-b127.js` 11,560 B、`mod-b134x.js` 3,059 B、`index.html` 289,862 B。
+
+### 3. 大文件下载会被截断——先看 content-length 再 --retry(批239 实测)
+
+**现象:** 线上 `app.js` 首次 `curl` 下载得到 523,180 B,当次真实长度 632,241 B,少 109,061 B;连接提前关闭时 curl 会返回部分内容,退出码仍可能是 0,肉眼与「文件存在」都发现不了。
+
+**纪律:**
+- 先 `curl -I`(或 `HEAD`)读 `content-length`,再 GET;GET 带 `--fail --retry 3 --retry-all-errors -C -`(断点续传 + 失败重试)。
+- 落盘后立刻比字节数:与刚才读到的 `content-length` 不等即重试,不要拿历史值当基准(仓库 `app.js` 现已 634,798 B,与 523,180/632,241 都不同,文件在批239 之后继续增长)。
+- 要强证据时比 sha256:线上可经 GitHub API `contents/<path>?ref=main` 取 blob sha,或下载后本地 `sha256sum` 与同版本比对;只比字节数只能证明长度一致,不能证明内容一致。
+- 同一坑也适用于 `git clone`/`git fetch` 的半包:见本章姊妹条目外的工程记录——TLS 中断须 `http.version=HTTP/1.1` + `http.postBuffer` 调大后重来,不要在半包上直接 rebase。
+
+**自查:** 交付里凡引用「线上文件 X B」,必须同时写出取数方式(HEAD/GET 响应头或 API 返回)与当次时间;只有本地 `wc -c` 而无线上取数,不算部署核验。
