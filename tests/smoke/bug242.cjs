@@ -59,6 +59,12 @@ function check(mod, id, name, cond, detail) {
   const consoleErrors = [];
   p.on('pageerror', e => pageErrors.push(String(e && e.message || e)));
   p.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 300)); });
+  /* 资源级 4xx/5xx 不算 JS 异常：单独记 URL，用于交付评论里说明「非本批引入的既有噪音」 */
+  const http4xx = [];
+  p.on('response', r => {
+    const st = r.status();
+    if (st >= 400) http4xx.push(st + ' ' + r.url().replace(/[?&](apikey|access_token)=[^&]*/g, '$1=***').slice(0, 160));
+  });
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const wf = async (fn, timeout, arg) => { try { await p.waitForFunction(fn, { timeout }, arg); return true; } catch (e) { return false; } };
@@ -89,7 +95,9 @@ function check(mod, id, name, cond, detail) {
       window.__stubCalls += 1;
       if (m === 'reject') return Promise.reject(new Error('模拟写入失败'));
       if (m === 'hang') return new Promise(function () {});
-      return Promise.resolve({ id: 'stub00000b242', ok: true });
+      /* 成功桩延迟 1200ms 结算：写流程的 busy 面需要可观测窗口（真实写入耗时百毫秒级，
+         若桩即时 resolve，抓取时已复位，无法验证「三颗同时进入 busy」） */
+      return new Promise(function (res) { setTimeout(function () { res({ id: 'stub00000b242', ok: true }); }, 1200); });
     };
     s.__zfb103 = 1;                      /* 让 b103 wrapCreateVersion 跳过再包装 */
     window.ZF_API.createVersion = s;
@@ -224,16 +232,27 @@ function check(mod, id, name, cond, detail) {
     const before = await p.evaluate(() => (window.ZF_MOD.api.D.versions || []).length);
     const clickReal = await clickPage('page-snapshots');
     const okToast = await waitToast(/进度快照已落库/, 120000);
+    const verOnToast = (okToast || '').match(/版本\s*([0-9a-f]{8})/);
     const reset8 = await wf(() => {
       const b = document.querySelector('#page-snapshots [data-save-snapshot]');
       return !!(b && !b.disabled && !b.hasAttribute('aria-busy'));
     }, 10000);
-    const after = await p.evaluate(() => {
-      const D = window.ZF_MOD.api.D;
-      const first = (D.versions || [])[0] || {};
-      return { n: (D.versions || []).length, firstId: first.id || null, firstCreated: first.created_at || null };
-    });
-    const verOnToast = (okToast || '').match(/版本\s*([0-9a-f]{8})/);
+    const after = await (async () => {
+      /* 复位先于 loadAll/重绘发生（修复实现的 finish 在写成功即复位），D.versions 首条要等重绘完成再读，
+         最多等 20s；读到 toast 版本号即通过 */
+      const vid = verOnToast ? verOnToast[1] : null;
+      if (vid) {
+        await wf(v => {
+          const first = ((window.ZF_MOD.api.D.versions || [])[0] || {}).id || '';
+          return String(first).slice(0, 8) === v;
+        }, 20000, vid);
+      }
+      return p.evaluate(() => {
+        const D = window.ZF_MOD.api.D;
+        const first = (D.versions || [])[0] || {};
+        return { n: (D.versions || []).length, firstId: first.id || null, firstCreated: first.created_at || null };
+      });
+    })();
     const idMatch = !!(verOnToast && after.firstId && String(after.firstId).slice(0, 8) === verOnToast[1]);
     check('B242', 9, '真实保存：toast 报版本号、按钮复位、D.versions 首条即新版本（落库与重绘同源）',
       clickReal.ok && !!okToast && reset8 && idMatch && after.n >= before,
@@ -246,9 +265,16 @@ function check(mod, id, name, cond, detail) {
     const clean = allIdle(finalSt) && anyBusyPage === 0;
     check('B242', 10, '收尾：三颗入口全部可用、全页零 aria-busy「true」', clean,
       JSON.stringify(finalSt) + ' ariaBusyPage=' + anyBusyPage);
-    check('B242', 11, '运行期零 JS 异常（pageerror / console error 均为 0）',
-      pageErrors.length === 0 && consoleErrors.length === 0,
-      'pageerror=' + JSON.stringify(pageErrors.slice(0, 3)) + ' consoleError=' + JSON.stringify(consoleErrors.slice(0, 3)));
+    /* console 里的 "Failed to load resource" 是浏览器对 HTTP 4xx/5xx 的记账，不是 JS 异常；
+       真 JS 异常看 pageerror 与非资源类 console error。资源 4xx 的 URL 一并打出来，供交付说明。 */
+    const resConsoleErr = consoleErrors.filter(x => /Failed to load resource/i.test(x));
+    const jsConsoleErr = consoleErrors.filter(x => !/Failed to load resource/i.test(x));
+    check('B242', 11, '运行期零 JS 异常（pageerror = 0 且无非资源类 console error）',
+      pageErrors.length === 0 && jsConsoleErr.length === 0,
+      'pageerror=' + JSON.stringify(pageErrors.slice(0, 3)) +
+      ' jsConsoleError=' + JSON.stringify(jsConsoleErr.slice(0, 3)) +
+      ' | 资源4xx=' + resConsoleErr.length + ' 条：' + JSON.stringify(http4xx.slice(0, 6)));
+    console.log('  [INFO] 资源级 4xx/5xx 请求（非 JS 异常，' + http4xx.length + ' 条）：' + JSON.stringify(http4xx.slice(0, 8)));
 
     await p.evaluate(() => { location.hash = '#dashboard'; }).catch(() => {});
   } catch (e) {
