@@ -127,7 +127,7 @@
          满窗时新增 1 条会挤掉 2 条旧行。此处多取 1 条再本地截断：旧实现恰好补齐 n 条，SQL #43 修正后
          返回 n+1 条、截断同样得到 n 条，两态行为一致（详见 docs/DEV_HANDBOOK.md BUG-239 条目）。 */
       return call('fn_version_list', { p_limit: n + 1, p_module: moduleId || null })
-        .then(function (rows) { return (rows || []).slice(0, n); });
+        .then(function (r) { return ((r && r.items) || []).slice(0, n); });
     },
     versionScope: function (id, moduleId) {
       return call('fn_version_scope', { p_version: id, p_module: moduleId || null });
@@ -444,12 +444,6 @@
        ① 量化结果条目：无 v_project_results（计划在 SQL #18）；
        ② 项目→节点关联：无项目端点视图。两处都只 select，不写表。 */
   function pjq(v) { return encodeURIComponent(String(v == null ? '' : v)); }
-  /* BUG-240：只认服务端「项目关联不存在」这一种业务拒绝（P0001）；权限/缺函数/网络错误一律不算 */
-  function isProjectLinkMissing(e) {
-    var body = (e && e.body) || null;
-    var msg = String((e && e.message) || (body && body.message) || '');
-    return !!(body && body.code === 'P0001' && msg.indexOf('项目关联不存在') >= 0);
-  }
   Object.assign(API, {
     /* ---------- 只读 ---------- */
     projects: function () {
@@ -516,19 +510,7 @@
         p_project: projectId, p_node: nodeId, p_type: type, p_note: String(note == null ? '' : note)
       });
     },
-    /* BUG-240（批234）：解除入口统一口径。项目↔问题（面试问题）关联由 fn_relation_create_to_project
-       建成 subject_type='interview_question' / to_type='project' 的 relations 行；而 fn_project_link_remove
-       只认项目→节点（subject_type='project' / to_type='node'）行，对前者判「项目关联不存在」→ 400，
-       界面解除失败。此处先走项目关联解除（保住项目→节点原语义），仅当服务端明确回
-       P0001「项目关联不存在」时才回落 fn_relation_delete（同表同 id、同一 relation_delete 留痕，
-       计数随行删除归零）；401/403/缺函数(PGRST202) 一律原样抛出，不吞成回落。
-       SQL #44 落地（库端 dispatcher 同时认两种口径）后首调即成功，回落分支自然闲置。 */
-    projectLinkRemove: function (relationId) {
-      return call('fn_project_link_remove', { p_relation: relationId }).catch(function (e) {
-        if (!isProjectLinkMissing(e)) throw e;
-        return call('fn_relation_delete', { p_relation: relationId });
-      });
-    },
+    projectLinkRemove: function (relationId) { return call('fn_project_link_remove', { p_relation: relationId }); },
     projectLinkQuestion: function (questionId, projectId, type, note) {
       return call('fn_relation_create_to_project', {
         p_question: questionId, p_project: projectId, p_type: type || '实战案例应用',
