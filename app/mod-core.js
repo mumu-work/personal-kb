@@ -116,6 +116,19 @@
       '<button type="button" class="zfmod-x" aria-label="关闭">×</button></div>' +
       '<div class="zfmod-body">' + (bodyHtml || '') + '</div></div>';
     document.body.appendChild(wrap);
+    /* 批246（BUG-245）：后开浮层永远压先开。冻结页 .modal-backdrop z:100 会整体压死基线
+       z:80 的 U.openModal 抽屉——入口B 场景「编辑关联说明」弹窗开着时，二次确认弹窗的
+       确认/取消全部被 z:100 遮罩拦截、点击永远到不了按钮（elementFromPoint 命中 backdrop）。
+       开窗时按「在场可见浮层（.zfmod-backdrop/.modal-backdrop，[hidden] 排除）的 computed
+       z-index 最大值 +1」内联提层；无更高层在场时不设内联（保持 CSS 基线 80：单抽屉、
+       侧栏 z:60 压盖语义与 BUG-208 残留行为均零变化）。toast 容器 z:150 恒在顶，不参与。 */
+    var zTop = 80;
+    qa('.zfmod-backdrop, .modal-backdrop').forEach(function (el) {
+      if (el === wrap || el.hidden) return;
+      var z = parseInt(window.getComputedStyle(el).zIndex || '', 10);
+      if (!isNaN(z) && z > zTop) zTop = z;
+    });
+    if (zTop > 80) wrap.style.zIndex = String(zTop + 1);
     wrap.addEventListener('click', function (e) { if (e.target === wrap) U.close(id); });
     var x = q('.zfmod-x', wrap);
     if (x) x.addEventListener('click', function () { U.close(id); });

@@ -35,7 +35,7 @@
 模块(按注册顺序):
 
 - mod-b231｜BUG-231｜面试页 settle 期加载态(占位块 .zf-b231-loading,M7 真实落笔即让位,隐藏冻结假空态)｜interviews 深链/首刷｜零 SQL(注册表首位)
-- mod-core｜公共层 ZM.u(见"六")+picker 挂起守卫+遮罩穿透拦截(b138 前移,探针 U.pickerBackdropGuard)
+- mod-core｜公共层 ZM.u(见"六")+picker 挂起守卫+遮罩穿透拦截(b138 前移,探针 U.pickerBackdropGuard)+U.openModal 开窗即按在场可见浮层最大 z+1 内联提层(批246/BUG-245,后开压先开;无更高层保持基线 z:80)
 - mod-tag｜M3-F20/F22｜标签改名/合并/计数筛选｜标签库｜fn_tag_*
 - mod-it04｜IT-04｜未连接提及一键建链｜关系页第三页签｜fn_relation_create
 - mod-it05｜IT-05/06｜±1 跳图谱浮层｜首页窄条+节点页关联区｜读 v_relations/v_nodes
@@ -295,6 +295,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - it14 `editing`/app.js `GROUP_OF` 都是闭包量:前者靠 [data-zf-rel-edit] 点击捕获(lastEditRelId)供弹窗脚删除;后者写死复制进新模块,改分组须两处同步
 - 删除类二次确认统一走 ZM.u.openModal(冻结页 window.ZF_UI.openModal 只开既有弹层无返回,不能用);「关联不存在」P0001 按「已删+刷新」收口,不是失败
 - 删除后必须关一并开着的编辑弹窗(#zfRelEditModal hidden)并 refresh,否则旧行残留可再点已删关联
+- BUG-245(批246)入口B 遮挡回归:编辑弹窗(it14 `#zfRelEditModal`,.modal-backdrop z:100)开着时,U.openModal 二次确认弹窗(.zfmod-backdrop z:80)整体被压盖——确认/取消按钮「DOM 里有但点击全落遮罩」,elementFromPoint 命中 .modal-backdrop、fn_relation_delete 永不发出、两弹窗都不关。修=mod-core `U.openModal` 开窗即按「在场可见浮层(.zfmod-backdrop/.modal-backdrop,[hidden] 排除)computed z-index 最大值+1」内联提层(锚:`U.openModal = function` 内 `var zTop`),后开永远压先开;无更高层在场不设内联(基线 z:80 与侧栏 z:60 压盖/BUG-208 残留语义零变化),toast z:150 恒在顶不参与。选型理由:机制级一处收口,所有「确认弹窗叠在冻结弹窗上」的同类死胡同(未来任何入口B式流程)一并修好,无②案的「取消后状态还原」复杂度;影响面=仅「开窗时恰有更高层在场」的既有坏场景变好,单抽屉场景字节不动。回归锚:`tools/smoke_b246.cjs`(19 断言:入口B z>100+elementFromPoint 命中自身+真实坐标取消/删除全链路+入口A 基线 z:80+双抽屉 101/独奏 80+零异常);红控 `SMOKE_DIST=<修复前基线>` 10 红字面复现 QA 探针。坑:批236 冒烟用 `elementHandle.click()` 但未断言取消路径结果——按钮被遮盖时点击落遮罩、断言不设「关没关」就漏检(本批冒烟全部先量 computed display/rect/elementFromPoint 再 `p.mouse.click(cx,cy)` 真实坐标点,行为断言「弹窗关没关/RPC 发没发」定红绿)
 
 流水扩窗(b205 族):
 
@@ -345,3 +346,4 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 14. 同一入口承载多口径数据行必须按「行形态」分测(批234/BUG-240):解除/更新类入口只验一侧(如项目→节点)就交卷,另一侧(问题→项目)仍 400;relations 用 subject_type+to_type 区分端点语义,读写两侧口径都要对齐才叫修好
 15. 窗口条数先查墓碑占位(批242/BUG-241):凡「列表恒少几条」,先按 `fn_version_retention_get` 的 `tombstoned` 算窗口(N-墓碑数)再判裁剪;取数侧放大 `p_limit=n+1+t` 后必须本地 `slice(0,n)`,放大系数只影响「取多少」、绝不影响「显多少」;放大探针失败一律退 n+1,别让降级路径把已修的 off-by-one 又退回页面
 16. busy 态复位按「本次操作对象」定位、别按选择器猜(批244/BUG-242):同一处理器被多处复用(快照按钮 3 个入口)时,`q('选择器')` 只回文档序第一个——复位错元素=被点那颗永停 disabled+aria-busy,而 disabled 会吞掉后续 click,用户既不能重试也拿不到提示。规矩三条:a) 记录本次 `el` 并「el ∪ 同选择器全部」批量复位;b) 复位收敛到幂等 `finish()`,成功/失败/抛错/超时四分支都必调一次,且写成功即复位(不把 loadAll/renderAll 耗时算进 busy);c) 加写超时兜底并给可见原因与重试路径。自查:「不可用」必须同时回答「为什么不可用、怎么恢复」,否则一律按缺陷记(异步态未复位无提示=Bug 模式)
+17. modal 层级管理规范(批246/BUG-245):两类弹窗并存——冻结页 `.modal-backdrop`(CSS z:100,index.html)+动态 `U.openModal` 抽屉 `.zfmod-backdrop`(CSS 基线 z:80,mod-core)。新开浮层一律走 mod-core 提层机制(开窗即按在场可见浮层最大 z+1 内联),**严禁再手写 z-index 硬压或靠「先开的总在顶」假设**;同理「确认弹窗叠在编辑弹窗上」这类流程,别用「先把下层弹窗 hidden 再恢复」自造状态机(取消还原/异常路径必漏)。自查三连:①新浮层 computed z 是否高于其下所有可见层;②elementFromPoint(按钮中心) 命中按钮自身而非任何 backdrop;③真实坐标点击后行为断言「该关的关没关、该发的 RPC 发没发」——`elementHandle.click()`/`evaluate el.click()` 对被遮盖元素照点不误,不可作唯一证据(批236 因此漏检 BUG-245)
