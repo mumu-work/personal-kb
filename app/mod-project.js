@@ -1044,6 +1044,8 @@
 
   /* ================= 四、F08 双向一致：节点页「★ 关联项目」 ================= */
   M6.qRels = M6.qRels || {};
+  /* BUG-244（批次250）：分流时同步留存节点行，供 m6QGroupPaint 修 M7 分区标题计数（节点+项目）与空态口径 */
+  M6.qNodeRels = M6.qNodeRels || {};
 
   function projectNameOf(id, cb) {
     var hit = (M6.rows || []).filter(function (p) { return p.id === id; })[0];
@@ -1115,6 +1117,7 @@
       return orig(qid).then(function (rows) {
         var all = rows || [];
         M6.qRels[String(qid)] = all.filter(function (r) { return r.project_id; });
+        M6.qNodeRels[String(qid)] = all.filter(function (r) { return !r.project_id; });
         return all.filter(function (r) { return !r.project_id; });
       });
     };
@@ -1142,6 +1145,20 @@
         c.textContent = '关联项目';
       }
     });
+    /* BUG-244（批次250）：M7 分区标题「关联知识节点与项目 N 条」计数纳入项目关联（原只数节点行，
+       项目行被 wrapIvRelations 分流后 1 条项目关联时标题仍写 0 条、且空态文案「还没关联知识节点或项目」
+       与计数口径不一致）。计数=节点行+项目行；空态仅在两类都为 0 时保留，仅挂项目时改述为「暂无知识节点
+       关联、已有 N 个项目关联（见下方 ★ 项目关联）」。放在 #zfM6QGroup 幂等早退之前：M7 整块重写
+       #zoIvQWrap 会连本模块补注一起抹掉，靠 MutationObserver/低频轮询重入，每次都重打一遍（幂等）。 */
+    var nodeRels = M6.qNodeRels[String(qq.id)] || [];
+    var projRels = M6.qRels[String(qq.id)] || [];
+    var m7badge = q('h3 .zf-iv-badge', sec);
+    if (m7badge) m7badge.textContent = (nodeRels.length + projRels.length) + ' 条';
+    var m7empty = q('.zf-iv-empty', sec);
+    if (m7empty && !nodeRels.length && projRels.length) {
+      m7empty.innerHTML = '<strong>暂无知识节点关联</strong>本问题已挂 ' + projRels.length +
+        ' 个项目关联（见下方「★ 项目关联」），可点上方按钮补挂知识节点。';
+    }
     var old = q('#zfM6QGroup', sec);
     if (old && old.getAttribute('data-qid') === String(qq.id) && old.getAttribute('data-ready') === '1') return;
     if (old && old.parentNode) old.parentNode.removeChild(old);

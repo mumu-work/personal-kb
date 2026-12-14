@@ -59,7 +59,7 @@
 - mod-b75｜M2-F10/M5-F12+BUG-194(批217)｜模块改名/归档预演/事件流水/全部视图排序事件连记显示去重(dedupSortConsecutive,it18 M3-F16 同规则)｜快照页页签｜fn_module_impact
 - mod-b76｜M8/M9｜收件箱撤回/导入微调/资料提示｜收件箱+资料卡｜fn_material_add/update(#28);撤回按 fn_pending_reopen 返回体判
 - mod-b77｜M9-F26/F35｜搜索高亮定位/导出模板版本行 v2｜搜索+数据页｜只读
-- mod-b103｜M5-F11+BUG-190(批103)/217/218/219/220(批217)/239(批235)｜快照治理:删除钮+保留规则对话框(#35 探测降级)/类型 chips 五枚含「其他」(pre-delete 承载)/存量 mislabel 显示归一(kindOf)/chips 空态文案/窗口口径提示(#zfB103Win,按库内 active 判窗口)/**批244/BUG-246 起:存快照自动打标已内建到 `app/api.js`(`function scopeCtxId(`+`createVersion`),本模块 `function wrapCreateVersion(` 见 `api.createVersion.__zfScope` 即跳过二次包装、只作老 api.js 缓存兜底(探针 `window.ZF_B103_SCOPE` = builtin-api / fallback-wrap)**;导入后 label→p_kind auto;模块页存快照链 fn_version_scope 自动打标,moduleCtxId 双重闸/BUG-239 窗口挤出计数(api.versions 取 n+1 截断、chips 归口守恒)｜快照页｜fn_version_delete/retention_*(#35 探测)+fn_version_scope,零新 SQL
+- mod-b103｜M5-F11+BUG-190(批103)/217/218/219/220(批217)/239(批235)｜快照治理:删除钮+保留规则对话框(#35 探测降级)/类型 chips 五枚含「其他」(pre-delete 承载)/存量 mislabel 显示归一(kindOf)/chips 空态文案/窗口口径提示(#zfB103Win,按库内 active 判窗口)/**批244/BUG-246 起:存快照自动打标已内建到 `app/api.js`(`function scopeCtxId(`+`createVersion`),本模块 `function wrapCreateVersion(` 见 `api.createVersion.__zfScope` 即跳过二次包装、只作老 api.js 缓存兜底(探针 `window.ZF_B103_SCOPE` = builtin-api / fallback-wrap)**;导入后 label→p_kind auto;模块页存快照链 fn_version_scope 自动打标,moduleCtxId 双重闸/BUG-239 窗口挤出计数(api.versions 取 n+1 截断、chips 归口守恒)｜快照页;批250/BUG-247 doDelete 摘卡同拍 applyKindFilter+规则 active 乐观-1(refreshRule 真值随覆盖,卡片/chips/窗口提示三者同拍收敛)｜fn_version_delete/retention_*(#35 探测)+fn_version_scope,零新 SQL
 - mod-b84｜BUG-184/182/185｜导入横幅/镜像双写/备份预检对账｜导入+数据页｜fn_apply_import/fn_backup_full
 - mod-b86｜M8/M9｜资料拆目录/老化分流/逐节点策略(F13)/备份提醒(F22)｜首页+资料+导入+数据页｜fn_material_link/fn_stats/fn_backup_full/fn_apply_import
 - mod-m6｜M6-F02/F11｜日期必填兜底包装(原生闸在 project submitForm)/自定义字段｜项目详情页｜fn_project_field_*(#29 探测)
@@ -68,7 +68,7 @@
 - mod-b91·写库闸门三态｜probe=null/true/false;缺 SQL 演示+置灰+横幅;探针 ZF_B91.state(改态必须 publishState)
 - mod-b94｜IT-09/IT-07｜SB.rpc 乐观锁注入+冲突提示;标签层级树｜标签库"层级"｜fn_tag_parent_set(#33 探测)
 - mod-b104｜M9-F36｜渲染同源/改名不改存储值/locked 禁删｜区块栏+关联弹窗｜fn_type_*(#36,缺 SQL 回退 it21)
-- mod-project｜M6｜项目库主体(fmtLocalDay 见"四"BUG-225;M6-F04 历史轨迹=landingHistory 批133;BUG-238 日期必填原生闸=submitForm;BUG-240 关联解除双口径=api.js projectLinkRemove 回落)｜projects/project-detail 路由｜fn_project_*+v_projects/v_events
+- mod-project｜M6｜项目库主体(fmtLocalDay 见"四"BUG-225;M6-F04 历史轨迹=landingHistory 批133;BUG-238 日期必填原生闸=submitForm;BUG-240 关联解除双口径=api.js projectLinkRemove 回落;BUG-244 问题页关联分区口径=wrapIvRelations 分流时留存 qNodeRels、m6QGroupPaint 同拍修 M7 标题计数(节点+项目)与空态文案(批250))｜projects/project-detail 路由｜fn_project_*+v_projects/v_events
 - mod-b113｜M9-F30｜AI 整理稿痕迹+原稿留档+批次反查｜导入后处理｜fn_apply_import/fn_material_add/fn_search
 - mod-b121｜M7-F08/BUG-156｜面试搜索计数修正(ivSearch 包装)+重绘守卫｜面试页｜零 SQL
 - mod-b127｜BUG-200｜题目标签补池+来源条目删除｜面试列表/来源区｜fn_block_delete(#10)
@@ -94,7 +94,7 @@
 
 ### 各 mod 模块
 
-- b103｜｜`ZF_B103 =`｜`function paintRule`/`function paint(`/`function openDelete`；批217 增补 `function kindOf(`(存量 mislabel 显示归一)/`function kindLabel(`/`function applyKindFilter(`(五 chips+空态)/`function renderWinHint(`(窗口口径)/`function moduleCtxId(`(页面激活双重闸)/`function wrapCreateVersion(`(导入后 p_kind 纠偏+模块页链 fn_version_scope)
+- b103｜｜`ZF_B103 =`｜`function paintRule`/`function paint(`/`function openDelete`；批217 增补 `function kindOf(`(存量 mislabel 显示归一)/`function kindLabel(`/`function applyKindFilter(`(五 chips+空态)/`function renderWinHint(`(窗口口径)/`function moduleCtxId(`(页面激活双重闸)/`function wrapCreateVersion(`(导入后 p_kind 纠偏+模块页链 fn_version_scope)；批250 增补 `function doDelete(`(BUG-247 摘卡同拍 applyKindFilter()+`state.rule.active` 乐观 -1)/`function afterWrite(`(删除/清理成功后的整刷+refreshRule 链)
 - b104｜｜`ZF_TD36 =`｜`function fetchDict`/`function paintBlockType`/`function probe`；批230 增补 `function paintDictNote(`(BUG-199 面板说明对齐服务端字典读数)/`function watchNote(`(zoDict 重绘后自动回正)
 - b112｜｜`ZF_B112 =`｜`function openMatDel`/`function storageDelete`/`function probeMat`；批234 增补 `function bindRealNavDetector`/`function zfNavChanged`/`function zfCloseBackdrops`
 - b113｜｜`ZF_B113 =`｜`function renderPanel`/`function schedulePaint`/`function paintSummary`
@@ -140,7 +140,7 @@
 - it23｜｜`ZF_RL23 =`｜`saveWithDedup`/`function renderFilterBar`/`function probeExtraKeys`
 - m6｜`'m6'`｜`ZF_M6X = M6X`｜`function renderRows`/`function paintFields`/`function probeFields`
 - m6x｜｜`ZF_M6X2 = M6X2`｜`function loadDeliverables`/`function blindDbLoad`/`function probeDeliv`
-- project｜`ZF_M6 = M6`｜`ZF_M6 = {`｜`function paintStats`/`function paintRows`/`function loadList`/`function landingHistory(`(M6-F04 v_events 轨迹拉取,失败返 null)/`function landingRowText(`(旧档→新档,null→未标注)/`function submitForm(`(BUG-238 原生两日期必填闸+（必填）标签)
+- project｜`ZF_M6 = M6`｜`ZF_M6 = {`｜`function paintStats`/`function paintRows`/`function loadList`/`function landingHistory(`(M6-F04 v_events 轨迹拉取,失败返 null)/`function landingRowText(`(旧档→新档,null→未标注)/`function submitForm(`(BUG-238 原生两日期必填闸+（必填）标签)/`function wrapIvRelations(`(BUG-244 分流项目/节点行,同步留存 M6.qRels/qNodeRels)/`function m6QGroupPaint(`(BUG-244 M7 分区标题计数=节点+项目、空态口径同拍修正,置于 #zfM6QGroup 幂等早退之前)
 - tag｜｜`ZF_LK80`｜`function mergedOf`/`function paint`/`function saveDef`
 
 ### 近两日新增函数索引（批次238 补录 · 2026-12-14）
@@ -343,6 +343,10 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-239 冒烟口径(批235 实测):`ZF_MOD.ready` 在解锁后仍处于模块注入期,单点采样会误判「未就绪」——断言须用限定等待(现为 60s);线上复测时点(2026-12-14)产库 fn_version_retention_get active=274/total=275/tombstoned=1,窗口 50 条=手动4/自动42/其他4(原始 kind 手动15/自动31/pre-delete4,经 BUG-220 归口),即旧 SQL 未执行前后前端 api.versions(50) 经 p_limit=51 仍回满 50;SQL #43 执行后 p_limit 直接回 N 条,chips 数字不变
 - BUG-242(批244,2026-12-14,严重)快照按钮首次保存后卡死:根因=**复位命中错元素**,不是批235 回归(blame 到浅克隆最早提交 批次86 2026-12-12 即存在)。`[data-save-snapshot]` 文档序三颗(① `#page-module` 模块页「存快照」② `#page-knowledge` 节点页「存快照」③ `#page-snapshots` 快照页「保存进度快照」),三颗共用 app.js `function zoSaveSnapshot(`;旧复位 `q('[data-save-snapshot]')` 只解析到文档序第一颗(①),点 ②/③ 时被点击那颗永停 `disabled=true`+`aria-busy="true"`(`.btn:disabled`→opacity .45),disabled 又吞掉后续 click(`el.click()` 无事件)→「存不了第二份且无任何提示」;`zoBusy.snap` 若同时未释放则复点静默 return。**不是** pending 队列门控(v_events?object_type=eq.pending 轮询只是 render 频次旁证,首载 9 条时按钮可用)、不是 localStorage 持久标志、不是批235 wrapCreateVersion/versions 的 await 挂起(桩化实测复位链 1.48s 即收尾)。修法:① `function snapBusySet(` 以「本次点击 el ∪ 全部同选择器按钮」批量置/复位,不再靠文档序猜;② `finish()` 幂等,成功/失败/抛错/超时四分支必复位一次(落库即复位,不把 loadAll/renderAll 时长计入 busy);③ 30s 写超时兜底复位并 toast「可能已落库,请刷新确认;按钮已恢复可重试」,busy 期 `title`+复点 toast 给出原因(用户规则:不可用无提示即缺陷)
 - BUG-242 回归锚点:`tests/smoke/bug242.cjs`(线上;桩化 createVersion 零写入覆盖 成功/连点/失败/挂起 四分支 + 三入口逐一复位,末尾一次真实写入验「toast 版本号 = D.versions 首条 id」;红控 `B242_STOP_AFTER=4` 打到修复前代码应 2/3/4 判红);复测指引:快照页点「保存进度快照」→ 观察三颗按钮 ≤0.5s 全 busy、≤6s 全复位→再点一次仍受理→刷新后 chips 对账(手动 +1)
+- BUG-244(批250,2026-12-14,轻微)M6/M7 问题页「关联知识节点与项目」分区口径不一致:根因=mod-project `function wrapIvRelations(` 把 v_interview_relations 项目端点行(node_id 空、project_id 非空)分流进 M6.qRels 自渲染、M7 只收节点行,而 app.js `m7PaintQuestion` 分区标题徽章与空态判据只看收到的 rels.length——已挂 1 条项目关联时标题仍「0 条」、空态仍「还没关联知识节点或项目」,计数与文案口径互相矛盾(批235 QA 复验任务 7718986155428973508 二次质检官实测)。修法(任务书默认方案,数据源无需拆分——分流点本就持有全量行):① 分流时同步留存节点行 `M6.qNodeRels[qid]`;② `function m6QGroupPaint(` 在 #zfM6QGroup 幂等早退**之前**同拍重打:标题徽章=节点行+项目行、空态仅在两类全零时保留原文案、仅挂项目时改述「暂无知识节点关联…已挂 N 个项目关联(见下方 ★ 项目关联)」——M7 整块重写 #zoIvQWrap 会连本模块补注一起抹掉,靠 openQuestion 包装四拍(0/300/900/2000ms)/observer/1.5s 轮询重入,每次重打(幂等)。边界:纯节点/混合/双零文案不变,仅挂项目时空态引导「补挂知识节点」
+- BUG-244 回归锚点:`tools/smoke_b250.cjs` T1/T2/T3(本地桩;1 项目 0 节点→徽章「1 条」+改述空态+分组「1 个项目」、2 节点 1 项目→「3 条」无空态、双零不变量);红控 dist_before(修复前 ff73889 基线)T1×2/T2/T0a/T0b 六红字面复现;复测指引:问题页仅挂 1 条项目关联→标题徽章「1 条」、空态改述、★ 项目关联分组「1 个项目」三处口径一致
+- BUG-247(批250,2026-12-14,轻微)M5 快照页删除瞬时口径:根因=mod-b103 `function doDelete(` RPC 成功后「就地摘卡」是同步 DOM 摘除,但类型 chips(#zfB103Bar)与窗口口径提示(#zfB103Win)只在 decorate()(A().refresh() 整刷后)重算——摘卡到重绘完成之间「实显卡片 49 / chips 全部 50 / 提示仍写 50」三者差 1(批243 复验任务 7719010835913247753 检查点2 两次实测),刷新后自愈。修法(展示层小改、零数据风险):摘卡后同拍 `applyKindFilter()`(按 DOM 卡片实数重计 chips 并重写 state.winLoaded→renderWinHint 同步)+缓存规则 `state.rule.active` 乐观 -1(不递减则满窗删除后 renderWinHint 仍按旧 active 判窗口写 50;afterWrite→refreshRule() 真值随后覆盖)。坑:旧版在摘卡 ~60ms 后还有一条 MutationObserver→decorateSoon 去抖重算路径,固定等待采样会落在其之后失去红控区分性——判据须用页面内 MutationObserver 微任务探针,在摘卡同步块(含修复版同拍重算)之后的微任务检查点、60ms 去抖 decorate 之前捕获,时序才确定
+- BUG-247 回归锚点:`tools/smoke_b250.cjs` T5/T6/T6b/T7/T8(本地桩;50 张满窗删除 1 张,T6 探针实测 t+25ms 断言卡片/chips/提示三者同拍 49);红控 dist_before T6 字面复现 QA 现象(cards=49/chips 全部 50/提示写 50)且 T6b/T7 两侧绿(旧版去抖与整刷后亦收敛,不变量);复测指引:满窗快照页删除 1 条→不等刷新立看三处(卡片数=chips「全部 N」=提示「共 N 条」)一致
 
 - BUG-061(批234)定性:fn_interview_search 返回 jsonb 对象 {items:[…],total,limit,offset},旧码按 iv.length 判空 → 合并分支永不进入 → 搜索「面试问答」桶只剩 fn_search 的问答命中、面试问题行不渲染、跳转载体不成立;修=按 iv.items 判定并映射,摘要取 qitem.snippet(RPC 无 answer 字段,旧码取 answer 恒空)
 - BUG-208(批234)定性:index.html 冻结页的 [data-route] 委托与 popstate 走的是裸 navigate(绕过 window.ZF_UI.navigate),closeModals() 只隐藏 .modal-backdrop,动态弹窗(.zfmod-backdrop)永远留在 DOM → 导航后抽屉遮罩残留(z-index 80 压住侧边栏 z-index 60,坐标点侧边栏只会命中遮罩);修=mod-b112 双层侦测(层1 捕获阶段点击 [data-route] 后 setTimeout 比对 page/hash;层2 .page 的 active 翻转观察,覆盖 popstate/hashchange/地址栏跳转)→ 导航即清零动态抽屉

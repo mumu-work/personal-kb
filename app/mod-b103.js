@@ -450,6 +450,15 @@
         var open = q('[data-zf-snap-open]', card);
         if (open && open.getAttribute('data-zf-snap-open') === vid) card.remove();
       });
+      /* BUG-247（批次250）：摘卡即重算类型 chips 与窗口口径提示——原只在 decorate()（整刷/重绘后）
+         才重算，删除成功到 A().refresh() 重绘完成之间有一个「卡片 49 / chips 全部 50 / 提示 50」
+         三者差 1 的瞬时口径；applyKindFilter 按 DOM 卡片实数重计，与摘卡同拍收敛（幂等，纯展示层）。
+         缓存规则 active 同拍 -1（乐观计数）：renderWinHint 以「库内活跃>已加载」判窗口口径，
+         不递减则满窗删除后提示仍写旧 active；refreshRule() 紧随其后的真值会覆盖此临时值。 */
+      if (state.rule && Number(state.rule.active) > 0) {
+        state.rule.active = Math.max(0, Number(state.rule.active) - 1);
+      }
+      applyKindFilter();
       afterWrite('快照已删除');
     }).catch(function (e) {
       state.busy = false;
