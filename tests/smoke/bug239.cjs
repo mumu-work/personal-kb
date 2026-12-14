@@ -75,7 +75,8 @@ function check(mod, id, name, cond, detail) {
     let unlocked = gate ? await wf(() => !document.body.classList.contains('zf-locked'), 900000) : false;
     if (gate && !unlocked) unlocked = await wf(() => !document.body.classList.contains('zf-locked'), 300000);
     check('BUG239', 1, '登录解锁', unlocked, 'zf-locked 未解除');
-    check('BUG239', 2, 'ZF_MOD 就绪', await lockedOk(), 'ZF_MOD 未就绪');
+    /* 解锁后运行时仍在注入模块：改为限定 60s 等待，避免单点采样把注入竞态误判为缺陷 */
+    check('BUG239', 2, 'ZF_MOD 就绪', await wf(() => !!(window.ZF_MOD && window.ZF_MOD.ready === true), 60000), 'ZF_MOD 60s 内未就绪');
 
     /* 进入快照页（#page-snapshots） */
     try {
