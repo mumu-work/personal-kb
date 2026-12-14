@@ -153,7 +153,46 @@
     var vals = list.map(function (it) { return it.value; });
     if (cur && vals.indexOf(cur) >= 0) sel.value = cur;
   }
-  function paint() { paintBlockType(); paintRelationType(); }
+  function paint() { paintBlockType(); paintRelationType(); paintDictNote(); }
+
+  /* ④ BUG-199：字典面板说明与现状对齐——index.html 冻结文案 + app.js zoDict() 的旧口径
+     （「区块类型由前端字典管理…关联/对象类型由代码白名单固定…改脚本」）在服务端字典
+     （SQL #36 / fn_type_keys / fn_type_add|rename|toggle|del）就绪后已不成立。
+     只在 state.ready===true 时改写（缺 SQL 时保持 it21/静态现状，零扰民）。
+     每个 b13Fix（renderAll/zoAfterPending）都会重跑 zoDict() 覆盖本段，故用
+     「比对后改写 + 面板/导航子树 MutationObserver」保证最终态落在真实读数上。 */
+  function paintDictNote() {
+    if (state.ready !== true) return;
+    var panel = q('[data-tab-panel-id="dictionary"]'); if (!panel) return;
+    var bk = items('block_kind').length, rt = items('relation_type').length;
+    var note = panel.querySelector('.dictionary-note');
+    if (note) {
+      var want = '<span>区块类型与关联类型都由服务端字典实时管理（fn_type_keys 读数：区块 ' + bk +
+        ' 项 / 关联 ' + rt + ' 项）。上方字典面板可直接新增、改名、停用，保存后各入口下拉即时生效，' +
+        '不需要改脚本或重载页面；下面只保留两项真实读数。</span>';
+      if (note.dataset.zf104 !== '1' || note.innerHTML !== want) {
+        note.innerHTML = want; note.dataset.zf104 = '1';
+      }
+    }
+    var small = panel.querySelector('.section-title small');
+    if (small && small.textContent !== '服务端字典 · 实时读数') small.textContent = '服务端字典 · 实时读数';
+    var tab = q('[data-tab-group="data"][data-tab-target="dictionary"] span');
+    if (tab && tab.textContent !== '类型字典与配置') tab.textContent = '类型字典与配置';
+  }
+
+  /* zoDict() 每次重绘都会把上面三处写回旧口径 → 监听这几块小区域，改写后立即对齐 */
+  function watchNote() {
+    if (!window.MutationObserver) return;
+    var timer = null;
+    function bump() {
+      if (timer) return;
+      timer = setTimeout(function () { timer = null; try { paintDictNote(); } catch (e) {} }, 80);
+    }
+    var panel = q('[data-tab-panel-id="dictionary"]');
+    if (panel) new MutationObserver(bump).observe(panel, { childList: true, subtree: true, characterData: true });
+    var menu = q('aside.data-menu');
+    if (menu) new MutationObserver(bump).observe(menu, { childList: true, subtree: true, characterData: true });
+  }
 
   /* ==================== 服务端字典面板 ==================== */
   function rowHtml(kind, it) {
@@ -310,10 +349,12 @@
         if (act === 'del') return actDel(el.getAttribute('data-kind'), el.getAttribute('data-value'));
         if (act === 'del-go') return actDelGo(el.getAttribute('data-kind'), el.getAttribute('data-value'));
       });
+      watchNote();   /* BUG-199：字典面板说明随 zoDict() 重绘自动对齐真实读数 */
       probe();   /* 异步探测 SQL #36 就绪态；未就绪零 DOM 改动 */
     }
   });
 
   /* 冒烟探针（只读）：版本、就绪态、探测函数、字典、重绘 */
-  window.ZF_TD36 = { version: VER, state: state, probe: probe, dict: items, repaint: paint, openDict: openDictModal };
+  window.ZF_TD36 = { version: VER, state: state, probe: probe, dict: items, repaint: paint,
+    note: paintDictNote, openDict: openDictModal };
 })();

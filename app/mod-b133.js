@@ -63,11 +63,14 @@
     return !!p && p.classList.contains('active');
   }
 
-  /* 已落笔判据：#interviewMain 有可见文字即视为 M7 已经画过（含它自己的加载/空态文案） */
+  /* 已落笔判据：#interviewMain 有可见文字即视为 M7 已经画过（含它自己的加载/空态文案）
+     批次二三〇 注记：b231 的 settle 加载占位（<div class="zf-b231-loading">）不是落笔，
+     必须先把占位块剔掉再判，否则占位会把本模块的首刷保底重放挡死（BUG-214 回退风险）。 */
   function mainBlank() {
     var m = q('#interviewMain');
     if (!m) return false;
-    var txt = String(m.innerHTML || '').replace(/<[^>]*>/g, ' ').replace(/[\s\u00a0]+/g, '');
+    var html = String(m.innerHTML || '').replace(/<div class="zf-b231-loading"[\s\S]*?<\/div>/g, '');
+    var txt = html.replace(/<[^>]*>/g, ' ').replace(/[\s\u00a0]+/g, '');
     return txt === '';
   }
 

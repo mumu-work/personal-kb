@@ -11079,6 +11079,7 @@ window.ZF_M7 = {
      本文件此后只允许改「下面这张注册表加一行」，功能代码一律写进模块文件。
      加载器不承载任何业务逻辑：只提供宿主 API 与 ready / render 两条广播。 */
   var ZF_MOD_FILES = [
+    'b231',                                     /* 批次二三一：BUG-231 面试页 settle 期加载态——首刷（含 #interviews 深链整页重载）在 M7 数据未就绪前先呈「正在加载面试库…」并隐藏冻结假空态 .position-note；真实内容落笔即自动让位，不遮蔽 M7 自己的空态/错误态；零 SQL */
     'core',
     'tag',                                      /* 批次八十：标签库管理接线（M3-F20 改名/合并/删除；M3-F22 使用计数 + 0 使用筛选与批量解绑；零 SQL，缺 RPC 时优雅降级） */
     'it04', 'it05', 'it13',                     /* A：零 SQL */
@@ -11147,17 +11148,29 @@ window.ZF_M7 = {
     }
   };
   (function loadMods() {
-    var i = 0;
-    function next() {
-      if (i >= ZF_MOD_FILES.length) { MF.ready = true; MF.emit('ready'); MF.emit('render'); return; }
-      var s = document.createElement('script');
-      s.src = 'app/mod-' + ZF_MOD_FILES[i++] + '.js';
-      s.async = false;
-      s.onload = next;
-      s.onerror = function () { console.error('[mod] 加载失败：' + s.src); next(); };
-      (document.head || document.documentElement).appendChild(s);
+    /* 批次二三〇（BUG-230）：原实现逐条 append + 上一条 onload 才接下一条（s.async=false 串行链），
+       冷缓存下 43 个模块要排成一队，实测 b131 105s / b133 40s、快网也 50s 才 ready。
+       现改为「一次性全部 append」：动态脚本设 async=false 即进入 HTML 规范的 in-order 队列——
+       下载并行（HTTP/2 多路复用）、执行仍严格按 ZF_MOD_FILES 顺序，包装/钩子时序语义不变。
+       完成计数到齐才置 ready（失败的模块计一次并跳过，不阻塞其余）。 */
+    var total = ZF_MOD_FILES.length, done = 0, failed = 0;
+    function fin(name, ok) {
+      done++;
+      if (!ok) failed++;
+      if (done < total) return;
+      if (failed) console.error('[mod] 有 ' + failed + ' 个模块加载失败（已跳过，功能降级）');
+      MF.ready = true; MF.emit('ready'); MF.emit('render');
     }
-    next();
+    if (!total) { MF.ready = true; MF.emit('ready'); MF.emit('render'); return; }
+    var head = document.head || document.documentElement;
+    ZF_MOD_FILES.forEach(function (name) {
+      var s = document.createElement('script');
+      s.src = 'app/mod-' + name + '.js';
+      s.async = false;   /* 非 async：按插入顺序执行（下载并行、执行有序） */
+      s.onload = function () { fin(name, true); };
+      s.onerror = function () { console.error('[mod] 加载失败：' + s.src); fin(name, false); };
+      head.appendChild(s);
+    });
   })();
 })();
 

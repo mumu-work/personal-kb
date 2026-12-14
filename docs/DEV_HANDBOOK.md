@@ -34,6 +34,7 @@
 
 模块(按注册顺序):
 
+- mod-b231｜BUG-231｜面试页 settle 期加载态(占位块 .zf-b231-loading,M7 真实落笔即让位,隐藏冻结假空态)｜interviews 深链/首刷｜零 SQL(注册表首位)
 - mod-core｜公共层 ZM.u(见"六")+picker 挂起守卫+遮罩穿透拦截(b138 前移,探针 U.pickerBackdropGuard)
 - mod-tag｜M3-F20/F22｜标签改名/合并/计数筛选｜标签库｜fn_tag_*
 - mod-it04｜IT-04｜未连接提及一键建链｜关系页第三页签｜fn_relation_create
@@ -91,7 +92,7 @@
 ### 各 mod 模块
 
 - b103｜｜`ZF_B103 =`｜`function paintRule`/`function paint(`/`function openDelete`；批217 增补 `function kindOf(`(存量 mislabel 显示归一)/`function kindLabel(`/`function applyKindFilter(`(五 chips+空态)/`function renderWinHint(`(窗口口径)/`function moduleCtxId(`(页面激活双重闸)/`function wrapCreateVersion(`(导入后 p_kind 纠偏+模块页链 fn_version_scope)
-- b104｜｜`ZF_TD36 =`｜`function fetchDict`/`function paintBlockType`/`function probe`
+- b104｜｜`ZF_TD36 =`｜`function fetchDict`/`function paintBlockType`/`function probe`；批230 增补 `function paintDictNote(`(BUG-199 面板说明对齐服务端字典读数)/`function watchNote(`(zoDict 重绘后自动回正)
 - b112｜｜`ZF_B112 =`｜`function openMatDel`/`function storageDelete`/`function probeMat`
 - b113｜｜`ZF_B113 =`｜`function renderPanel`/`function schedulePaint`/`function paintSummary`
 - b121｜｜`ZF_B121 =`｜`function fixIvCount`/`function wrapIvSearch`/`init(`
@@ -109,6 +110,7 @@
 - b91·复制子树｜`function openCopyModal(`｜`function copyGate(`/`function doCopy(`/`function publishState(`/`function isAuthErr(`/`function isMissingRpc(`｜探针 ZF_B91.state
 - b94｜｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`
 - b95｜｜`ZF_B95 =`｜`syncCheck =`/`function curMod`/`function pageModuleTitle`
+- b231｜｜`window.ZF_B231 =`｜`function paint(`(settle 占位)/`function realContent(`(剔除自身占位后判落笔)/`function tryPaint(`｜探针 ZF_B231.probe()
 - core｜｜`U.pickerArmed =`/`U.pickerSuppressClick =`/`U.pickerBackdropGuard =`｜`function q(`/`function qa`/`function one`;picker 守卫 `var PICKER = { armedAt`/`releaseOnClick = true;`;遮罩拦截监听锚 `U.pickerBackdropGuard = true;` 上方 addEventListener
 - b134x｜｜`ZF_B134X =`｜兼容兜底捕获守卫(锚 `function install(`)｜探针 ZF_B134X.guardOn/delegated(b138 起拦截在 core,delegated=true)
 - b224｜｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
@@ -140,7 +142,7 @@
 
 ## 附B、我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`；面试首刷假空态 b133 `function needPaint(`；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`；复制子树 b91 `function openCopyModal(`；面试时间时区 app `function m7LocalToUtcIso(`；项目深链接管 b139 `function takeover(`；历史回退深链重放 b139 `function replayPopDeep(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`；导入逐节点策略例外 b86 `function exceptionList(`/`function globalStrategy(`/`function renderStrategyPanel(`/`function applyOverridesToDom(`；备份提醒与计时 b86 `function backupInfo(`/`function ensureBackupBanner(`/`function installBackupWatcher(`/`function dismissBackup(`；流水扩窗 b205 `function loadOlder(`；落地边界历史轨迹 project `function landingHistory(`)；子孙计数(复制/移动预览) b91 `function subtreeCount(`；移动降级闸门 b91 `function moveGate(`/`function applyMoveGate(`；移动失败分型 b91 `function doMove(`；项目日期必填 project `function submitForm(`；快照类型 chips 与空态 b103 `function applyKindFilter(`；快照窗口口径提示 b103 `function renderWinHint(`；存快照模块自动打标/导入后纠偏 b103 `function wrapCreateVersion(`；排序事件连记显示去重 b75 `function dedupSortConsecutive(`/b205 `function universeAll(`
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`；面试首刷假空态 b133 `function needPaint(`；面试页 settle 加载占位 b231 `function paint(`；字典面板说明对齐 b104 `function paintDictNote(`；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`；复制子树 b91 `function openCopyModal(`；面试时间时区 app `function m7LocalToUtcIso(`；项目深链接管 b139 `function takeover(`；历史回退深链重放 b139 `function replayPopDeep(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`；导入逐节点策略例外 b86 `function exceptionList(`/`function globalStrategy(`/`function renderStrategyPanel(`/`function applyOverridesToDom(`；备份提醒与计时 b86 `function backupInfo(`/`function ensureBackupBanner(`/`function installBackupWatcher(`/`function dismissBackup(`；流水扩窗 b205 `function loadOlder(`；落地边界历史轨迹 project `function landingHistory(`)；子孙计数(复制/移动预览) b91 `function subtreeCount(`；移动降级闸门 b91 `function moveGate(`/`function applyMoveGate(`；移动失败分型 b91 `function doMove(`；项目日期必填 project `function submitForm(`；快照类型 chips 与空态 b103 `function applyKindFilter(`；快照窗口口径提示 b103 `function renderWinHint(`；存快照模块自动打标/导入后纠偏 b103 `function wrapCreateVersion(`；排序事件连记显示去重 b75 `function dedupSortConsecutive(`/b205 `function universeAll(`
 
 
 
@@ -267,6 +269,8 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - 闭包计数(ZO_M7 不可达,批121):包装 API(ivSearch)+observer;多调用点校验 query 与页面 h3 一致;未复现不盲改
 - BUG-200(批127):m7TagPool 只 take 已拉数据→拦 #compareAnswersBtn 拉全量 v_interview_questions 并集再 replayClick
 - BUG-213(批131):observer 盯 #zoIvModalQuestion 注入 .b131-tagblock;BUG-214(批133):boot await 挂住渲染→链外幂等重放 ZF_M7.bootHash();BUG-215:m7Load(true) 不回写 tags→包装 ivTagAdd/Detach 同步
+- 模块链并行(批230/BUG-230):loadMods 一次性 append 全量动态脚本,async=false 即 HTML in-order 队列(下载并行、执行仍按 ZF_MOD_FILES 有序),完成计数到齐才 ready;测冷缓存看资源并发窗口,单请求 RTT 不是模块链成本
+- BUG-231(批230):b231 先往 #interviewMain 写 `.zf-b231-loading` 占位并隐藏 .position-note;凡「容器有无真实落笔」判据(b133 `function mainBlank(`)必须先把占位块剔除再判,否则占位挡死保底重放、体验修复变 BUG-214 回退;b231 `function realContent(` 同规则
 - BUG-225(批137):datetime-local 原值直传→东八区墙钟存成 UTC;m7LocalToUtcIso(墙钟→toISOString)+编辑先差量;mod-project fmtLocalDay 替换 slice(0,10)(纯 date 列仍 fmtDay);存量 SQL42 校正(config sql42_* 键)
 - 导入:改写 p_plan 只能包 SB.rpc(fn_apply_import);rebuildPlan 重算 newPending,回填按文本匹配;tags 仅 array 覆盖;targetId 须已存在 uuid;夹具正文用 `[原大纲]` 字段行;U.extLoad 有 !force 早退→refresh 前置 extLoad(true)(b112)
 
@@ -292,8 +296,8 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 快照治理(b103 族,批217):
 
 - ZM.api.current 是对象不是函数(app.js 装配 `current: current`,当函数调用 TypeError 被 try/catch 静默吞掉→自动打标这类依赖会无声失效);取模块上下文还须防 stale:current.moduleId 离开模块页不清空→moduleCtxId() 双重闸(值非空 + #page-module/#page-knowledge 带 active 类)
-- fn_version_list 无 total 字段(批217 产库实测:返回 {count,items,module},count=当页条数;versions/v_versions 直读 401)→库内全量前端不可得,凡需「库内总数」一律走静态口径文案,别发明取数路径
-- BUG-219 定性:fn_version_list 50 条窗口工件非裁剪——新增手动把最旧自动挤出窗口(全部恒 50、自动减 1),库内无删除路径;#zfB103Win 满窗挂「本窗口仅显示库内最近 50 条…」防再误判
+- API.versions() 只回 items(api.js list() 剥掉 total)→要 fn_version_list 总数须 `API.call('fn_version_list',{p_limit:1,p_module:null})` 直读 r.total
+- BUG-219 定性:fn_version_list 50 条窗口工件非裁剪——新增手动把最旧自动挤出窗口(全部恒 50、自动减 1),库内无删除路径;口径提示 #zfB103Win(已加载 N/库内共 M)防再误判
 - BUG-220 存量根因:api.js createVersion 硬编码 p_kind:'manual',「自动快照（导入后）」24 行 kind 误落 manual→kindOf() 显示归一+wrapCreateVersion 写侧纠偏(label 命中改走 API.call p_kind:'auto'),不动存量数据
 - BUG-217 口径:pre-delete 快照计入「全部」但无 chip 承载→chips 五枚(全部/手动/自动/里程碑/其他),pre-delete 归「其他」;对账口径=全部=手动+自动+里程碑+其他
 - BUG-194(批217 收口):排序事件连记(sortIndex 连写)只在 it18 paintFeed 去重,快照页流水两视图裸显重复→b75 paintAll/b205 universeAll 统一显示侧去重(同对象 object_id+相邻 ±10s+changed 仅 sortIndex 连记,保留首条;不改库、不改事件源);计数与操作条随去重口径(uniCount)
@@ -312,3 +316,4 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 10. 计数口径对账(批217/BUG-217/204/219):分类 chips 必须「分项相加=总数」、筛选后计数必须随筛选;「条数变少」先查窗口/分页工件(fn_version_list 50 条窗,新增挤最旧)再定性删除——库内无删除路径时一律按显示口径补提示,不造「裁剪」结论
 11. 存量名实不符(批217/BUG-220):写侧硬编码与 label 语义脱节时,修=显示归一(读侧 kindOf)+写侧纠偏(包装拦 label),不回刷存量数据
 12. 宿主装配形态以源码为准(批217):ZM.api.current 是对象非函数、API.versions() 被 list() 剥 total——调宿主 API 前先读装配段(app.js ZM.api 组装/api.js 尾部暴露),形态猜错会被 try/catch 静默吞掉,功能无声失效
+13. 共享容器写占位须自带可剔除标记(批230/BUG-231):加载占位落在别人也会判空的容器时,唯一 class + 判据侧先剔除;否则占位=假落笔,保底链路被挡死、修体验反成功能回退

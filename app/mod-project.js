@@ -989,8 +989,16 @@
     var pid = getVal('zfM6QLProj');
     var type = getVal('zfM6QLType') || '实战案例应用';
     var note = getVal('zfM6QLNote');
+    note = String(note == null ? '' : note).trim();
     setMsg('zfM6QLErr', '');
     if (!pid) { setMsg('zfM6QLErr', '请选择项目'); return; }
+    /* BUG-193：服务端 fn_project_link_question 强制关联说明非空；这里同生同灭地先拦，
+       避免请求发出后被拒（也避免「对象已创建/关联半成品」之类的二次补录）。 */
+    if (!note) {
+      setMsg('zfM6QLErr', '关联说明必填（服务端 fn_project_link_question 同样强制）');
+      try { q('#zfM6QLNote').focus(); } catch (e) {}
+      return;
+    }
     var btn = q('#zfM6QLSubmit'); if (btn) btn.disabled = true;
     api().projectLinkQuestion(qid, pid, type, note).then(function (row) {
       closeModal(QL_ID);
