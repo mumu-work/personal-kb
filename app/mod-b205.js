@@ -62,6 +62,10 @@
  *   ⑤续接行 small 行省略 b75 的事件类型中字段（KIND_ZH 为 b75 闭包常量未导出）。
  *
  * 探针：window.ZF_B205 = { version, ready, probe, loadOlder, fullList }
+ *
+ * 批次二一七增量（BUG-194）：全部事件视图的展示宇宙改经 universeAll()（fullList 去重后），
+ *   规则与 it18 M3-F16/b75 相同（同对象 ±10s 且 changed 仅 sortIndex 的连续重复只留一条）；
+ *   计数重写与操作条见底文案同步按去重后口径（fillBar 增 totalOverride 参，状态视图不传保持原口径）。
  * ============================================================ */
 (function () {
   var ZM = window.ZF_MOD; if (!ZM || !ZM.define) return;
@@ -144,6 +148,32 @@
     });
     return out;
   }
+  /* ---------- BUG-194：连续相同排序事件去重（与 it18 M3-F16、b75 批次二一七同规则） ----------
+     全部事件视图的展示宇宙（原生行 + 续接行 + 计数）统一按去重后口径，避免与 b75 原生区行数错位。 */
+  function dedupChangedList(ev) {
+    var c = ((ev && ev.detail) || {}).changed, out = [];
+    if (Object.prototype.toString.call(c) === '[object Array]') c.forEach(function (k) { out.push(String(k)); });
+    return out;
+  }
+  function dedupSortConsecutive(events) {
+    if (!events || events.length < 2) return events;
+    var out = [events[0]];
+    for (var i = 1; i < events.length; i++) {
+      var prev = out[out.length - 1];
+      var cur = events[i];
+      if (String(prev.object_id || '') !== String(cur.object_id || '')) { out.push(cur); continue; }
+      var tPrev = Date.parse(prev.created_at || '') || 0;
+      var tCur = Date.parse(cur.created_at || '') || 0;
+      if (Math.abs(tCur - tPrev) > 10000) { out.push(cur); continue; }
+      var chPrev = dedupChangedList(prev), chCur = dedupChangedList(cur);
+      if (chPrev.length === 1 && chCur.length === 1 && chPrev[0] === 'sortIndex' && chCur[0] === 'sortIndex') continue;
+      out.push(cur);
+    }
+    return out;
+  }
+  // 全部事件视图的展示宇宙 = 去重后的全量（基窗 ∪ older）；状态视图不经此函数（其宇宙不含排序事件）
+  function universeAll() { return dedupSortConsecutive(fullList()); }
+
   // 合并写回 D().events，令 it18 的筛选天然作用于全量（D 是其筛选数据源）
   function syncD() {
     try {
@@ -290,7 +320,7 @@
     });
   }
   /* 操作条四态 */
-  function fillBar(bar, filt) {
+  function fillBar(bar, filt, totalOverride) {
     if (!bar) return;
     var isFiltered = !!(filt && (filt.type || filt.node || filt.from || filt.to));
     if (!baseReady() && !baseLoaded()) { // 未就绪且未拉完：等待文案；空库（拉完 0 行）走 atEnd 分支显「已到最早记录 · 库内共 0 条」
@@ -301,7 +331,8 @@
       bar.innerHTML = '<span style="opacity:.7;">加载失败</span>' +
         '<button type="button" class="mini-btn" data-b205-retry="1" style="margin-left:6px;">重试</button>';
     } else if (atEnd()) {
-      var total = fullList().length;
+      /* totalOverride：全部事件视图传去重后宇宙条数（与计数标签同口径）；状态视图不传保持 fullList 原口径 */
+      var total = (typeof totalOverride === 'number') ? totalOverride : fullList().length;
       bar.innerHTML = '<span class="dim" style="opacity:.7;">已到最早记录 · 库内共 ' + esc(total) + ' 条' +
         (isFiltered ? '（当前有筛选）' : '') + '</span>';
     } else {
@@ -364,8 +395,8 @@
 
   /* ---------- 全部事件视图（b75 显示帽之外续接） ---------- */
   function filteredAll() {
-    // 续接筛选基于 fullList()（基窗 ∪ older），逐字复刻 b75 paintAll 的过滤语义（起>止互换）
-    var events = fullList();
+    // 续接筛选基于 universeAll()（基窗 ∪ older，BUG-194 去重后口径），逐字复刻 b75 paintAll 的过滤语义（起>止互换）
+    var events = universeAll();
     var b = window.ZF_B75 || null;
     var f = (b && b.state && b.state.filt) || {};
     var ev = window.ZF_EV || null;
@@ -401,13 +432,14 @@
     var more = ensureBox(sec, 'zfB205AllMore');
     renderAllRows(more, filtered.slice(shown)); // 原生已渲染之外
     sec.appendChild(more);
-    fillBar(bar, bFilt);
+    var uniTotal = universeAll().length; // BUG-194：计数与操作条同走去重后口径（与 b75 原生区一致）
+    fillBar(bar, bFilt, uniTotal);
     sec.appendChild(bar);
     // 计数口径重定（KM 二轮附带项1）：到底显库内全量真值；翻页途中同步「已加载 N 条」（sig 含 fullList 长度，每次翻页自动刷新）
     if (st.reachedEnd || st.fetches > 0 || st.older.length) {
       var c = sec.querySelector('#zfb75Count');
       if (c) {
-        var total = fullList().length;
+        var total = uniTotal;
         if (st.reachedEnd) {
           c.textContent = (filtered.length === total)
             ? ('共 ' + total + ' 条（库内全量）')
@@ -482,6 +514,7 @@
       baseCount: baseList().length,
       olderCount: st.older.length,
       fullCount: fullList().length,
+      uniCount: universeAll().length,
       reachedEnd: st.reachedEnd,
       atEnd: atEnd(),
       fetching: st.fetching,

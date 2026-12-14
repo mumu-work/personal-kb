@@ -14,7 +14,15 @@
      并明示「待执行 SQL #35」，点击重新探测，SQL 执行后免刷新自动激活；401（未登录/锁屏）保持未知态，
      下一次 render 再探。
    纪律：index.html 零改动；app.js 只加一行注册（'b103'）；不动 mod-b74 源码（装饰式注入，
-     对 b74 的 zf22-card 与宿主 renderSnapshots 模板卡两种形态都生效）。 */
+     对 b74 的 zf22-card 与宿主 renderSnapshots 模板卡两种形态都生效）。
+
+   批次二一七增量（BUG-217/218/219/220，仍零 SQL、零 index.html 改动）：
+     ① BUG-217：类型 chips 补「其他」chip 承载 pre-delete/pre-undo 类，计数对账闭合；
+     ② BUG-218：createVersion 包装——模块页/节点页内手动存快照创建成功后自动 fn_version_scope 打标当前模块；
+     ③ BUG-219：窗口口径提示「本窗口为最近 N 条 · 库内共 M 条」（total 经 fn_version_list p_limit=1 另取）；
+        定性=fn_version_list p_limit=50 窗口效应（新增挤出最旧窗口行），产库无删除路径（删除 RPC 全 PGRST202），非裁剪；
+     ④ BUG-220：写侧「自动快照（导入后）」改投 p_kind='auto'（api.js 原硬编码 manual）；
+        存量误标行 kindOf 归一为 auto 显示；类型 chips 空结果补空态文案（对齐模块筛选空态）。 */
 (function () {
   var ZM = window.ZF_MOD; if (!ZM) return;
   var U = ZM.u || {};
@@ -24,8 +32,11 @@
     ready: null,        /* null 未探测/未知（401 等） / true 就绪 / false 缺 SQL #35 */
     probing: false,
     rule: null,         /* fn_version_retention_get 结果 {keep,total,active,tombstoned,milestones} */
-    kindFilter: '',     /* '' 全部 / 'manual' 手动 / 'auto' 自动 / 'mile' 里程碑 */
-    busy: false
+    kindFilter: '',     /* '' 全部 / 'manual' 手动 / 'auto' 自动 / 'mile' 里程碑 / 'other' 其他（BUG-217） */
+    busy: false,
+    winLoaded: 0,       /* BUG-219：当前已加载窗口条数（渲染卡片计数） */
+    winTotal: null,     /* BUG-219：fn_version_list total（库内全量，与窗口无关） */
+    winBusy: false
   };
 
   function q(s, r) { return (r || document).querySelector(s); }
@@ -48,6 +59,50 @@
     m = String(m || '').trim();
     return m.length > 140 ? m.slice(0, 140) + '…' : (m || '未知原因');
   }
+
+  /* ==================== BUG-218/220 写侧：createVersion 包装（模块加载即装，不等进入快照页） ==================== */
+  /* BUG-220 写侧：api.js createVersion 对任意 label 硬编码 p_kind='manual'，而导入链路
+     （app.js 导入成功回调、mod-b84）以 label「自动快照（导入后）」调用 → 存量名实不符。
+     包装层对该 label 改投 p_kind='auto'（与 server 导入 RPC 的口径一致），新建即正确。
+     BUG-218：模块页内「存快照」（zoSaveSnapshot→createVersion('进度快照')）落库后默认「未归属模块」，
+     包装层在创建成功后按当前所在模块自动 fn_version_scope 打标（仍允许事后改归属；打标失败静默不阻断创建）。 */
+  function moduleCtxId() {
+    try {
+      var cur = ZM.api && ZM.api.current;   /* ZM.api.current 是对象不是函数（app.js 装配 current: current） */
+      var mid = cur && cur.moduleId;
+      if (!mid) return null;
+      /* current.moduleId 离开模块页后可能滞留（仅 renderModuleEmptyState/signOut 置空），必须双确认页面在场 */
+      var pm = q('#page-module'), pk = q('#page-knowledge');
+      var onModPage = (pm && pm.classList.contains('active')) || (pk && pk.classList.contains('active'));
+      return onModPage ? mid : null;
+    } catch (e) { return null; }
+  }
+  function wrapCreateVersion() {
+    var api = ZM.api && ZM.api.API;
+    if (!api || typeof api.createVersion !== 'function' || api.createVersion.__zfb103) return;
+    var orig = api.createVersion;
+    var wrapped = function (label, milestone) {
+      if (label === '自动快照（导入后）' && typeof api.call === 'function') {
+        return api.call('fn_create_version', { p_kind: 'auto', p_label: label, p_milestone: !!milestone });
+      }
+      var p = orig(label, milestone);
+      if (!milestone && typeof api.versionScope === 'function') {
+        var mid = moduleCtxId();
+        if (mid) {
+          p = Promise.resolve(p).then(function (r) {
+            var vid = r && (r.id || r);   /* fn_create_version 返回 jsonb {id,bytes,createdAt} */
+            if (!vid) return r;
+            return Promise.resolve(api.versionScope(vid, mid)).then(function () { return r; }, function () { return r; });
+          });
+        }
+      }
+      return p;
+    };
+    wrapped.__zfb103 = 1;
+    api.createVersion = wrapped;
+  }
+  wrapCreateVersion();            /* api.js 先于模块加载，常规路径此处即成 */
+  ZM.on('render', wrapCreateVersion);  /* 装配时序异常的兜底（幂等） */
 
   /* ==================== 探测（SQL #35 就绪态） ==================== */
   function probe(force) {
@@ -91,9 +146,14 @@
     if (!v) return '?';
     if (v.is_milestone) return 'mile';
     var k = String(v.kind || 'manual');
+    /* BUG-220 存量归一：kind=manual 但标题为「自动快照（导入后）」的历史误标行按自动归口显示 */
+    if (k === 'manual' && String(v.label || '') === '自动快照（导入后）') return 'auto';
     if (k === 'manual') return 'manual';
     if (k === 'auto') return 'auto';
     return 'other';
+  }
+  function kindLabel(ck) {
+    return ck === '' ? '全部' : ck === 'manual' ? '手动' : ck === 'auto' ? '自动' : ck === 'mile' ? '里程碑' : '其他';
   }
 
   /* ==================== ① 卡片装饰：删除按钮 + 里程碑徽标（两种卡片形态通吃） ==================== */
@@ -110,6 +170,11 @@
       var v = vid ? map[vid] : null;
       var k = kindOf(v);
       card.setAttribute('data-zf-kind', k);
+      /* BUG-220 存量归一显示：kind=manual 但实为导入自动快照的行，卡片 kind 文本随归一口径改为 auto */
+      if (v && k === 'auto' && String(v.kind || '') !== 'auto') {
+        var headP = q('.snapshot-head p', card);
+        if (headP) headP.textContent = headP.textContent.replace(/·\s*manual\s*$/, '· auto');
+      }
       /* 里程碑徽标（BUG-177：里程碑在列表里一眼可辨） */
       if (v && v.is_milestone && !q('.zfB103Mile', card)) {
         var head = q('.snapshot-head', card);
@@ -154,7 +219,9 @@
         + '<button type="button" class="zfB103-chip" data-b103-act="kind" data-kind="manual">手动</button>'
         + '<button type="button" class="zfB103-chip" data-b103-act="kind" data-kind="auto">自动</button>'
         + '<button type="button" class="zfB103-chip" data-b103-act="kind" data-kind="mile">里程碑</button>'
-        + '<span class="zfB103-bar-hint" id="zfB103Hint"></span>';
+        + '<button type="button" class="zfB103-chip" data-b103-act="kind" data-kind="other">其他</button>'
+        + '<span class="zfB103-bar-hint" id="zfB103Hint"></span>'
+        + '<span class="zfB103-bar-hint" id="zfB103Win" title="列表只加载库内最近 50 条窗口；新增快照会把最旧的挤出本窗口显示，库内数据不丢（BUG-219 口径说明）"></span>';
       var b74bar = q('#zf22SnapFilter', panel);
       if (b74bar && b74bar.nextSibling) panel.insertBefore(bar, b74bar.nextSibling);
       else if (b74bar) panel.appendChild(bar);
@@ -182,13 +249,52 @@
       var ck = chip.getAttribute('data-kind');
       chip.classList.toggle('on', ck === f);
       var n = ck === '' ? total : (cnt[ck] || 0);
-      chip.textContent = (ck === '' ? '全部' : ck === 'manual' ? '手动' : ck === 'auto' ? '自动' : '里程碑') + ' ' + n;
+      chip.textContent = kindLabel(ck) + ' ' + n;
     });
     var hint = q('#zfB103Hint');
     if (hint) {
       hint.textContent = f
-        ? ('当前只看「' + (f === 'manual' ? '手动' : f === 'auto' ? '自动' : '里程碑') + '」快照（' + shown + '/' + total + ' 张）')
+        ? ('当前只看「' + kindLabel(f) + '」快照（' + shown + '/' + total + ' 张）')
         : '';
+    }
+    /* BUG-220b：类型 chips 空结果补空态文案（模块筛选已有空态，类型筛选对齐补齐） */
+    var emptyNote = q('#zfB103KindEmpty', host);
+    if (f && total > 0 && shown === 0) {
+      if (!emptyNote) {
+        emptyNote = document.createElement('div');
+        emptyNote.id = 'zfB103KindEmpty';
+        emptyNote.className = 'position-note';
+        host.appendChild(emptyNote);
+      }
+      emptyNote.innerHTML = '<span><strong>当前类型暂无快照</strong> 本窗口内「' + kindLabel(f) + '」类快照为 0 张，切回「全部」或其它类型查看。</span>';
+    } else if (emptyNote && emptyNote.parentNode) {
+      emptyNote.parentNode.removeChild(emptyNote);
+    }
+    /* BUG-219：窗口口径提示（库内全量 total 经 fn_version_list 另取，与窗口无关） */
+    state.winLoaded = total;
+    renderWinHint();
+  }
+
+  /* BUG-219：「全部 50 不增、自动 38→37」是 fn_version_list p_limit=50 窗口效应——新增把最旧一条
+     挤出已加载窗口，库内并未裁剪（产库无任何删除路径：删除类 RPC 均 PGRST202、无 tombstones）。
+     此处把「已加载窗口 / 库内全量」两个口径并排标出，避免把窗口效应误读为无规则裁剪。 */
+  function renderWinHint() {
+    var el = q('#zfB103Win');
+    if (!el) return;
+    var loaded = state.winLoaded || 0;
+    if (!loaded) { el.textContent = ''; return; }
+    if (state.winTotal != null && state.winTotal > loaded) {
+      el.textContent = '本窗口为最近 ' + loaded + ' 条 · 库内共 ' + state.winTotal + ' 条';
+    } else {
+      el.textContent = '共 ' + loaded + ' 条';
+    }
+    if (state.winTotal == null && !state.winBusy) {
+      state.winBusy = true;
+      /* fn_version_list 的 total 恒为库内全量（与窗口无关）；API.versions 只回 items，须走底层 call 拿 total */
+      A().API.call('fn_version_list', { p_limit: 1, p_module: null }).then(function (r) {
+        state.winBusy = false;
+        if (r && typeof r.total === 'number') { state.winTotal = r.total; renderWinHint(); }
+      }, function () { state.winBusy = false; });
     }
   }
 

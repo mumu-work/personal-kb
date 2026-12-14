@@ -25,6 +25,9 @@
    BUG-180（足迹标签事件截断 ID 且类型误标）：修复在 mod-it18.js（OBJ_ZH/classify/label 扩展 + 兜底完整标识），
    本模块只依赖扩展后的 ZF_EV。
 
+   批次二一七增量（BUG-194）：paintAll 数据源经 dedupSortConsecutive 去重（同对象 ±10s 且 changed 仅
+   sortIndex 的连续重复「改：排序」事件只留第一条，与 it18 M3-F16/paintFeed 同规则），计数随之按去重后口径。
+
    纪律：只读 v_* 与 fn_*，零表直写；index.html 零改动；app.js 只加一行 import（'b75'）。
    命名：mod-it23.js 已被批次73 占用，沿用批次74 先例使用 mod-b75.js。 */
 (function () {
@@ -308,13 +311,38 @@
     return Promise.resolve(true);
   }
 
+  /* ---------- BUG-194：连续相同排序事件去重（与 it18 M3-F16 同规则：同对象 ±10s 且 changed 仅 sortIndex） ----------
+     产库实测存在同对象同微秒时间戳的完全重复「改：排序」事件（同一排序动作的多条重复留痕），
+     it18 只在总览足迹 dedup，本视图（全部事件）此前无去重 → 同一时刻连记多条造成噪声。 */
+  function dedupChangedList(ev) {
+    var c = ((ev && ev.detail) || {}).changed, out = [];
+    if (Object.prototype.toString.call(c) === '[object Array]') c.forEach(function (k) { out.push(String(k)); });
+    return out;
+  }
+  function dedupSortConsecutive(events) {
+    if (!events || events.length < 2) return events;
+    var out = [events[0]];
+    for (var i = 1; i < events.length; i++) {
+      var prev = out[out.length - 1];
+      var cur = events[i];
+      if (String(prev.object_id || '') !== String(cur.object_id || '')) { out.push(cur); continue; }
+      var tPrev = Date.parse(prev.created_at || '') || 0;
+      var tCur = Date.parse(cur.created_at || '') || 0;
+      if (Math.abs(tCur - tPrev) > 10000) { out.push(cur); continue; }
+      var chPrev = dedupChangedList(prev), chCur = dedupChangedList(cur);
+      if (chPrev.length === 1 && chCur.length === 1 && chPrev[0] === 'sortIndex' && chCur[0] === 'sortIndex') continue;
+      out.push(cur);
+    }
+    return out;
+  }
+
   function paintAll() {
     var sec = ensureUI();
     if (!sec || state.view !== 'all') return;
     var box = q('#zfb75All', sec);
     if (!box) return;
     var ev2 = EV();
-    var events = state.events || [];
+    var events = dedupSortConsecutive(state.events || []);
     /* 筛选条（一次构建） */
     var bar = q('#zfb75Bar', box);
     if (!bar) {
