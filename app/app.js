@@ -11118,6 +11118,7 @@ window.ZF_M7 = {
     'b224',                                    /* 批次一三五（BUG-224 修复批 · 施工线1）：M6-F09 盲区面板补「转新节点」——两态（本机 localStorage 降级 / 库端 SQL #31 激活）每条盲区条目注入「转新节点」按钮，弹窗选模块/父节点后经 fn_node_create(+fn_block_create) 建节点、条目有来源项目时 fn_project_link_node 回链，条目按既有 resolve 语义移出待处理（本机写 resolved 并补记 nodeId；库端 fn_project_blind_resolve p_action='assign'）；不改 mod-m6x.js，零新 SQL */
     'b139'                                     /* 批次一三九：M6 项目详情四缺陷——①BUG-226 深链/刷新进项目详情被 boot 兜回 dashboard（boot 窗口期幂等深链接管重放，用户手势即停）②BUG-227 失败/空记录空态清残留（标题复位+清 page-actions+摘横幅+置空 M6.detail 断 m6x 重注入数据源）③BUG-228 横幅 deleted_at 优先（已删除改显删除态口径，未删除归档保留原文案）④BUG-229 关联弹窗节点下拉过滤 deleted_at IS NULL（归档保留可选） */
     ,'b205'                                     /* 批次二〇五：BUG-205 操作流水面板扩窗（突破「最近 40 条」窗口）——纯前端零新 SQL，v_events 只读视图 PostgREST keyset 分页（created_at=lte 锚点，每页 200 条），统一事件仓库合并写回 D().events 令筛选作用于全量；状态视图续接 it18 slice(0,50) 帽以外、全部事件视图续接 b75 slice(0,200) 帽以外并移除「仅显示前 200 条」提示；操作条四态（加载更早/加载中/失败重试/见底「已到最早记录·库内共 N 条」）；三层接管（门面包装+render 监听+observer）+ 签名幂等防循环；拉取失败 err 态重试不炸不白屏 */
+    ,'b236'                                     /* 批次二三六（M4 域收口）：①BUG-214 关联枢纽「当前取数节点」指示条+select 直切+「查看该节点」，类型组空但该节点有此类型入边时补「另有 N 条入边见『被引用』组」提示（129b 旁证口径矛盾收口）②BUG-216 关联删除入口三处（[data-rel-id] 行内/节点页卡片/编辑关联弹窗脚）+二次确认+fn_relation_delete（零新 SQL）；it14 同款三通道触发幂等注入 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

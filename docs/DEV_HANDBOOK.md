@@ -79,6 +79,7 @@
 - mod-b224｜BUG-224/M6-F09(批135,撞名按缺陷号命名)｜盲区面板「转新节点」:条目行注入按钮(包装 ZF_M6X2.scan+observer),弹窗→createNode→createBlock→projectLinkNode(note 必填)→resolve(库端 assign)｜项目详情页盲区面板｜fn_node_create/fn_block_create/fn_project_link_node(#17)/fn_project_blind_resolve(#31),零新 SQL
 - mod-b139｜BUG-226~229(批139)+路径C/BUG-236(批142)+BUG-237①(批144)｜项目详情:深链接管/回退重放 replayPopDeep/空态清残留/横幅双态去重/下拉滤已删/isTrusted 手势闸｜项目详情页+关联弹窗｜零新 SQL
 - mod-b205｜BUG-205(批205/r/s)+BUG-194(批217)｜流水扩窗破「最近40条」:v_events keyset 分页(lte 锚,每页200,零新 RPC),fullList()=基窗∪older 写回 D().events;两视图续接+见底「库内全量」;操作条五态(baseReady/ensureStyle/baseLoaded);三层接管+签名幂等;批217 续接 universeAll()=dedupSortConsecutive(fullList()),全部视图计数/操作条按去重后口径(probe.uniCount)｜快照页流水面板｜零新 SQL
+- mod-b236｜BUG-214+BUG-216(批236,M4 域收口)｜①枢纽取数节点指示条 #zfB236NodeBar:常驻「当前取数节点:编号 标题」+select 直切(optgroup 按模块、当前项禁用)+「查看该节点」,无当前节点显「总览视角」;五个类型组空但该节点有此类型入边→空态下补「另有 N 条此类型入边,见『被引用』组」(消解 129b 旁证「矛盾组 0 vs 被引用 1」计数自相矛盾)②关联删除入口三处([data-rel-id] 行内+节点页卡片同源注入/「编辑关联说明」弹窗脚 data-zf-b236-edit-del)+ZM.u.openModal 二次确认→fn_relation_delete;陈旧行「关联不存在」按已删收口刷新;it14 同款三通道触发(render/zf:node-open/hashchange+observer 60ms 去抖)幂等注入,barSig 变更才重绘｜关联枢纽页+节点页关联卡片+编辑弹窗｜零新 SQL(fn_relation_delete 已在库)
 
 
 ## 附A、函数定位索引
@@ -116,6 +117,7 @@
 - b224｜｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
 - b139｜｜`window.ZF_B139 = {`｜`function takeover(`/`function replayPopDeep(`/`function clearResidue(`/`function patchBanner(`/`function filterLinkDropdown(`/`function onGesture(`(isTrusted 闸)｜探针计数 B228.deduped/POP.fired/TK.untrusted
 - b205｜｜`window.ZF_B205 = {`｜`function loadOlder(`(keyset翻页)/`function fullList(`(统一仓库)/`function probe(`｜竞态三件套 `function baseReady(`/`function atEnd(`/initCount;205s 增补 `function baseLoaded(`/`function ensureStyle(`；批217 增补 `function universeAll(`/`function dedupSortConsecutive(`(去重后统一仓库,fillBar totalOverride)
+- b236｜｜`window.ZF_B236 = {`｜`function paintNodeBar(`/`function buildNodeOptions(`/`function patchEmptyGroupHints(`(空组入边提示)/`function confirmDelete(`/`function injectDeleteButtons(`/`function inboundByGroup(`｜`function onSwitchNode(`(select 直切)/`function ensureNodeBar(`;GROUP_OF 分组映射从 app.js 闭包写死复制、it14 `editing` 闭包量靠 [data-zf-rel-edit] 点击捕获(lastEditRelId)
 - it02｜｜-｜`function renderList`/`opener`/`function openEditor`
 - it03｜｜-｜`function renderEmbeds`/`function paintSelects`/`function blocksOf`
 - it04｜｜-｜`function render`/`function paint`/`function ensureTab`
@@ -283,6 +285,13 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-221/234 picker 穿透误关:date input pointerdown 挂起守卫,解除=外侧 click 派发完成后;b134x 挡不住更早捕获→mod-project 文件内接;非 M6 弹窗在 mod-core(U.pickerBackdropGuard)
 - BUG-233(批142):openMoveConfirm 一律三态置灰(预览+#zfB91MoveGate 横幅+确认/取消);doMove 失败分三支(isAuthErr 不关窗/isMissingRpc 就地置灰/其余关窗);改内部态必须 publishState
 - openForm 预填依赖 loadDetail 完成(批134):`openForm(id)` 只从 `M6.detail.project`(id 相符时)或 `M6.rows` 取行,脚本直调 openForm 若早于 loadDetail 落地→p=null→表单按空对象预填,一次编辑看似被吞(提交后字段仍原值);真实 UI 路径编辑按钮在详情渲染后才出现、界面不可触发,非缺陷但属时序已知坑——改表单预填逻辑须在 loadDetail 之后取 detail(id 不符时勿依赖 M6.detail)。锚:`mod-project.js` openForm / loadDetail
+
+关联枢纽/删除(b236 族,批236):
+
+- 枢纽六类型组取数口径=current.nodeId 出边+第 6 组入边(ARCH-13);「假空态」根源是口径不显性而非数据缺失→修复=显性化(指示条+切换+空组入边提示),勿改取数口径本身
+- it14 `editing`/app.js `GROUP_OF` 都是闭包量:前者靠 [data-zf-rel-edit] 点击捕获(lastEditRelId)供弹窗脚删除;后者写死复制进新模块,改分组须两处同步
+- 删除类二次确认统一走 ZM.u.openModal(冻结页 window.ZF_UI.openModal 只开既有弹层无返回,不能用);「关联不存在」P0001 按「已删+刷新」收口,不是失败
+- 删除后必须关一并开着的编辑弹窗(#zfRelEditModal hidden)并 refresh,否则旧行残留可再点已删关联
 
 流水扩窗(b205 族):
 
