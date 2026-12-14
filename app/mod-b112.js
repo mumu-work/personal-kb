@@ -65,6 +65,113 @@
     ui.navigate = wrapped;
   }
 
+  /* ---------- BUG-208（批234）：真实导航侦测（冻结页裸 navigate 绕过包装） ----------
+     根因：index.html 冻结页的 [data-route] 委托（行 1398-1400）与 popstate 处理器（行 1411）调用的是
+     裸本地 navigate()，绕过 window.ZF_UI.navigate → 上面 wrapNavigate 里的 U.closeAll() 不执行；
+     而冻结页 closeModals() 只隐藏静态 .modal-backdrop，从不移除动态 .zfmod-backdrop
+     → 开标签库抽屉（#zf80Drawer）后走真实侧边栏导航，抽屉仍留在页面上。
+     修法（不改 index.html、不改 U.closeAll 语义）：本模块自建双层侦测器，识别"真实发生了页面切换"后
+     关闭导航前已存在的动态弹窗：
+       层1 捕获阶段点击 [data-route] → 记下点击前的 {page, hash} 与当时的动态弹窗清单，
+           点击后 setTimeout(0) 比对，页面/路由确实变了才关（导航未发生不关，避免误关）。
+       层2 MutationObserver 监听 .page 的 class 变更（attributeOldValue）：active 页发生翻转即为真实导航，
+           覆盖 popstate / hashchange / 地址栏直接跳转等不经 [data-route] 的路径。
+     两层都只关闭"导航发生前就已存在"的动态弹窗——同一动作里新开的弹窗不受影响。 */
+  var navBackdrops = [];   /* 当前已打开的动态弹窗清单，由子节点观察器维护 */
+  var navPageObs = null;
+  var navChildObs = null;
+
+  function zfBackdrops() { return qa('.zfmod-backdrop'); }
+
+  function zfCloseBackdrops(list) {
+    (list || []).forEach(function (el) {
+      if (!el) return;
+      try { if (el.parentNode) el.parentNode.removeChild(el); } catch (e) {}
+    });
+    navBackdrops = navBackdrops.filter(function (x) { return (list || []).indexOf(x) < 0; });
+  }
+
+  function zfNavSnapshot() {
+    var page = (q('.page.active') || {}).id || '';
+    var hash = '';
+    try { hash = location.hash || ''; } catch (e) {}
+    return { page: page, hash: hash };
+  }
+
+  function zfNavChanged(a, b) {
+    if (!a || !b) return false;
+    if (a.page && b.page && a.page !== b.page) return true;
+    return a.hash !== b.hash;
+  }
+
+  function bindRealNavDetector() {
+    if (window.__zfB112NavDetect) return;
+    window.__zfB112NavDetect = true;
+
+    /* 子节点观察器：维护"当前已打开的动态弹窗"清单。
+       创建顺序刻意早于下面的 class 观察器——MutationObserver 回调按登记顺序入微任务队列，
+       使得"导航发生"先于"本次点击里新开弹窗"的登记被处理，新开的弹窗不会被误关。 */
+    try {
+      navChildObs = new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var m = muts[i];
+          for (var j = 0; j < m.addedNodes.length; j++) {
+            var an = m.addedNodes[j];
+            if (an && an.classList && an.classList.contains('zfmod-backdrop') && navBackdrops.indexOf(an) < 0) {
+              navBackdrops.push(an);
+            }
+          }
+          for (var k = 0; k < m.removedNodes.length; k++) {
+            var rn = m.removedNodes[k];
+            if (rn && rn.classList && rn.classList.contains('zfmod-backdrop')) {
+              navBackdrops = navBackdrops.filter(function (x) { return x !== rn; });
+            }
+          }
+        }
+      });
+      navChildObs.observe(document.body, { childList: true, subtree: true });
+    } catch (e) { navChildObs = null; }
+
+    navBackdrops = zfBackdrops();
+
+    /* 层1：捕获阶段点击 [data-route]（先于冻结页冒泡委托执行，保证 before 快照取到点击前状态） */
+    document.addEventListener('click', function (e) {
+      var el = (e.target && e.target.closest) ? e.target.closest('[data-route]') : null;
+      if (!el) return;
+      var before = zfNavSnapshot();
+      var openBefore = navBackdrops.slice();
+      setTimeout(function () {
+        if (!zfNavChanged(before, zfNavSnapshot())) return;
+        zfCloseBackdrops(openBefore);
+      }, 0);
+    }, true);
+
+    /* 层2：.page 的 active 翻转 = 真实导航（覆盖 popstate / hashchange / 地址栏跳转） */
+    try {
+      navPageObs = new MutationObserver(function (muts) {
+        var nav = false;
+        for (var i = 0; i < muts.length && !nav; i++) {
+          var m = muts[i];
+          if (m.type !== 'attributes' || m.attributeName !== 'class') continue;
+          var el = m.target;
+          if (!el || !el.classList || !el.classList.contains('page')) continue;
+          var wasActive = m.oldValue ? (' ' + m.oldValue + ' ').indexOf(' active ') >= 0 : false;
+          var isActive = el.classList.contains('active');
+          if (wasActive !== isActive) nav = true;
+        }
+        if (!nav) return;
+        zfCloseBackdrops(navBackdrops.slice());
+      });
+      var observePages = function () {
+        qa('.page').forEach(function (el) {
+          try { navPageObs.observe(el, { attributes: true, attributeFilter: ['class'], attributeOldValue: true }); } catch (e) {}
+        });
+      };
+      observePages();
+      ZM.on('render', function () { try { observePages(); } catch (e) {} });
+    } catch (e) { navPageObs = null; }
+  }
+
   /* ---------- ③ BUG-139：面试深链 popstate/hashchange 纠偏 ----------
      实测时序（tools/trace_b139_events.cjs）：location.hash 赋值与 history.back() 都是
      popstate 先发（冻结页处理器同步把深链兜回 dashboard 并 pushState）、hashchange 后发，
@@ -310,6 +417,7 @@
         '.zf-b112-off{opacity:.45;cursor:not-allowed}' +
         '#zfB112DelName{border:1px solid var(--line,#e5e7eb);border-radius:8px;padding:8px 10px;font-size:13px}');
       wrapNavigate();
+      bindRealNavDetector();
       bindInterviewFix();
       wrapRefresh();
       bindToastDedupe();

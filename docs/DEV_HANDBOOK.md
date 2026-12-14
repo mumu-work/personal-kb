@@ -79,6 +79,7 @@
 - mod-b224｜BUG-224/M6-F09(批135,撞名按缺陷号命名)｜盲区面板「转新节点」:条目行注入按钮(包装 ZF_M6X2.scan+observer),弹窗→createNode→createBlock→projectLinkNode(note 必填)→resolve(库端 assign)｜项目详情页盲区面板｜fn_node_create/fn_block_create/fn_project_link_node(#17)/fn_project_blind_resolve(#31),零新 SQL
 - mod-b139｜BUG-226~229(批139)+路径C/BUG-236(批142)+BUG-237①(批144)｜项目详情:深链接管/回退重放 replayPopDeep/空态清残留/横幅双态去重/下拉滤已删/isTrusted 手势闸｜项目详情页+关联弹窗｜零新 SQL
 - mod-b205｜BUG-205(批205/r/s)+BUG-194(批217)｜流水扩窗破「最近40条」:v_events keyset 分页(lte 锚,每页200,零新 RPC),fullList()=基窗∪older 写回 D().events;两视图续接+见底「库内全量」;操作条五态(baseReady/ensureStyle/baseLoaded);三层接管+签名幂等;批217 续接 universeAll()=dedupSortConsecutive(fullList()),全部视图计数/操作条按去重后口径(probe.uniCount)｜快照页流水面板｜零新 SQL
+- mod-b112+mod-b75+mod-b205+mod-it18+app.js｜BUG-061/208/194(批234)｜①app.js 搜索面试问答合并分支改按 iv.items 判定(fn_interview_search 回 {items,total,limit} 非数组)+摘要取 qitem.snippet(RPC 无 answer 字段);②mod-b112 真实导航侦测(捕获阶段 [data-route] 点击后比对 page/hash + .page active 翻转观察→导航即清零 .zfmod-backdrop 动态抽屉残留);③mod-b75/b205/it18 同对象排序事件去重改按 object_id 锚点(非相邻同判,±10s 且 changed 仅 sortIndex 只显首条)｜搜索页/快照页/面试深链/侧边栏导航｜零新 SQL
 - mod-b236｜BUG-214+BUG-216(批236,M4 域收口)｜①枢纽取数节点指示条 #zfB236NodeBar:常驻「当前取数节点:编号 标题」+select 直切(optgroup 按模块、当前项禁用)+「查看该节点」,无当前节点显「总览视角」;五个类型组空但该节点有此类型入边→空态下补「另有 N 条此类型入边,见『被引用』组」(消解 129b 旁证「矛盾组 0 vs 被引用 1」计数自相矛盾)②关联删除入口三处([data-rel-id] 行内+节点页卡片同源注入/「编辑关联说明」弹窗脚 data-zf-b236-edit-del)+ZM.u.openModal 二次确认→fn_relation_delete;陈旧行「关联不存在」按已删收口刷新;it14 同款三通道触发(render/zf:node-open/hashchange+observer 60ms 去抖)幂等注入,barSig 变更才重绘｜关联枢纽页+节点页关联卡片+编辑弹窗｜零新 SQL(fn_relation_delete 已在库)
 
 
@@ -89,13 +90,13 @@
 ### app.js 内部(16 页面路由 + 核心段)
 
 - api.js｜`root.ZF_API = API`｜`function list(`/`function versionTombstones(`(BUG-241 墓碑探针,fn_version_retention_get.tombstoned,并发合并不跨批缓存)/`versions: function`(BUG-239+241 窗口取数: n+1+t 后 slice)/`projectLinkRemove: function`(BUG-240 双口径)
-- app.js｜16 路由渲染锚 `function renderDashboard`/`function renderModule(`/`function renderTree`/`function renderKnowledge`/`function renderSnapshots`/`function renderSearch`/`function renderData`/`function renderGaps`(另 8 个同构 renderXxx:ModuleEmptyState/Relations/Repairs/Pending/Inbox/Recycle/ImportConflicts/Batches);总绘 `function renderAll`;启动 `async function boot`;全量 `async function loadAll`;锁屏 `function showLock`;节点 `function openNode(`;toast/nav/when;D 缓存 `var D = { modules`;注册表 `var ZF_MOD_FILES`;命令面板 `function renderCommand`
+- app.js｜16 路由渲染锚 `function renderDashboard`/`function renderModule(`/`function renderTree`/`function renderKnowledge`/`function renderSnapshots`/`function renderSearch`/`function renderData`/`function renderGaps`(另 8 个同构 renderXxx:ModuleEmptyState/Relations/Repairs/Pending/Inbox/Recycle/ImportConflicts/Batches);总绘 `function renderAll`;启动 `async function boot`;全量 `async function loadAll`;锁屏 `function showLock`;节点 `function openNode(`;toast/nav/when;D 缓存 `var D = { modules`;注册表 `var ZF_MOD_FILES`;命令面板 `function renderCommand`；批234 增补 `Array.isArray(iv.items)`(面试问答合并分支判定)
 
 ### 各 mod 模块
 
 - b103｜｜`ZF_B103 =`｜`function paintRule`/`function paint(`/`function openDelete`；批217 增补 `function kindOf(`(存量 mislabel 显示归一)/`function kindLabel(`/`function applyKindFilter(`(五 chips+空态)/`function renderWinHint(`(窗口口径)/`function moduleCtxId(`(页面激活双重闸)/`function wrapCreateVersion(`(导入后 p_kind 纠偏+模块页链 fn_version_scope)
 - b104｜｜`ZF_TD36 =`｜`function fetchDict`/`function paintBlockType`/`function probe`；批230 增补 `function paintDictNote(`(BUG-199 面板说明对齐服务端字典读数)/`function watchNote(`(zoDict 重绘后自动回正)
-- b112｜｜`ZF_B112 =`｜`function openMatDel`/`function storageDelete`/`function probeMat`
+- b112｜｜`ZF_B112 =`｜`function openMatDel`/`function storageDelete`/`function probeMat`；批234 增补 `function bindRealNavDetector`/`function zfNavChanged`/`function zfCloseBackdrops`
 - b113｜｜`ZF_B113 =`｜`function renderPanel`/`function schedulePaint`/`function paintSummary`
 - b121｜｜`ZF_B121 =`｜`function fixIvCount`/`function wrapIvSearch`/`init(`
 - b127｜｜`ZF_B127 =`｜`onCompareClick(`/`function doDelete`/`function fetchAllQuestions`
@@ -103,7 +104,7 @@
 - b134｜｜`ZF_B134 =`｜`function inject(`/`function onSaveClick(`/`function paintDetail(`/`function writeAll(`｜探针 ZF_B134.state
 - b133｜｜`ZF_B133 =`｜`function needPaint(`/`function fire(`/`function wrapTagApi(`/`function applyTag(`｜探针 ZF_B133.probe()
 - b74｜｜`ZF_BT74`｜`function renderSnapshotList`/`function paint`/`function probeRpc`
-- b75｜｜`ZF_B75 =`｜`function impactOf`/`function paintAll`/`function wrapApi`；批217 增补 `function dedupSortConsecutive(`/`function dedupChangedList(`(排序事件连记显示去重)
+- b75｜｜`ZF_B75 =`｜`function impactOf`/`function paintAll`/`function wrapApi`；批217 增补 `function dedupSortConsecutive(`/`function dedupChangedList(`(排序事件连记显示去重)；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
 - b76｜｜`ZF_BT76`｜`BLOCK_TYPES =`/`function renderLedger`/`function doRawSave`
 - b77｜｜`ZF_BT77 =`｜`function searchQuery`/`TEMPLATE_VERSION =`/`function initSearchHighlight`
 - b84｜｜`ZF_B84 =`｜`function rebuildPlan`/`function doImportWrite`/`function onConfirmImport`
@@ -117,7 +118,7 @@
 - b134x｜｜`ZF_B134X =`｜兼容兜底捕获守卫(锚 `function install(`)｜探针 ZF_B134X.guardOn/delegated(b138 起拦截在 core,delegated=true)
 - b224｜｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
 - b139｜｜`window.ZF_B139 = {`｜`function takeover(`/`function replayPopDeep(`/`function clearResidue(`/`function patchBanner(`/`function filterLinkDropdown(`/`function onGesture(`(isTrusted 闸)｜探针计数 B228.deduped/POP.fired/TK.untrusted
-- b205｜｜`window.ZF_B205 = {`｜`function loadOlder(`(keyset翻页)/`function fullList(`(统一仓库)/`function probe(`｜竞态三件套 `function baseReady(`/`function atEnd(`/initCount;205s 增补 `function baseLoaded(`/`function ensureStyle(`；批217 增补 `function universeAll(`/`function dedupSortConsecutive(`(去重后统一仓库,fillBar totalOverride)
+- b205｜｜`window.ZF_B205 = {`｜`function loadOlder(`(keyset翻页)/`function fullList(`(统一仓库)/`function probe(`｜竞态三件套 `function baseReady(`/`function atEnd(`/initCount;205s 增补 `function baseLoaded(`/`function ensureStyle(`；批217 增补 `function universeAll(`/`function dedupSortConsecutive(`(去重后统一仓库,fillBar totalOverride)；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
 - b236｜｜`window.ZF_B236 = {`｜`function paintNodeBar(`/`function buildNodeOptions(`/`function patchEmptyGroupHints(`(空组入边提示)/`function confirmDelete(`/`function injectDeleteButtons(`/`function inboundByGroup(`｜`function onSwitchNode(`(select 直切)/`function ensureNodeBar(`;GROUP_OF 分组映射从 app.js 闭包写死复制、it14 `editing` 闭包量靠 [data-zf-rel-edit] 点击捕获(lastEditRelId)
 - it02｜｜-｜`function renderList`/`opener`/`function openEditor`
 - it03｜｜-｜`function renderEmbeds`/`function paintSelects`/`function blocksOf`
@@ -131,7 +132,7 @@
 - it15｜｜-｜`function paintSrcView`/`function srcSave`/`paint(`
 - it16｜｜-｜`function paintRel`/`function paintTag`/`function paint(`
 - it17｜｜`ZF_AT17`｜`function storageUpload`/`function paintAll`/`function downloadRow`
-- it18｜`'it18'`｜`ZF_EV = ZF_EV`｜`function paintFlow`/`function paintFeed`/`function ensureBar`
+- it18｜`'it18'`｜`ZF_EV = ZF_EV`｜`function paintFlow`/`function paintFeed`/`function ensureBar`；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
 - it19｜｜`ZF_LK19`｜`function probe`/`function confirmDelete`/`function paintHint`
 - it20｜｜`ZF_SRC20`｜`function srcSave`/`function paintBlocks`/`function openSrcModal`
 - it21｜｜`ZF_BT21`｜`function paintTypeBar`/`function saveUserTypes`/`function openDictModal`
@@ -320,6 +321,10 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-241 回归锚点:`tests/api_versions.test.cjs`(零网络零浏览器,桩化 SB.rpc:墓碑4/0、新函数、缺 #35、活跃不足、并发合并、n 上限 7 例)+ `tests/smoke/bug241.cjs`(线上只读:实测 p_limit=50+1+t、窗口 50 张、chips 对账、口径提示无矛盾、新函数/未删除/缺 #35 三态页内仿真);红绿对照:`API_SRC_PATH=<修复前 api.js> node tests/api_versions.test.cjs` 时 U1 回 46、U6 probes=0
 - BUG-239 冒烟口径(批235 实测):`ZF_MOD.ready` 在解锁后仍处于模块注入期,单点采样会误判「未就绪」——断言须用限定等待(现为 60s);线上复测时点(2026-12-14)产库 fn_version_retention_get active=274/total=275/tombstoned=1,窗口 50 条=手动4/自动42/其他4(原始 kind 手动15/自动31/pre-delete4,经 BUG-220 归口),即旧 SQL 未执行前后前端 api.versions(50) 经 p_limit=51 仍回满 50;SQL #43 执行后 p_limit 直接回 N 条,chips 数字不变
 
+- BUG-061(批234)定性:fn_interview_search 返回 jsonb 对象 {items:[…],total,limit,offset},旧码按 iv.length 判空 → 合并分支永不进入 → 搜索「面试问答」桶只剩 fn_search 的问答命中、面试问题行不渲染、跳转载体不成立;修=按 iv.items 判定并映射,摘要取 qitem.snippet(RPC 无 answer 字段,旧码取 answer 恒空)
+- BUG-208(批234)定性:index.html 冻结页的 [data-route] 委托与 popstate 走的是裸 navigate(绕过 window.ZF_UI.navigate),closeModals() 只隐藏 .modal-backdrop,动态弹窗(.zfmod-backdrop)永远留在 DOM → 导航后抽屉遮罩残留(z-index 80 压住侧边栏 z-index 60,坐标点侧边栏只会命中遮罩);修=mod-b112 双层侦测(层1 捕获阶段点击 [data-route] 后 setTimeout 比对 page/hash;层2 .page 的 active 翻转观察,覆盖 popstate/hashchange/地址栏跳转)→ 导航即清零动态抽屉
+- BUG-194(批234)定性:排序事件去重只与「上一条已保留行」比较,同 object_id 的重复排序事件一旦被别的对象的行隔开就漏过去重(验收口径=同 object_id ±10s 只显首条,不要求相邻);修=b75/b205/it18 三处统一改为按 object_id 维护锚点 lastKept,锚点与当前行同对象、时间差 ≤10s、双方 changed 仅 sortIndex 时丢弃当前行;计数随去重口径(probe.uniCount)
+- BUG-061/208/194 回归锚点(批234):tools/smoke_b234.cjs(11 断言=源码锚点齐备/index.html 冻结基线/面试问答桶计数=2/面试问题行渲染/深链 #interviews/q/<id>/抽屉零残留×2(键盘导航+popstate)/全部事件 5→3 行/probe fullCount=5 uniCount=3/零 JS 异常);红控=修复前基线 /tmp/dist_b234_pre 8 红 3 绿(区分三缺陷),修复树 11 全绿×2 轮
 ## 七、工程实践:一次通过率纪律
 
 1. 小批次:一个 run 只装一组同源改动+一次冒烟+一次部署;撞上限只能断点续跑

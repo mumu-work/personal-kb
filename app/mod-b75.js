@@ -321,17 +321,24 @@
   }
   function dedupSortConsecutive(events) {
     if (!events || events.length < 2) return events;
-    var out = [events[0]];
-    for (var i = 1; i < events.length; i++) {
-      var prev = out[out.length - 1];
+    /* BUG-194（批234）：旧实现只与"上一条已保留行"比较，同 object_id 的重复排序事件一旦被别的对象的行
+       隔开就漏过去重（验收口径是「同 object_id ±10s 只显首条」，不要求相邻）。
+       改为按 object_id 维护锚点 lastKept：锚点与当前行同对象、时间差 ≤10s、且两者都是纯 sortIndex 变更时丢弃当前行。 */
+    var out = [];
+    var lastKept = Object.create(null);
+    for (var i = 0; i < events.length; i++) {
       var cur = events[i];
-      if (String(prev.object_id || '') !== String(cur.object_id || '')) { out.push(cur); continue; }
-      var tPrev = Date.parse(prev.created_at || '') || 0;
+      var oid = String(cur.object_id || '');
       var tCur = Date.parse(cur.created_at || '') || 0;
-      if (Math.abs(tCur - tPrev) > 10000) { out.push(cur); continue; }
-      var chPrev = dedupChangedList(prev), chCur = dedupChangedList(cur);
-      if (chPrev.length === 1 && chCur.length === 1 && chPrev[0] === 'sortIndex' && chCur[0] === 'sortIndex') continue;
+      var chCur = dedupChangedList(cur);
+      var anchor = lastKept[oid];
+      if (anchor && Math.abs(tCur - anchor.t) <= 10000 &&
+          anchor.ch.length === 1 && chCur.length === 1 &&
+          anchor.ch[0] === 'sortIndex' && chCur[0] === 'sortIndex') {
+        continue;   /* 同对象 ±10s 内的纯排序重复事件——只显首条（非相邻同样生效） */
+      }
       out.push(cur);
+      lastKept[oid] = { t: tCur, ch: chCur };
     }
     return out;
   }

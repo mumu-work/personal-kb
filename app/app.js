@@ -3266,12 +3266,18 @@
         searchRaw = r;
         /* M9-F26b：面试内容不在 fn_search 索引中，需单独调 fn_interview_search 合并 */
         return API.ivSearch(qtext).then(function (iv) {
-          if (iv && iv.length) {
+          /* BUG-061（批234）：fn_interview_search 返回的是 jsonb 对象 {items:[…],total,limit,…}，不是数组；
+             旧码按 iv.length 判定 → 对象无 length → 合并分支永不进入 → 面试问答桶一条不渲染（跳转载体随之不存在）。
+             改为按 iv.items 数组判定与映射；摘要取 qitem.snippet（RPC 返回体没有 answer 字段，旧码取 answer 恒为空）。 */
+          var ivItems = (iv && Array.isArray(iv.items)) ? iv.items : (Array.isArray(iv) ? iv : []);
+          if (ivItems.length) {
             var others = (searchRaw && searchRaw.groups && searchRaw.groups.others) || [];
             searchRaw = searchRaw || { groups: {} };
             searchRaw.groups = searchRaw.groups || {};
-            searchRaw.groups.others = others.concat(iv.map(function (qitem) {
-              return { id: qitem.questionId || qitem.id, questionId: qitem.questionId || qitem.id, title: qitem.question || qitem.title || '', snippet: (qitem.answer || '').slice(0, 160), type: '面试问题', route: 'interview-question', field: '面试问答' };
+            searchRaw.groups.others = others.concat(ivItems.map(function (qitem) {
+              var qid = qitem.questionId || qitem.id;
+              var snip = qitem.snippet != null ? qitem.snippet : (qitem.answer != null ? qitem.answer : '');
+              return { id: qid, questionId: qid, title: qitem.question || qitem.title || '', snippet: String(snip).slice(0, 160), type: '面试问题', route: 'interview-question', field: '面试问答' };
             }));
           }
           paintSearch();
