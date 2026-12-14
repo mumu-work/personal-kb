@@ -122,7 +122,12 @@
       var n = Number(limit);
       if (!isFinite(n) || n <= 0) n = 50;
       n = Math.min(Math.floor(n), 500);
-      return call('fn_version_list', { p_limit: n, p_module: moduleId || null }).then(list);
+      /* BUG-239（批次235）：fn_version_list 旧实现（schema 4.24 及以前）窗口边界用「offset p_limit-2 的
+         created_at >= 谓词 + 无 id 次序键」，实际只回 p_limit-1 条（产库实测 50→49 / 51→50 / 100→99），
+         满窗时新增 1 条会挤掉 2 条旧行。此处多取 1 条再本地截断：旧实现恰好补齐 n 条，SQL #43 修正后
+         返回 n+1 条、截断同样得到 n 条，两态行为一致（详见 docs/DEV_HANDBOOK.md BUG-239 条目）。 */
+      return call('fn_version_list', { p_limit: n + 1, p_module: moduleId || null })
+        .then(function (rows) { return (rows || []).slice(0, n); });
     },
     versionScope: function (id, moduleId) {
       return call('fn_version_scope', { p_version: id, p_module: moduleId || null });

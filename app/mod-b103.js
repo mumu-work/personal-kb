@@ -167,6 +167,9 @@
       var vid = open ? open.getAttribute('data-zf-snap-open') : '';
       var v = vid ? map[vid] : null;
       var k = kindOf(v);
+      /* BUG-239（批次235）：行数据缺失/未知类型的卡片归入「其他」，保证「全部 = 手动+自动+里程碑+其他」恒成立
+         （此前保留 '?' 周转，全部计数含 '?' 但四个分项相加少 1，chips 对账不闭合） */
+      if (k === '?') k = 'other';
       card.setAttribute('data-zf-kind', k);
       /* BUG-220 存量归一显示：kind=manual 但实为导入自动快照的行，卡片 kind 文本随归一口径改为 auto */
       if (v && k === 'auto' && String(v.kind || '') !== 'auto') {
@@ -232,21 +235,23 @@
     var host = q('#snapshotList');
     if (!host) return;
     var f = state.kindFilter;
-    var shown = 0, total = 0, cnt = { manual: 0, auto: 0, mile: 0, other: 0, '?': 0 };
+    var shown = 0, total = 0, cnt = { manual: 0, auto: 0, mile: 0, other: 0 };
     qa('.snapshot-card', host).forEach(function (card) {
       if (card.hasAttribute('data-zf-tpl')) return;
       total += 1;
-      var k = card.getAttribute('data-zf-kind') || '?';
-      cnt[k] = (cnt[k] || 0) + 1;
-      /* 未知（数据行缺失）任何筛选下都显示，避免误藏 */
-      var show = !f || k === '?' || k === f;
+      /* BUG-239：四类之外（'?' 或未知取值）统一归「其他」，chips 分项相加必须等于「全部」 */
+      var k = card.getAttribute('data-zf-kind') || 'other';
+      if (k !== 'manual' && k !== 'auto' && k !== 'mile' && k !== 'other') k = 'other';
+      cnt[k] += 1;
+      var show = !f || k === f;
       card.style.display = show ? '' : 'none';
       if (show) shown += 1;
     });
+    var cntSum = cnt.manual + cnt.auto + cnt.mile + cnt.other;
     qa('#zfB103Bar .zfB103-chip').forEach(function (chip) {
       var ck = chip.getAttribute('data-kind');
       chip.classList.toggle('on', ck === f);
-      var n = ck === '' ? total : (cnt[ck] || 0);
+      var n = ck === '' ? cntSum : (cnt[ck] || 0);
       chip.textContent = kindLabel(ck) + ' ' + n;
     });
     var hint = q('#zfB103Hint');
@@ -273,18 +278,25 @@
     renderWinHint();
   }
 
-  /* BUG-219：「全部 50 不增、自动 38→37」是 fn_version_list p_limit=50 窗口效应——新增把最旧一条
-     挤出已加载窗口，库内并未裁剪（产库无任何删除路径：删除类 RPC 均 PGRST202、无 tombstones）。
-     注：fn_version_list 无 total 字段（返回 {count,items,module}，count=当页条数），versions/v_versions
-     直读 401，库内全量前端不可得——故窗口满（loaded>=WIN_CAP）时挂静态口径文案，不标库内总数。 */
-  var WIN_CAP = 50; /* 与 api.js versions() 的 p_limit=50 一致 */
+  /* BUG-219/BUG-239：「全部 50 不增、自动 38→37」是 fn_version_list 窗口效应——新增把最旧一条
+     挤出已加载窗口，库内并未裁剪。fn_version_list 无 total 字段（count=当页条数），但 SQL #35 的
+     fn_version_retention_get 已回 {active,total,tombstoned}，故窗口判定改用「库内活跃数 > 已加载数」：
+     旧函数 off-by-one（回 p_limit-1 条）或满窗新增瞬间都不会让口径提示消失（BUG-239 复验点）。
+     模块筛选下（b74 state.snapFilter 非空）列表按 scope_module 过滤，active 是全库口径，不参与判定。 */
+  var WIN_CAP = 50; /* 与 api.js versions() 的默认 p_limit=50 一致 */
   function renderWinHint() {
     var el = q('#zfB103Win');
     if (!el) return;
     var loaded = state.winLoaded || 0;
     if (!loaded) { el.textContent = ''; return; }
-    if (loaded >= WIN_CAP) {
-      el.textContent = '本窗口仅显示库内最近 ' + WIN_CAP + ' 条 · 新增会把最旧的挤出窗口显示，库内数据不丢';
+    var b74 = window.ZF_BT74 && window.ZF_BT74.state;
+    var modFiltered = !!(b74 && b74.snapFilter);
+    var act = (state.ready === true && state.rule && Number(state.rule.active)) || 0;
+    var windowed = loaded >= WIN_CAP || (!modFiltered && act > loaded);
+    if (windowed) {
+      el.textContent = '本窗口仅显示库内最近 ' + WIN_CAP + ' 条'
+        + (act ? (' · 库内活跃 ' + act + ' 条') : '')
+        + ' · 新增会把最旧的挤出窗口显示，库内数据不丢';
     } else {
       el.textContent = '共 ' + loaded + ' 条';
     }

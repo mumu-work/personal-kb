@@ -59,7 +59,7 @@
 - mod-b75｜M2-F10/M5-F12+BUG-194(批217)｜模块改名/归档预演/事件流水/全部视图排序事件连记显示去重(dedupSortConsecutive,it18 M3-F16 同规则)｜快照页页签｜fn_module_impact
 - mod-b76｜M8/M9｜收件箱撤回/导入微调/资料提示｜收件箱+资料卡｜fn_material_add/update(#28);撤回按 fn_pending_reopen 返回体判
 - mod-b77｜M9-F26/F35｜搜索高亮定位/导出模板版本行 v2｜搜索+数据页｜只读
-- mod-b103｜M5-F11+BUG-190(批103)/217/218/219/220(批217)｜快照治理:删除钮+保留规则对话框(#35 探测降级)/类型 chips 五枚含「其他」(pre-delete 承载)/存量 mislabel 显示归一(kindOf)/chips 空态文案/窗口口径提示(#zfB103Win)/createVersion 包装(导入后 label→p_kind auto;模块页存快照链 fn_version_scope 自动打标,moduleCtxId 双重闸)｜快照页｜fn_version_delete/retention_*(#35 探测)+fn_version_scope,零新 SQL
+- mod-b103｜M5-F11+BUG-190(批103)/217/218/219/220(批217)/239(批235)｜快照治理:删除钮+保留规则对话框(#35 探测降级)/类型 chips 五枚含「其他」(pre-delete 承载)/存量 mislabel 显示归一(kindOf)/chips 空态文案/窗口口径提示(#zfB103Win,按库内 active 判窗口)/createVersion 包装(导入后 label→p_kind auto;模块页存快照链 fn_version_scope 自动打标,moduleCtxId 双重闸)/BUG-239 窗口挤出计数(api.versions 取 n+1 截断、chips 归口守恒)｜快照页｜fn_version_delete/retention_*(#35 探测)+fn_version_scope,零新 SQL
 - mod-b84｜BUG-184/182/185｜导入横幅/镜像双写/备份预检对账｜导入+数据页｜fn_apply_import/fn_backup_full
 - mod-b86｜M8/M9｜资料拆目录/老化分流/逐节点策略(F13)/备份提醒(F22)｜首页+资料+导入+数据页｜fn_material_link/fn_stats/fn_backup_full/fn_apply_import
 - mod-m6｜M6-F02/F11｜日期必填兜底包装(原生闸在 project submitForm)/自定义字段｜项目详情页｜fn_project_field_*(#29 探测)
@@ -237,7 +237,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 
 - #8 资料挂载;#9 tags/actions+fn_block_extra_set/clear(#9v2 加 fn_block_copy/relocate);#10 回收站+指纹账本;#11 attachments/node_alias/来源四字段
 - #13/#15v2 函数批+source_page;#14 面试库;#16 复习(review_log+nodes 6 列);#17 项目库;#18 导出脱敏;#19 items/render_mode/source_anchor+node_role+ext 视图;#20 rev 乐观锁(zf_rev_bump);#21 v3 授权整改
-- #22 pending_links.extra+fn_link_create;#23 v2 附件;#24 confidence+fn_link_delete;#25 fn_block_source_set;#26 bookmark_set;#27 关联三视图;#28 material_update(未执);#29 project_field_*(未执);#30/31 未执(b114 已接线);#32 node_move/copy/merge(未执,降级);#33 未执(标签父级);#35 version_tombstones+fn_version_delete;#36 type_dict+fn_type_*;#37 fn_material_split 四参;#38 fn_test_age_pending_item(未执);#39 fn_material_delete;#40 fn_pending_reopen 原子回滚(_bak40);#41 review_summary+ext 视图+summary_set
+- #22 pending_links.extra+fn_link_create;#23 v2 附件;#24 confidence+fn_link_delete;#25 fn_block_source_set;#26 bookmark_set;#27 关联三视图;#28 material_update(未执);#29 project_field_*(未执);#30/31 未执(b114 已接线);#32 node_move/copy/merge(未执,降级);#33 未执(标签父级);#35 version_tombstones+fn_version_delete;#36 type_dict+fn_type_*;#37 fn_material_split 四参;#38 fn_test_age_pending_item(未执);#39 fn_material_delete;#40 fn_pending_reopen 原子回滚(_bak40);#41 review_summary+ext 视图+summary_set;#42 校正批(审计键 sql42_report/applied_at/backup,明细以 config 为准);#43 fn_version_list 窗口确定性排序(批235 草稿,待总调度执行,schema 4.24→4.25)
 
 ## 四、排错手册
 
@@ -301,6 +301,9 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-220 存量根因:api.js createVersion 硬编码 p_kind:'manual',「自动快照（导入后）」24 行 kind 误落 manual→kindOf() 显示归一+wrapCreateVersion 写侧纠偏(label 命中改走 API.call p_kind:'auto'),不动存量数据
 - BUG-217 口径:pre-delete 快照计入「全部」但无 chip 承载→chips 五枚(全部/手动/自动/里程碑/其他),pre-delete 归「其他」;对账口径=全部=手动+自动+里程碑+其他
 - BUG-194(批217 收口):排序事件连记(sortIndex 连写)只在 it18 paintFeed 去重,快照页流水两视图裸显重复→b75 paintAll/b205 universeAll 统一显示侧去重(同对象 object_id+相邻 ±10s+changed 仅 sortIndex 连记,保留首条;不改库、不改事件源);计数与操作条随去重口径(uniCount)
+- BUG-239(批235,2026-12-14)窗口挤出计数:根因不是「并列秒 tie 组跨界」,而是 fn_version_list 旧实现(≤schema 4.24)边界不是 `limit N`,而是「offset greatest(p_limit-2,0) 那一行的 created_at >= 谓词 + 排序只有 created_at desc、无 id 次序键」→ 恒回 p_limit-1 条(产库实测 50→49、51→50、52→51、100→99、500→273,缺的总是第 L 行;L=1/2 例外)。满窗(50)新增 1 条时新旧窗口同为 50、旧函数各少 1 行→实际挤掉 2 条旧行(1 条 auto 被新 manual 顶替 + off-by-one 再挤 1 条)=「全部 50→49、自动 45→43」。**并列秒不是根因**:当前 273 行无完全相同 created_at 组,QA 看到的「同秒 5 行」微秒不同(22:15:27.579996/.599904 等)
+- BUG-239 修法双侧:a) SQL #43(草稿,见批235 交付评论待总调度执行)=`order by created_at desc, id desc limit greatest(coalesce(p_limit,50),1)`,重新 create or replace 并保留 tombstone 过滤(fn_version_retention_get total274/active273,列表必须仍回 273,别把软删行放回);b) api.js `versions()` 改取 `p_limit=n+1` 再本地 `slice(0,n)`——旧实现恰好补齐 n 条、新实现多取 1 条同样截成 n 条,迁移期即修;c) b103 chips 四类外一律归「其他」(全部=分项和恒成立)、renderWinHint 用 fn_version_retention_get 的 active 与 loaded 比较判窗口态(不再只看 loaded>=50),off-by-one 态也不退回「共 49 条」;模块筛选(b74 state.snapFilter 非空)不参与 active 判定(active 是全库口径)
+- BUG-239 回归锚点:`tests/smoke/bug239.cjs`(零配置、只读;合成 50 张卡断言「全部50/手动2/自动44/其他4」与口径提示在场;含 off-by-one 49 条态断言);线上复测=满窗保存 1 条手动快照→刷新→chips 对账(基线 50=手动1+自动45+里程碑0+其他4,新增后 50=手动2+自动44+其他4)
 
 ## 七、工程实践:一次通过率纪律
 
