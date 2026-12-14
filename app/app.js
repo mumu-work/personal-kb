@@ -6223,20 +6223,65 @@
     });
   }
 
-  /* ---- BUG-059：快照按钮改走 fn_create_version，落库后按真实条目重渲染 ---- */
+  /* ---- BUG-059：快照按钮改走 fn_create_version，落库后按真实条目重渲染 ----
+     BUG-242（严重，批244 修复）：三个入口（模块页 #page-module / 节点页 #page-knowledge / 快照页
+     #page-snapshots）共用本处理器，旧实现落库后复位 q('[data-save-snapshot]')——只命中文档序第一个
+     （模块页那颗），点快照页按钮的这一次永不复位，按钮恒停 disabled+aria-busy(opacity .45)，
+     disabled 又吞掉后续 click，用户既存不了第二份快照也拿不到任何原因。修法三条：
+       ① snapBusySet(el) 按「本次点击的 el ∪ 全部同选择器按钮」批量置/复位，复位不再靠文档序猜；
+       ② finish() 幂等，成功/失败/抛错/超时四条分支都必然复位一次（不再依赖 afterWrite 链的收尾 then）；
+       ③ 30s 写超时兜底：复位 + 明示「可能已落库，请刷新确认；按钮已恢复可重试」，
+          并用 title + 复点 toast 给出「正在保存」的原因，消除「不可用又无提示」。 */
+  var SNAP_WRITE_TIMEOUT_MS = 30000;
+  function snapBusySet(el, on) {
+    var list = el ? [el] : [];
+    qa('[data-save-snapshot]').forEach(function (b) { if (list.indexOf(b) < 0) list.push(b); });
+    list.forEach(function (b) {
+      if (!b) return;
+      if (on) {
+        b.disabled = true;
+        b.setAttribute('aria-busy', 'true');
+        b.setAttribute('title', '正在保存上一份快照…（完成或超时后自动恢复）');
+      } else {
+        b.disabled = false;
+        b.removeAttribute('aria-busy');
+        b.removeAttribute('title');
+      }
+    });
+  }
   function zoSaveSnapshot(el) {
-    if (zoBusy.snap) return;
+    if (zoBusy.snap) { toast('上一份快照还在保存中，请稍候再试（通常 1–3 秒；若长时间不变，刷新页面即可恢复按钮）'); return; }
     zoBusy.snap = 1;
-    if (el) { el.disabled = true; el.setAttribute('aria-busy', 'true'); }
-    API.createVersion('进度快照', false).then(function (r) {
+    snapBusySet(el, true);
+    var finished = false;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      zoBusy.snap = 0;
+      snapBusySet(el, false);
+    }
+    var guard = setTimeout(function () {
+      if (finished) return;
+      finish();
+      toast('快照保存超时（' + (SNAP_WRITE_TIMEOUT_MS / 1000) + ' 秒无响应）——写入可能已完成，请刷新页面确认；按钮已恢复，可再点一次重试');
+    }, SNAP_WRITE_TIMEOUT_MS);
+    Promise.resolve().then(function () {
+      return API.createVersion('进度快照', false);
+    }).then(function (r) {
       var id = r && (r.id || (r.version && r.version.id));
       if (r && r.ok === false) throw new Error(r.message || '服务端未返回版本记录');
-      return afterWrite('进度快照已落库' + (id ? '（版本 ' + String(id).slice(0, 8) + '）' : ''))(r);
-    }).catch(function (e) {
-      toast('快照保存失败：' + ((e && e.message) || e));
-    }).then(function () {
-      zoBusy.snap = 0;
-      var b = q('[data-save-snapshot]'); if (b) { b.disabled = false; b.removeAttribute('aria-busy'); }
+      clearTimeout(guard);
+      finish();   /* 落库即复位：刷新/重绘时长不再占用 busy 态 */
+      toast('进度快照已落库' + (id ? '（版本 ' + String(id).slice(0, 8) + '）' : ''));
+      return Promise.resolve(loadAll()).then(function () { renderAll(); });
+    }).then(null, function (e) {
+      if (finished) {   /* 已超时复位：写入本身没报错，只是重绘失败，补一句可见提示 */
+        toast('快照已落库，但页面刷新失败：' + ((e && e.message) || e) + '（刷新页面即可看到最新快照）');
+        return;
+      }
+      clearTimeout(guard);
+      finish();
+      toast('快照保存失败：' + ((e && e.message) || e) + '（按钮已恢复，可重试）');
     });
   }
 
