@@ -314,6 +314,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-239(批235,2026-12-14)窗口挤出计数:根因不是「并列秒 tie 组跨界」,而是 fn_version_list 旧实现(≤schema 4.24)边界不是 `limit N`,而是「offset greatest(p_limit-2,0) 那一行的 created_at >= 谓词 + 排序只有 created_at desc、无 id 次序键」→ 恒回 p_limit-1 条(产库实测 50→49、51→50、52→51、100→99、500→273,缺的总是第 L 行;L=1/2 例外)。满窗(50)新增 1 条时新旧窗口同为 50、旧函数各少 1 行→实际挤掉 2 条旧行(1 条 auto 被新 manual 顶替 + off-by-one 再挤 1 条)=「全部 50→49、自动 45→43」。**并列秒不是根因**:当前 273 行无完全相同 created_at 组,QA 看到的「同秒 5 行」微秒不同(22:15:27.579996/.599904 等)
 - BUG-239 修法双侧:a) SQL #43(草稿,见批235 交付评论待总调度执行)=`order by created_at desc, id desc limit greatest(coalesce(p_limit,50),1)`,重新 create or replace 并保留 tombstone 过滤(fn_version_retention_get total274/active273,列表必须仍回 273,别把软删行放回);b) api.js `versions()` 改取 `p_limit=n+1` 再本地 `slice(0,n)`——旧实现恰好补齐 n 条、新实现多取 1 条同样截成 n 条,迁移期即修;c) b103 chips 四类外一律归「其他」(全部=分项和恒成立)、renderWinHint 用 fn_version_retention_get 的 active 与 loaded 比较判窗口态(不再只看 loaded>=50),off-by-one 态也不退回「共 49 条」;模块筛选(b74 state.snapFilter 非空)不参与 active 判定(active 是全库口径)
 - BUG-239 回归锚点:`tests/smoke/bug239.cjs`(零配置、只读;合成 50 张卡断言「全部50/手动2/自动44/其他4」与口径提示在场;含 off-by-one 49 条态断言);线上复测=满窗保存 1 条手动快照→刷新→chips 对账(基线 50=手动1+自动45+里程碑0+其他4,新增后 50=手动2+自动44+其他4)
+- BUG-239 冒烟口径(批235 实测):`ZF_MOD.ready` 在解锁后仍处于模块注入期,单点采样会误判「未就绪」——断言须用限定等待(现为 60s);线上复测时点(2026-12-14)产库 fn_version_retention_get active=274/total=275/tombstoned=1,窗口 50 条=手动4/自动42/其他4(原始 kind 手动15/自动31/pre-delete4,经 BUG-220 归口),即旧 SQL 未执行前后前端 api.versions(50) 经 p_limit=51 仍回满 50;SQL #43 执行后 p_limit 直接回 N 条,chips 数字不变
 
 ## 七、工程实践:一次通过率纪律
 
