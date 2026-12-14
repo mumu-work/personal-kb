@@ -23,10 +23,19 @@
  *  - ZO_M7（面试数据）在 app.js 闭包内、外部不可达；观测口用 DOM + window.ZF_M7._state
  *    （mod-b133 同款）。
  *  - 非 2xx RPC 白名单：历史固有 3 项（fn_node_bookmark_set 400 / fn_link_delete 400 /
- *    fn_type_keys 404，见 DEV_HANDBOOK §8.3）+ 缺 SQL 时的故意降级探测 9 项
+ *    fn_type_keys 404，见 DEV_HANDBOOK §8.3）+ 「缺 SQL 降级」的故意探测 11 项
  *    （mod-b91 probeAll：fn_node_move/copy/merge；mod-m6x：fn_project_deliverable_upsert/
  *    fn_project_blind_list；mod-it21：fn_block_copy/relocate；mod-it20：fn_block_source_set；
- *    mod-b94：fn_tag_parent_set）。探测用 null 参数/干跑，失败即降级，属设计内行为。
+ *    mod-b94：fn_tag_parent_set；mod-b103：fn_version_retention_get；mod-b112：fn_material_delete）。
+ *    探测用 null 参数/干跑，失败即降级，属设计内行为。
+ *  - 批233 订正（ERRGUARD-2）：探测函数的返回码随「SQL 是否已执行」两态——
+ *    函数缺失 → 404 PGRST202（Could not find the function …）；函数已存在但探测传空参 →
+ *    400 P0001（函数自身的「p_node 必填」类校验，校验先于写入，零副作用）。
+ *    SQL #30（fn_project_deliverable_upsert）/#32（fn_node_move/copy/merge）落地后，
+ *    这 4 项的探测码由 404 变 400，属**数据库状态变化**而非前端加载时序变化：
+ *    未登录时同 4 个函数返回 401 42501「permission denied for function fn_node_move」，
+ *    不存在的负控函数仍返回 404 PGRST202——旁证函数已存在，且加载顺序不可能改变该码。
+ *    故这 4 项白名单同时接受 404（未执行 SQL 的库）与 400（已执行 SQL 的库）。
  */
 'use strict';
 
@@ -379,15 +388,20 @@ function check(mod, id, name, cond, detail) {
        探测失败是设计内行为（返回降级态），不是新缺陷。白名单外的任何非 2xx 都要当新线索查。 */
     const WHITELIST = {
       'fn_node_bookmark_set:400': 1, 'fn_link_delete:400': 1, 'fn_type_keys:404': 1,
-      'fn_node_move:404': 1, 'fn_node_copy:404': 1, 'fn_node_merge:404': 1,
-      'fn_project_deliverable_upsert:404': 1, 'fn_project_blind_list:404': 1,
+      /* 批233：以下 4 项「探测码双收」——404=函数缺失（SQL 未执行的库，PGRST202）；
+         400=P0001 空参必填（SQL #30/#32 已执行的库，函数自身校验，零副作用）。 */
+      'fn_node_move:404': 1, 'fn_node_move:400': 1,
+      'fn_node_copy:404': 1, 'fn_node_copy:400': 1,
+      'fn_node_merge:404': 1, 'fn_node_merge:400': 1,
+      'fn_project_deliverable_upsert:404': 1, 'fn_project_deliverable_upsert:400': 1,
+      'fn_project_blind_list:404': 1,
       'fn_block_copy:400': 1, 'fn_block_relocate:400': 1, 'fn_block_source_set:400': 1,
       'fn_tag_parent_set:400': 1,
       'fn_version_retention_get:404': 1, /* mod-b103：SQL #35 未执行 → 版本保留规则置灰降级 */
       'fn_material_delete:404': 1        /* mod-b112：批次111 契约未交付 → 资料删除置灰降级 */
     };
     const bad = rpc.filter(c => c.status >= 400 && !WHITELIST[c.fn + ':' + c.status]);
-    check('ERRGUARD', 2, 'RPC 非 2xx 白名单外为零（白名单=历史固有3项+缺SQL降级探测11项，见脚本内注释）',
+    check('ERRGUARD', 2, 'RPC 非 2xx 白名单外为零（白名单=历史固有3项+降级探测11项/15条目，4项404与400双码，见脚本内注释）',
       bad.length === 0, JSON.stringify(bad.slice(0, 8)) + ' total_rpc=' + rpc.length);
 
   } catch (e) {

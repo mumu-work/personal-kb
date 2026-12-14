@@ -146,7 +146,7 @@
 - **BUG-076（严重）**：编辑未保存切节点，内容静默消失全程零提示。
 - **BUG-077（一般）**：`.block-actions` 恒 opacity .68 非「移入出现」；六动作写死无动作表，启用态组合不全。
 - **BUG-212（一般）**：来源分区条目级删除三类故障注入（403 权限/404 函数缺失/网络 Failed to fetch）——删除失败路径的提示与数据一致性是固定复测项。
-- **缺 SQL 族（降级）**：`fn_node_move`/`fn_node_copy`/`fn_node_merge` 产库 404 PGRST202（SQL #32 未执行），mod-b91 按三态闸门降级：入口可交互、确认置灰「待后台更新后可用」。测试判据：降级态弹窗可开、表单可选、确认键置灰带原因，不得报错。
+- **缺 SQL 族的降级/就绪两态（批233 订正）**：`fn_node_move`/`fn_node_copy`/`fn_node_merge` 的探测码由「SQL #32 是否已执行」决定——未执行时产库 404 PGRST202，执行后为 **400 P0001（函数自身「p_node 必填」校验）**。SQL #30/#32 已于 2026-12-14 落地，现状为 400＝**就绪态**，mod-b91 probeAll 判非缺失即 `probe=true`，闸门开启、确认键可用。测试判据改为：<br>① 就绪态（当前）：移动/复制/合并不弹降级横幅，确认键可点，真实写库应成功并留痕；<br>② 降级态（未执行 SQL 的库/回滚环境）：入口可交互、确认置灰「待后台更新后可用」，不得报错。<br>判态口径：`ZF_B91.state.probe.move/copy/merge`（true 就绪 / false 降级 / null 未探测）。
 
 ### 夹具与对账
 
@@ -184,7 +184,7 @@
 
 ### 夹具与对账
 
-- 项目夹具带前缀名；项目删除走 `fn_project_*` 既有链路（`fn_project_deliverable_upsert`/`fn_project_blind_list` 当前 404 降级属预期，见 §十一白名单）。
+- 项目夹具带前缀名；项目删除走 `fn_project_*` 既有链路（`fn_project_deliverable_upsert`/`fn_project_blind_list` 已随 SQL #30 落地：产库实测 upsert 空参 400 P0001、blind_list 200，不再是 404 降级，见 §十一白名单）。
 - 对账：`v_projects` 行数；详情页字段回读（两日期必填闸门：mod-m6 `fn_project_field_upsert`）。
 
 ---
@@ -442,7 +442,7 @@ node tests/smoke/smoke.cjs
 以下非 2xx 是**设计内的降级探测**（源码可溯），不是缺陷：
 
 - 历史固有 3 项（DEV_HANDBOOK §8.3 干净基线实测）：`fn_node_bookmark_set:400`、`fn_link_delete:400`、`fn_type_keys:404`。
-- 缺 SQL 降级探测 11 项：`fn_node_move/copy/merge:404`（mod-b91 probeAll，SQL #32）；`fn_project_deliverable_upsert:404`、`fn_project_blind_list:404`（mod-m6x）；`fn_block_copy:400`、`fn_block_relocate:400`（mod-it21）、`fn_block_source_set:400`（mod-it20）；`fn_tag_parent_set:400`（mod-b94）；`fn_version_retention_get:404`（mod-b103，SQL #35）；`fn_material_delete:404`（mod-b112，批次111 契约）。
+- 缺 SQL 降级探测 11 项（批233 订正后共 15 条目）：<br>`fn_node_move/copy/merge`（mod-b91 probeAll，SQL #32）与 `fn_project_deliverable_upsert`（mod-m6x，SQL #30）**404/400 双收**——404=函数缺失 PGRST202、400=P0001 空参必填（函数已存在）；<br>`fn_project_blind_list:404`（mod-m6x，SQL 已落地后实测已转 200，条目留作回滚环境兜底）；`fn_block_copy:400`、`fn_block_relocate:400`（mod-it21）、`fn_block_source_set:400`（mod-it20）；`fn_tag_parent_set:400`（mod-b94）；`fn_version_retention_get:404`（mod-b103，SQL #35）；`fn_material_delete:404`（mod-b112，批次111 契约）。<br>**判码口径（批233 实证）**：未登录 anon 调这 4 个既有函数返回 `401 42501 permission denied for function <fn>`，调不存在函数返回 `404 PGRST202 Could not find the function …`——即 400 只会出现在「函数存在且被自身参数校验拒」的场景，与前端加载时序无关。
 
 **白名单外的任何非 2xx 都是新线索**，必须查源码定位后二选一：确属新降级探测 → 带源码出处扩白名单；否则按缺陷流程上报。
 
