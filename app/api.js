@@ -44,6 +44,23 @@
 
   function list(r) { return (r && r.items) || []; }
 
+  /* BUG-241（批次242）：快照窗口的墓碑计数。fn_version_list 旧实现先按 p_limit 取行再排除软删快照，
+     墓碑（fn_version_delete 留下的 tombstone）白占窗口位 → versions() 需按此数放大 p_limit。
+     取值来源 fn_version_retention_get 的 tombstoned（SQL #35 起才有）；缺 SQL/401/网络失败一律退 0，
+     即回到 BUG-239 的 n+1 兜底。只合并同一时刻的并发调用、不缓存跨批次结果（删除/回滚后立即刷新即正确）。 */
+  var versionTombPending = null;
+  function versionTombstones() {
+    if (versionTombPending) return versionTombPending;
+    versionTombPending = call('fn_version_retention_get', {}).then(function (r) {
+      var t = Number(r && r.tombstoned);
+      return (isFinite(t) && t > 0) ? Math.floor(t) : 0;
+    }, function () { return 0; }).then(function (t) {
+      versionTombPending = null;
+      return t;
+    });
+    return versionTombPending;
+  }
+
   var API = {
     /* ---------- 会话 ---------- */
     session: function () { return SB.session; },
@@ -125,9 +142,18 @@
       /* BUG-239（批次235）：fn_version_list 旧实现（schema 4.24 及以前）窗口边界用「offset p_limit-2 的
          created_at >= 谓词 + 无 id 次序键」，实际只回 p_limit-1 条（产库实测 50→49 / 51→50 / 100→99），
          满窗时新增 1 条会挤掉 2 条旧行。此处多取 1 条再本地截断：旧实现恰好补齐 n 条，SQL #43 修正后
-         返回 n+1 条、截断同样得到 n 条，两态行为一致（详见 docs/DEV_HANDBOOK.md BUG-239 条目）。 */
-      return call('fn_version_list', { p_limit: n + 1, p_module: moduleId || null })
-        .then(function (r) { return ((r && r.items) || []).slice(0, n); });
+         返回 n+1 条、截断同样得到 n 条，两态行为一致（详见 docs/DEV_HANDBOOK.md BUG-239 条目）。
+         BUG-241（批次242）：旧函数先按 p_limit 取行、再排除软删墓碑，墓碑白占窗口位——产库实测
+         （2026-12-14，tombstoned=4）p_limit 50→46 / 51→47 / 52→48 / 54→50 / 60→56，窗口恒为 N-墓碑数。
+         故 p_limit 按 fn_version_retention_get 的 tombstoned 动态放大（n+1+tombstones），本地再 slice(0,n)：
+           · 旧函数：raw=p_limit-1，剔窗内 k(≤t) 条墓碑 ⇒ n+1+t-1-k ≥ n，k=t 时恰好 n；
+           · SQL #43 新函数（先排除墓碑再 limit）：回 min(p_limit,active) ≥ n，截断同样 n；
+         墓碑数取不到（SQL #35 未执行 / 401 / 网络失败）退 0 ⇒ 等价 BUG-239 的 n+1 兜底，不回归。 */
+      return versionTombstones().then(function (tomb) {
+        var p = n + 1 + (tomb > 0 ? tomb : 0);
+        return call('fn_version_list', { p_limit: p, p_module: moduleId || null })
+          .then(function (r) { return ((r && r.items) || []).slice(0, n); });
+      });
     },
     versionScope: function (id, moduleId) {
       return call('fn_version_scope', { p_version: id, p_module: moduleId || null });
