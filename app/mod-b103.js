@@ -34,9 +34,7 @@
     rule: null,         /* fn_version_retention_get 结果 {keep,total,active,tombstoned,milestones} */
     kindFilter: '',     /* '' 全部 / 'manual' 手动 / 'auto' 自动 / 'mile' 里程碑 / 'other' 其他（BUG-217） */
     busy: false,
-    winLoaded: 0,       /* BUG-219：当前已加载窗口条数（渲染卡片计数） */
-    winTotal: null,     /* BUG-219：fn_version_list total（库内全量，与窗口无关） */
-    winBusy: false
+    winLoaded: 0        /* BUG-219：当前已加载窗口条数（渲染卡片计数） */
   };
 
   function q(s, r) { return (r || document).querySelector(s); }
@@ -270,31 +268,25 @@
     } else if (emptyNote && emptyNote.parentNode) {
       emptyNote.parentNode.removeChild(emptyNote);
     }
-    /* BUG-219：窗口口径提示（库内全量 total 经 fn_version_list 另取，与窗口无关） */
+    /* BUG-219：窗口口径提示（库内全量前端不可得，见 renderWinHint 注） */
     state.winLoaded = total;
     renderWinHint();
   }
 
   /* BUG-219：「全部 50 不增、自动 38→37」是 fn_version_list p_limit=50 窗口效应——新增把最旧一条
      挤出已加载窗口，库内并未裁剪（产库无任何删除路径：删除类 RPC 均 PGRST202、无 tombstones）。
-     此处把「已加载窗口 / 库内全量」两个口径并排标出，避免把窗口效应误读为无规则裁剪。 */
+     注：fn_version_list 无 total 字段（返回 {count,items,module}，count=当页条数），versions/v_versions
+     直读 401，库内全量前端不可得——故窗口满（loaded>=WIN_CAP）时挂静态口径文案，不标库内总数。 */
+  var WIN_CAP = 50; /* 与 api.js versions() 的 p_limit=50 一致 */
   function renderWinHint() {
     var el = q('#zfB103Win');
     if (!el) return;
     var loaded = state.winLoaded || 0;
     if (!loaded) { el.textContent = ''; return; }
-    if (state.winTotal != null && state.winTotal > loaded) {
-      el.textContent = '本窗口为最近 ' + loaded + ' 条 · 库内共 ' + state.winTotal + ' 条';
+    if (loaded >= WIN_CAP) {
+      el.textContent = '本窗口仅显示库内最近 ' + WIN_CAP + ' 条 · 新增会把最旧的挤出窗口显示，库内数据不丢';
     } else {
       el.textContent = '共 ' + loaded + ' 条';
-    }
-    if (state.winTotal == null && !state.winBusy) {
-      state.winBusy = true;
-      /* fn_version_list 的 total 恒为库内全量（与窗口无关）；API.versions 只回 items，须走底层 call 拿 total */
-      A().API.call('fn_version_list', { p_limit: 1, p_module: null }).then(function (r) {
-        state.winBusy = false;
-        if (r && typeof r.total === 'number') { state.winTotal = r.total; renderWinHint(); }
-      }, function () { state.winBusy = false; });
     }
   }
 

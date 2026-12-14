@@ -292,8 +292,8 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 快照治理(b103 族,批217):
 
 - ZM.api.current 是对象不是函数(app.js 装配 `current: current`,当函数调用 TypeError 被 try/catch 静默吞掉→自动打标这类依赖会无声失效);取模块上下文还须防 stale:current.moduleId 离开模块页不清空→moduleCtxId() 双重闸(值非空 + #page-module/#page-knowledge 带 active 类)
-- API.versions() 只回 items(api.js list() 剥掉 total)→要 fn_version_list 总数须 `API.call('fn_version_list',{p_limit:1,p_module:null})` 直读 r.total
-- BUG-219 定性:fn_version_list 50 条窗口工件非裁剪——新增手动把最旧自动挤出窗口(全部恒 50、自动减 1),库内无删除路径;口径提示 #zfB103Win(已加载 N/库内共 M)防再误判
+- fn_version_list 无 total 字段(批217 产库实测:返回 {count,items,module},count=当页条数;versions/v_versions 直读 401)→库内全量前端不可得,凡需「库内总数」一律走静态口径文案,别发明取数路径
+- BUG-219 定性:fn_version_list 50 条窗口工件非裁剪——新增手动把最旧自动挤出窗口(全部恒 50、自动减 1),库内无删除路径;#zfB103Win 满窗挂「本窗口仅显示库内最近 50 条…」防再误判
 - BUG-220 存量根因:api.js createVersion 硬编码 p_kind:'manual',「自动快照（导入后）」24 行 kind 误落 manual→kindOf() 显示归一+wrapCreateVersion 写侧纠偏(label 命中改走 API.call p_kind:'auto'),不动存量数据
 - BUG-217 口径:pre-delete 快照计入「全部」但无 chip 承载→chips 五枚(全部/手动/自动/里程碑/其他),pre-delete 归「其他」;对账口径=全部=手动+自动+里程碑+其他
 - BUG-194(批217 收口):排序事件连记(sortIndex 连写)只在 it18 paintFeed 去重,快照页流水两视图裸显重复→b75 paintAll/b205 universeAll 统一显示侧去重(同对象 object_id+相邻 ±10s+changed 仅 sortIndex 连记,保留首条;不改库、不改事件源);计数与操作条随去重口径(uniCount)

@@ -88,9 +88,10 @@ const RPCS = {
   fn_interview_search: { total: 0, items: [] }, fn_relation_repairs: { items: [] },
   fn_attachment_list: { total: 0, items: [] }, fn_tag_list: { total: 0, zeroUse: 0, items: [] },
   fn_project_blind_list: { items: [], total: 0 },
-  fn_version_list: (args) => { /* total 恒为库内全量（BUG-219 口径提示依赖）；窗口按 p_limit 切片 */
+  fn_version_list: (args) => { /* 真实返回形态 {count,items,module} 无 total（批217 产库实测订正） */
     const n = Math.min(Math.max(Number(args && args.p_limit) || 50, 1), 500);
-    return { items: VERSIONS.slice(0, n), total: 265 };
+    const items = VERSIONS.slice(0, n);
+    return { count: items.length, items, module: null };
   },
   fn_create_version: () => ({ id: 'v217-mock-new', bytes: 100, createdAt: iso(0) }),
   fn_version_scope: () => ({ ok: true })
@@ -217,10 +218,10 @@ const ok = (n, c, d) => { out.push((c ? 'PASS ' : 'FAIL ') + n + (d !== undefine
 
     /* ========== T5 窗口口径提示（BUG-219，区分性） ========== */
     await p.evaluate(() => { const c = document.querySelector('#zfB103Bar .zfB103-chip[data-kind=""]'); if (c) c.click(); });
-    await waitFn(() => { const el = document.querySelector('#zfB103Win'); return el && el.textContent.indexOf('库内共 265 条') >= 0; }, 6000);
+    await waitFn(() => { const el = document.querySelector('#zfB103Win'); return el && el.textContent.trim().length > 0; }, 6000);
     const t5 = await p.evaluate(() => { const el = document.querySelector('#zfB103Win'); return el ? el.textContent.trim() : null; });
-    ok('T5 窗口口径提示：「本窗口为最近 7 条 · 库内共 265 条」（total 经 fn_version_list p_limit=1 另取）',
-      !!(t5 && t5.indexOf('本窗口为最近 7 条') >= 0 && t5.indexOf('库内共 265 条') >= 0), JSON.stringify({ t5 }));
+    ok('T5 窗口口径提示：窗口未满显「共 7 条」（fn_version_list 无 total、库内全量前端不可得→满窗才挂静态口径文案）',
+      t5 === '共 7 条', JSON.stringify({ t5 }));
 
     /* ========== T6 写侧 BUG-220：导入 label 改投 auto（区分性） ========== */
     RPC_CALLS.length = 0;
