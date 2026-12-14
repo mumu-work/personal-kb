@@ -11173,6 +11173,7 @@ window.ZF_M7 = {
     ,'b236'                                     /* 批次二三六（M4 域收口）：①BUG-214 关联枢纽「当前取数节点」指示条+select 直切+「查看该节点」，类型组空但该节点有此类型入边时补「另有 N 条入边见『被引用』组」提示（129b 旁证口径矛盾收口）②BUG-216 关联删除入口三处（[data-rel-id] 行内/节点页卡片/编辑关联弹窗脚）+二次确认+fn_relation_delete（零新 SQL）；it14 同款三通道触发幂等注入 */
  ,'b262'                                     /* 批次二六二（M8-F13 增强）：挂载条目「名称+知识说明」两行展示+点击开详情层（#zfB262Detail）不直接跳转、详情内「在新标签页打开」；上传面板注入说明字段（app.js extDoUpload 落库后模块补写 desc 到 IndexedDB meta）；既有记录无说明显「—」优雅降级、内置项同口径；window 捕获相位拦截 [data-ext-open]（先于 document 捕获分发器）。零新 SQL、零服务端写入 */
     ,'b260'                                     /* 批次二六〇：BUG-253 全局搜索「首搜零结果、清空重搜才出」——①window 捕获相位 IME 组词守卫（isComposing 中间态不进 renderCommand/renderSearch，只搜提交后文本）②ZF_API.search 按来源分桶序号（旧词响应迟到吞掉不覆写新词结果；cmd 桶失败改画「搜索失败…请重试」不冒充「没有匹配结果」）③ZF_API.ivSearch 搜索页链按最近请求词比对（search 已换词、ivSearch 迟到响应吞掉），M7/对比选择器透传；零 SQL，index.html 不动 */
+    ,'b252'                                     /* 批次二五八：BUG-252 待确认域三症状——①乐观确认（RPC 成功即本地移出 D.pending + 统计减一 + 全量计数按真值重画 + 15s/250ms guard 重贴确认态）②误报 toast 兜底（成功窗口内「标记失败：Maximum call stack…」改写为如实提示）③跳转落点锚定（140/420/900/1600ms 定位目标行、展开折叠分组、scrollIntoView 居中 + amber 高亮 2.4s）；体验层只读，零新 SQL、零服务端写入、index.html 不动 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';
