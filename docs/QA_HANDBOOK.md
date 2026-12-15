@@ -252,7 +252,8 @@
 - 非敏感资料的「查看资料」曾是零 handler 假控件（BUG-069）：每个可点按钮都要实测一次真实响应。
 - 资料卡展开态历史上有「切页不清理」行为（BUG-070）：展开→切页→返回是固定路径。
 - `fn_material_add` 无 tags/batch 参数：批次号只能进标题与正文；正文默认脱敏，回看需 `fn_material_reveal`。
-- `fn_material_delete` 当前 404 降级（批次111 契约未交付，mod-b112 置灰）：资料删除按钮置灰属预期。
+- `fn_material_delete` 是**二参** `(p_material, p_confirm)`（BUG-267 实测）：旧版只传 `p_material` → 404 PGRST202 → 「删除」永久置灰（批次111 期间的置灰就是这个签名问题，不是「契约未交付」的历史状态）。探针 `{p_material:null, p_confirm:''}` 回 200 `{already:true}` 即就绪；正式删除 `p_confirm` 必须逐字等于资料标题，传空/传 ID 会被 400 拦下。遇「删除置灰」先看探针是不是二参，再判是不是真降级。
+- **挂载大类面板的「已分组」要查 DOM 实况**（BUG-264）：分组守卫只认 `.zf-b272-ghead` 在位且所有 `.zf-ext-row` 都在 `.zf-b272-group` 内；app.js 整片重绘（extPaint）会把分组容器抹平、数据签名却不变，所以「分组标题行不见了」必须在**冷启动首开**（boot→openExtPanel、数据零变更）复现，走上传/删除等操作路径会被 sig 变化自愈掉。
 
 ### 历史缺陷模式
 
@@ -294,6 +295,7 @@
 - **模板按钮 id 是运行时注入的 `#zf22LoadTplBtn`**（mod-b74 注入），静态页里没有；旧用例里的 `#loadTplBtn` 会永远找不到。
 - 导入「确认导入」必须测连点（400ms 内双点 → 双批次，BUG-053）；按钮即时禁用是验收点。
 - 同模板重复导入要看回执 `skipped` 与内容是否堆砌（BUG-084：指纹曾不参与 append 决策，内容 ×3）。
+- **「二次导入」是独立路径（BUG-258）**：首次导入全走 create 分支，重导入的节点行进 update 分支；旧版 update 分支不登记 tmp 映射 → `[关联]` 行 400 P0001「关联来源节点不存在：<NULL>」。用例必须真跑「导入 → 按批次撤销 → 再导入」三轮，断言第二次回 200 `updated:N`、关联落到**真实既有节点 id**、撤销后逐文件与基线一致（批268 实测 59/59 字节一致）。
 - 导出是「阅读版」而非标准导入模板（BUG-086）：回灌断言以当前实际格式为准，关联丢失是已知历史模式。
 - 导出脱敏只覆盖阅读版通道的历史（BUG-137）：`fn_export(placeholder:true)` 通道要单独验标题脱敏。
 - 「按批次撤销」与「版本回滚」历史上是死按钮/假文案（BUG-007/008）：撤销类用例必须前后比对数据层键值（`customNodes`/`batches`/`nodeUpdates`），不许只看 toast。
@@ -442,7 +444,7 @@ node tests/smoke/smoke.cjs
 以下非 2xx 是**设计内的降级探测**（源码可溯），不是缺陷：
 
 - 历史固有 3 项（DEV_HANDBOOK §8.3 干净基线实测）：`fn_node_bookmark_set:400`、`fn_link_delete:400`、`fn_type_keys:404`。
-- 缺 SQL 降级探测 12 项（批233 订正后共 16 条目；批238 补 `fn_project_field_upsert:404`，批135 挂账）：<br>`fn_node_move/copy/merge`（mod-b91 probeAll，SQL #32）与 `fn_project_deliverable_upsert`（mod-m6x，SQL #30）**404/400 双收**——404=函数缺失 PGRST202、400=P0001 空参必填（函数已存在）；<br>`fn_project_blind_list:404`（mod-m6x，SQL 已落地后实测已转 200，条目留作回滚环境兜底）；`fn_block_copy:400`、`fn_block_relocate:400`（mod-it21）、`fn_block_source_set:400`（mod-it20）；`fn_tag_parent_set:400`（mod-b94）；`fn_version_retention_get:404`（mod-b103，SQL #35）；`fn_material_delete:404`（mod-b112，批次111 契约）；`fn_project_field_upsert:404`（api.js `projectFieldUpsert`，批135 待办挂账，批238 补入）。<br>**判码口径（批233 实证）**：未登录 anon 调这 4 个既有函数返回 `401 42501 permission denied for function <fn>`，调不存在函数返回 `404 PGRST202 Could not find the function …`——即 400 只会出现在「函数存在且被自身参数校验拒」的场景，与前端加载时序无关。
+- 缺 SQL 降级探测 12 项（批233 订正后共 16 条目；批238 补 `fn_project_field_upsert:404`，批135 挂账）：<br>`fn_node_move/copy/merge`（mod-b91 probeAll，SQL #32）与 `fn_project_deliverable_upsert`（mod-m6x，SQL #30）**404/400 双收**——404=函数缺失 PGRST202、400=P0001 空参必填（函数已存在）；<br>`fn_project_blind_list:404`（mod-m6x，SQL 已落地后实测已转 200，条目留作回滚环境兜底）；`fn_block_copy:400`、`fn_block_relocate:400`（mod-it21）、`fn_block_source_set:400`（mod-it20）；`fn_tag_parent_set:400`（mod-b94）；`fn_version_retention_get:404`（mod-b103，SQL #35）；`fn_material_delete:404`（mod-b112；**BUG-267 已断为二参签名问题**，非「批次111 契约未交付」，探针与修法见 M8 已知坑）；`fn_project_field_upsert:404`（api.js `projectFieldUpsert`，批135 待办挂账，批238 补入）。<br>**判码口径（批233 实证）**：未登录 anon 调这 4 个既有函数返回 `401 42501 permission denied for function <fn>`，调不存在函数返回 `404 PGRST202 Could not find the function …`——即 400 只会出现在「函数存在且被自身参数校验拒」的场景，与前端加载时序无关。
 
 **白名单外的任何非 2xx 都是新线索**，必须查源码定位后二选一：确属新降级探测 → 带源码出处扩白名单；否则按缺陷流程上报。
 
@@ -519,6 +521,36 @@ node tests/smoke/smoke.cjs
 
 ---
 
+### 6. 挂载大类面板「已分组」判定——查 DOM 实况，且必须用冷启动路径复现（BUG-264）
+
+- **现象**：挂载面板（M8-F13）关闭再打开，分组标题行不渲染、条目退回平铺；刷新整页后首次打开也可能直接没有分组行。间歇性：3 次打开复现 2 次。
+- **正确口径**：守卫只认 DOM 实况——`.zf-b272-ghead` 在位**且**所有 `.zf-ext-row` 都包在 `.zf-b272-group` 里，才算「已分组」；只比对数据签名（`sig` + `data-b272-grouped='1'`）不算。
+- **失败判据**：用「数据未变的冷启动路径」（boot → 打开面板，零上传/零删除）判红绿；走操作路径时数据变更会换 sig 绕过坏守卫，观察不到缺陷。红控基线必须取修复前的 commit。
+
+### 7. 合并弹窗的「自动选中」与冲突文案主体——禁选项不带 selected 就会被浏览器替你选（BUG-262/263）
+
+- **现象**：合并弹窗保留方（keep）的第 0 个选项是 `<option value="" disabled>` 但没有 `selected`，浏览器自动选中第一条**可用**选项 → 用户没动下拉、直接点确定就把节点合进了第一个候选（首轮实测把 B149源 合进 B149待连接宿主、4 类资产全部过户）。
+- **正确口径**：占位项必须 `disabled + selected`；合并方向摘要（`paintMergeSummary`）里的主体必须是「被合并方」，冲突 toast 的 `rev` 取自 source（BUG-263 曾把主体写成「保留方已被他人修改」，而保留方零写入）。
+- **失败判据**：打开弹窗后**先读下拉当前值**（应为空占位），再点确定；未动下拉即执行成功 = FAIL。冲突场景断言 toast 主体与被合并方一致，且关闭再打开后选择（`S.mergeKeep`）仍保留。
+
+### 8. 复制预检「三态」——空参 400 只说明函数在，不代表写路径可用（BUG-266）
+
+- **口径**：`fn_node_copy` 是 5 参 `(p_node, p_target_parent, p_mode, p_renames, p_dry_run)`，**函数体内无 `p_expect_rev`**；旧前端多传第 6 参 → 404 PGRST202。三种探测必须分开打：五参全 null → 400 P0001「p_node 必填」（函数在）；真实节点 `p_dry_run=true` → SQL #46 执行前必为 **400 21000「DELETE requires a WHERE clause」**（关闸态），执行后应为 200 计划；6 参 → 404。
+- **正确做法**：开复制弹窗后断言 `ZF_B91.state.probe.copy === true` **且** `probeWhy.copy === 'ready'`，并且真的拿到 dry-run 计划；只看「没有 404」就点确定，是把「假就绪」当就绪。
+- **失败判据**：`{}` 空对象探测回 404 被判「缺 SQL」、或真实节点预检 400 21000 被判「函数不存在」——两者都是判据错误；写库后落点数为 0 才是真 FAIL。
+
+### 9. 同模板二次导入——`[关联]` 行不许 400「关联来源节点不存在」（BUG-258）
+
+- **口径**：tmp 是导入计划跨段寻址的唯一键；create 分支登记、update 分支也必须用 `targetId` 回登（SQL #45，4.26→4.27 已执行）。重导入的节点行是 `mode='update'`，它不新建节点，所以关联段只能靠回登的映射反查既有节点。
+- **正确做法**：三轮走完 create → update → undo：首轮 200 全新建；第二轮 200 `updated:N`、`created:0`；撤销后 `v_nodes` / `v_blocks` 与基线逐项一致（含关联三元组）。
+- **失败判据**：第二轮出现 400 P0001「关联来源节点不存在」= SQL #45 未执行或函数体被回滚；`updated` 为 0 但回执称成功 = 判据假绿。关联落到**新建占位**而不是既有节点 id，同样 FAIL。
+
+### 10. 加载期窗口的三层判据——占位 / 慢提示 / 挂起横幅，阈值不可当「挂起」结论（BUG-250/251/256/265/269）
+
+- **三层各管一段**：快照页 `zfb256-loading` 占位（BUG-250/251）→ 占位注入后 10s 换副文案「网络较慢或服务暂不可用」（BUG-256，hook `ZF_B256_SLOW_MS`）→ 模块加载器 30s 未到齐报 `console.error` + 页顶 `#zfModSlowBanner`（BUG-265，hook `ZF_MOD_SLOW_MS`）。
+- **正确做法**：三层都用 hook 把阈值压到 3s 内取证，断言「占位 → 副文案 → 横幅」各自出现与退场；**判真挂起必须扣住单个模块请求（HOLD 不响应）**，不能靠「等过 30s 没到齐」——冷启动实测 25.2s / 38.9s，后者本就越线（BUG-269 已判为阈值校准问题、决策暂缓，不改默认值）。
+- **失败判据**：加载窗内提前露出原生空态（「尚无快照」/「全部 0」/「—」）= BUG-250/251 回归；横幅计数当实时进度用（「49/51」而 done=4）= 判据错误；用默认 30s 越线直接记「挂起」= 假红。
+
 ## 附、测试点快速定位表（镜像 DEV_HANDBOOK 附A，测试视角）
 
 | 模块 | 入口选择器 | 可观测探针/状态 | 主体文件 |
@@ -534,5 +566,9 @@ node tests/smoke/smoke.cjs
 | 快照窗口（M5） | `#page-snapshots`、`#zfB103Bar .zfB103-chip`、`#snapshotList .snapshot-card` | `ZF_B103.state`（`winLoaded`/`kindFilter`/`rule`）、`#zfB103Win`、`#zfB103Hint` | app.js `renderSnapshots`、mod-b103 `applyKindFilter`/`renderWinHint` |
 | 收件箱撤回 | `#zfB76Ledger`、`#zfB76LedgerList .zf-b76-lg-row`、`[data-b76-act="undo"]` | 撤回后 badge「已撤回」；`v_events?object_type=eq.pending` 对账 | mod-b76 `ensureLedger`/`renderLedger` |
 | 搜索·面试问答桶 | `#page-search`、`.zf-search-group`（`.zf-sg-name`/`.zf-sg-count`） | `api.ivSearch()` 返回 `{items,total,limit,offset}` | app.js `renderSearch` 合并分支、mod-b77、RPC `fn_interview_search` |
+| 挂载大类面板（M8-F13） | `#zfExtRows`、`.zf-b272-ghead`、`.zf-b272-group`、`.zf-ext-row` | `ZF_B272={version,cats,collapsed,state,populate}`；分组守卫 `domGrouped` 结果 | mod-b272 `regroup`/`populateDetail`/`domGrouped`；app.js 批次十二段（`var EXT_KEY = 'zf.mounts.v1'`） |
+| 合并 / 复制（节点树） | 合并弹窗（`mergeTargetOptions`/`paintMergeSummary`/`doMerge`）、复制弹窗 `openCopyModal` | `ZF_B91.state.probe` 与 `probeWhy`（move/copy/merge：ready/missing/signature/db）；合并侧 `S.mergeKeep` | mod-b91 `doMerge`（grep `zfConflict`）、`liveCopyProbe`；SQL #46 未执行前 copy 预检=400 21000 |
+| 模板导入（含二次导入） | `#page-import`、`#importText`、`#parseImportBtn`、`#zf22LoadTplBtn`、`#importBatchList` 回执 | 回执 `updated`/`skipped`/`created`；`v_batches.receipt` | app.js 渲染、mod-b74（模板按钮运行时注入）、mod-b84 `rebuildPlan`；SQL 侧 `fn_apply_import`（update 分支 tmp 映射） |
+| 加载期与启动窗 | `#page-snapshots` 三处占位、页顶 `#zfModSlowBanner`、`#commandModal`/`#commandInput` | `ZF_B256.state`（paintedAt/slowShown）、`MF.ready`、横幅存在性；启动窗内 `.modal-backdrop` hidden 采样 | mod-b256；app.js `loadMods`/`bootNavKeepModals` |
 | 回收站 | `#page-recycle`、`.recycle-row` | — | app.js `renderRecycle` |
 | 弹窗守卫 | `.modal-backdrop`、`.zfmod-backdrop` | `ZF_B134X.guardOn`/`delegated`、`U.pickerArmed`、`U.pickerBackdropGuard`(b138 起拦截在 core，早期窗口探针) | mod-core、mod-b134x |
