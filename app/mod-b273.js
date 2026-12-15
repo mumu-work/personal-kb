@@ -1,7 +1,7 @@
 /* 批次308 · BUG-273：模块页原始总大纲区「查看原资料」跳转接线
  * 背景：index.html:1042 按钮是 data-toast 占位（只弹「资料详情页待接入（缺口清单）」）。
  * 本模块认领该按钮（摘 data-toast），真实跳转到资料库（收件箱·资料 Tab）并定位同一条记录：
- *   解析来源：当前模块存活节点 → v_material_links(relation='derived') 反查资料（按命中数取众数）
+ *   解析来源：当前模块全部节点（含已删，节点删除不抹来源谱系）→ v_material_links(relation='derived') 反查资料（按命中数取众数）
  *   回退：batches.created_module_ids → b113 留档资料「导入原稿·批次 <batch_id>」
  *   兜底：仍跳收件箱，toast 如实说明未定位到来源资料（不弹旧占位文案）
  * 定位：行内 [data-zf-material-open]/[data-reveal-material] 锚点 → scrollIntoView + 琥珀高亮 2.4s
@@ -33,7 +33,8 @@
         return btn;
       }
 
-      /* 当前模块存活节点 id 列表 */
+      /* 当前模块全部节点 id 列表（含已删除：节点删除不抹掉模块的来源谱系，
+         产库实测 derived 链接节点可能已被后续批次清掉） */
       function moduleNodeIds() {
         var modId = current && current.moduleId;
         if (!modId) return null;
@@ -41,7 +42,7 @@
         var nodes = (D && D.nodes) || [];
         for (var i = 0; i < nodes.length; i++) {
           var n = nodes[i];
-          if (!n || n.deleted_at) continue;
+          if (!n) continue;
           if (n.module_id !== modId) continue;
           ids.push(n.id);
         }
