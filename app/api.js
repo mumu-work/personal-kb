@@ -574,6 +574,31 @@
         return qs.filter(function (x) { return !taken[x.id]; });
       });
     },
+    /* 反推入口分组口径（BUG-275，批313）：同一组两读，把面试问题按「是否已有项目端点」分成
+       linked / orphan 两组返回；linked 行附 linked_projects（项目 id 数组，供界面标注已关联项目）。
+       与 projectOrphanQuestions 同视图同过滤（v_interview_questions 软删过滤 + v_interview_relations
+       项目端点），零 SQL；projectOrphanQuestions 保持原语义不动。 */
+    projectReverseQuestions: function (limit) {
+      var cap = limit || 200;
+      return Promise.all([
+        read('v_interview_questions', 'select=id,seq,question,company,position,round,happened_at,session_id' +
+          '&deleted_at=is.null&session_deleted_at=is.null&order=created_at.desc&limit=' + cap),
+        read('v_interview_relations', 'select=question_id,project_id&project_id=not.is.null&limit=500')
+      ]).then(function (r) {
+        var qs = r[0] || [], rels = r[1] || [];
+        var byQ = {};
+        rels.forEach(function (x) {
+          if (!x.question_id) return;
+          (byQ[x.question_id] = byQ[x.question_id] || []).push(x.project_id);
+        });
+        var out = { linked: [], orphan: [] };
+        qs.forEach(function (x) {
+          if (byQ[x.id] && byQ[x.id].length) { x.linked_projects = byQ[x.id]; out.linked.push(x); }
+          else out.orphan.push(x);
+        });
+        return out;
+      });
+    },
     /* ---------- 写（全部走 SQL #17 RPC） ---------- */
     projectUpsert: function (p) { return call('fn_project_upsert', { p: p || {} }); },
     projectDelete: function (id) { return call('fn_project_delete', { p_project: id }); },

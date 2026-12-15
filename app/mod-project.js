@@ -212,6 +212,8 @@
       '<button type="button" class="zf-m6-chip' + (f.inclArchived ? ' on' : '') + '" data-zf-m6-act="toggle-archived">含归档</button>' +
       '<button type="button" class="zf-m6-chip' + (f.inclDeleted ? ' on' : '') + '" data-zf-m6-act="toggle-deleted">含已删除</button>' +
       '<button type="button" class="zf-m6-btn" data-zf-m6-act="new">+ 新建项目</button>' +
+      /* BUG-275（批313）：反推入口常驻列表页工具栏，不再只在真空态渲染 */
+      '<button type="button" class="zf-m6-btn" data-zf-m6-act="reverse">从面试问题反推项目</button>' +
       '</div>';
   }
 
@@ -902,10 +904,10 @@
     var host = modalEl(RV_ID);
     q('h2', host).textContent = '从面试问题反推项目';
     q('.modal-body', host).innerHTML = '<div class="zf-m6-formerr" id="zfM6RvErr" hidden></div>' +
-      '<p class="zf-m6-hint" id="zfM6RvLoad">正在读取尚未归属项目的面试问题…</p>' +
+      '<p class="zf-m6-hint" id="zfM6RvLoad">正在读取面试问题…</p>' +
       '<div id="zfM6RvBody" hidden>' +
-      '<p class="zf-m6-hint">只列出还没有挂到任何项目的面试问题（数据来自 v_interview_questions 减去 v_interview_relations 里已有的项目端点）。' +
-      '选中一条 → 填项目名称 → 一次建成「项目档案 + 问题→项目关联」。</p>' +
+      '<p class="zf-m6-hint">按「尚未归属项目 / 已关联项目」两组列出面试问题（数据来自 v_interview_questions 对照 v_interview_relations 的项目端点）。' +
+      '选中一条 → 填项目名称 → 一次建成「项目档案 + 问题→项目关联」；已关联其他项目的问题也可以再挂到新项目。</p>' +
       '<div id="zfM6RvList"></div>' +
       field('项目名称（必填）', '<input id="zfM6RvName" placeholder="例如：江门工厂装配线节拍优化">') +
       field('关联说明（必填）', '<textarea id="zfM6RvNote" placeholder="这道题为什么归到这个项目？"></textarea>') +
@@ -914,21 +916,44 @@
       '<button type="button" class="zf-m6-btn primary" id="zfM6RvSubmit" disabled>建项目并关联</button>';
     setMsg('zfM6RvErr', '');
     openModal(RV_ID);
-    api().projectOrphanQuestions(120).then(function (rows) {
+    /* BUG-275（批313）：数据源改分组口径——已关联 + 未关联都列出，不再只给 orphan 集合；
+       projectReverseQuestions 缺席（旧缓存 api.js）时回落 orphan 口径，界面不失效。 */
+    var fetchGroups = api().projectReverseQuestions ? api().projectReverseQuestions(120) :
+      api().projectOrphanQuestions(120).then(function (rows) { return { orphan: rows || [], linked: [] }; });
+    fetchGroups.then(function (g) {
       var load = q('#zfM6RvLoad'); if (load) load.hidden = true;
       var body = q('#zfM6RvBody'); if (body) body.hidden = false;
       var list = q('#zfM6RvList');
       if (!list) return;
-      if (!(rows || []).length) {
-        list.innerHTML = '<div class="zf-m6-empty" style="padding:14px"><strong>没有待归属的面试问题</strong>' +
-          '要么所有问题都已挂到项目，要么面试库还是空的。先去面试库录入问题，再回来反推。</div>';
+      var orphan = (g && g.orphan) || [], linked = (g && g.linked) || [];
+      if (!orphan.length && !linked.length) {
+        list.innerHTML = '<div class="zf-m6-empty" style="padding:14px"><strong>面试库还是空的</strong>' +
+          '先去面试库录入问题，再回来反推。</div>';
         return;
       }
-      list.innerHTML = (rows || []).map(function (r, i) {
-        return '<label class="zf-m6-pick"><input type="radio" name="zfM6RvPick" value="' + esc(r.id) + '"' + (i === 0 ? ' checked' : '') + '>' +
+      var pname = {};
+      (M6.rows || []).forEach(function (p) { if (p && p.id) pname[p.id] = p.name || '（未命名项目）'; });
+      var firstDone = false;
+      var rvRow = function (r, withProjects) {
+        var ck = !firstDone ? ' checked' : ''; firstDone = true;
+        var proj = '';
+        if (withProjects) {
+          var pids = r.linked_projects || [];
+          var names = pids.map(function (pid) { return pname[pid] || null; }).filter(Boolean);
+          proj = '<small>已关联：' + (names.length ? esc(names.join('、')) : esc(String(pids.length) + ' 个项目')) + '</small>';
+        }
+        return '<label class="zf-m6-pick"><input type="radio" name="zfM6RvPick" value="' + esc(r.id) + '"' + ck + '>' +
           '<span><b>' + esc(r.seq || '') + '</b> ' + esc(r.question || '') +
-          '<small>' + esc([r.company, r.position, r.round].filter(Boolean).join(' · ')) + '</small></span></label>';
-      }).join('');
+          '<small>' + esc([r.company, r.position, r.round].filter(Boolean).join(' · ')) + '</small>' + proj + '</span></label>';
+      };
+      var grp = function (title, rows, withProjects, emptyNote) {
+        return '<div class="zf-m6-rvgrp" style="margin:10px 0 4px"><strong>' + esc(title) + '（' + rows.length + '）</strong></div>' +
+          (rows.length ? rows.map(function (r) { return rvRow(r, withProjects); }).join('')
+            : '<p class="zf-m6-hint" style="margin:2px 0 8px">' + esc(emptyNote) + '</p>');
+      };
+      list.innerHTML =
+        grp('尚未归属项目的面试问题', orphan, false, '所有面试问题都已挂到项目。') +
+        grp('已关联项目的面试问题', linked, true, '还没有问题挂到项目。');
       var btn = q('#zfM6RvSubmit'); if (btn) btn.disabled = false;
     }).catch(function (e) {
       var load = q('#zfM6RvLoad'); if (load) { load.textContent = '读取失败：' + serverMsg(e); }
