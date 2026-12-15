@@ -60,7 +60,7 @@
 - mod-it23｜M4-F08~F11｜失效标红/可信度筛选/去重｜关系页｜fn_relation_*
 - mod-b74｜M5-F04/M1-F11｜书签互斥/空态模板/快照筛选｜节点页书签钮｜fn_node_bookmark_set(#26)
 - mod-b75｜M2-F10/M5-F12+BUG-194(批217)｜模块改名/归档预演/事件流水/全部视图排序事件连记显示去重(dedupSortConsecutive,it18 M3-F16 同规则)｜快照页页签｜fn_module_impact
-- mod-b76｜M8/M9｜收件箱撤回/导入微调/资料提示｜收件箱+资料卡｜fn_material_add/update(#28);撤回按 fn_pending_reopen 返回体判；**批274/BUG-259:台账置灰口径=时间轴跟随(undoAt[pid]>本行 created_at 才置灰),旧 withdrawn 连坐判定废除——同 pid 二次转出撤回入口不再被吞**
+- mod-b76｜M8/M9｜收件箱撤回/导入微调/资料提示｜收件箱+资料卡｜fn_material_add/update(#28a);撤回按 fn_pending_reopen 返回体判；**批274/BUG-259:台账置灰口径=时间轴跟随(undoAt[pid]>本行 created_at 才置灰),旧 withdrawn 连坐判定废除——同 pid 二次转出撤回入口不再被吞**
 - mod-b77｜M9-F26/F35｜搜索高亮定位/导出模板版本行 v2｜搜索+数据页｜只读
 - mod-b103｜M5-F11+BUG-190(批103)/217/218/219/220(批217)/239(批235)｜快照治理:删除钮+保留规则对话框(#35 探测降级)/类型 chips 五枚含「其他」(pre-delete 承载)/存量 mislabel 显示归一(kindOf)/chips 空态文案/窗口口径提示(#zfB103Win,按库内 active 判窗口)/**批244/BUG-246 起:存快照自动打标已内建到 `app/api.js`(`function scopeCtxId(`+`createVersion`),本模块 `function wrapCreateVersion(` 见 `api.createVersion.__zfScope` 即跳过二次包装、只作老 api.js 缓存兜底(探针 `window.ZF_B103_SCOPE` = builtin-api / fallback-wrap)**;导入后 label→p_kind auto;模块页存快照链 fn_version_scope 自动打标,moduleCtxId 双重闸/BUG-239 窗口挤出计数(api.versions 取 n+1 截断、chips 归口守恒)｜快照页;批250/BUG-247 doDelete 摘卡同拍 applyKindFilter+规则 active 乐观-1(refreshRule 真值随覆盖,卡片/chips/窗口提示三者同拍收敛)｜fn_version_delete/retention_*(#35 探测)+fn_version_scope,零新 SQL
 - mod-b84｜BUG-184/182/185｜导入横幅/镜像双写/备份预检对账｜导入+数据页｜fn_apply_import/fn_backup_full
@@ -203,38 +203,6 @@
 - mod-b272·**observer 批次早退坑（本批新踩,排错首查）**｜`function onMut(`（唯一）｜body observer(childList+subtree+attributes[hidden]) 同一批次里 b262 render 的 textContent 改写（childList,目标在 #zfB262Detail 内）与 hidden 翻转（attributes）混在一起——**childList 分支一旦 return 就把同批 attributes 记录跳掉,populateDetail 永不触发**（首轮冒烟 T4 假 FAIL 的根因）；修法=全程不早退,needEnhance 打标循环结束后统一 scheduleEnhance；hidden 翻 true（关详情）时复位 populatedFor/lastOpenId,同条目再开重填最新值
 - 冒烟｜tools/smoke_b272.cjs（30 断言：源码锚/面板三件套/上传选类落组/链接挂载落组/详情编辑预填+钮置换+真开新标签/改名+移动落新组/管理器重命名跟随+重名拦截/删除提示去向+条目保/折叠跨刷新+存量迁移字段落位/内置回归/冷启动首开分组 T1d/关闭再重开保组 T1e/重载冷启动多行态 T8d/零异常）；红控双基线：批272 修复前基线 25 红（T0a/T0b/T1/T2 字面复现,T3~T9 门控记预期红）、**批276 BUG-264 基线（git archive 9229dfb）T1d/T1e 两轮均红**——字面复现 `{"grouped":"1","groups":0,"gheads":0,"flat":1}`（容器标记在位而分组容器实际不存在）;T8d 基线上自愈绿（T8 流程数据变更换 sig 绕过坏守卫,与 QA 线上「3 次首开 2 次复现」间歇吻合,红控结论由 T1d/T1e 承载）,全程不中断
 
-### 1. PostgREST 对视图列过滤静默失效——曾因此误删 25 个节点(批124)
-
-**现象:** 对 `v_nodes` 用 `?title=eq.xxx`、`?title=like.*xxx*`、`?title=in.(a,b)` 请求,HTTP 200、无 warnings,但返回体是整个节点表,不是命中行,也不是空集。过滤条件被服务端**静默丢弃**,不是报错。
-
-**证据:** 同一次请求里加 `?limit=1` 仍返回首行(全表首行,不是命中行),说明条件根本没参与执行。批124 QA 遍历删除时按「服务端已筛出」的假设取结果集,把 25 个节点全删;靠 `fn_node_restore` 恢复 21/21,余 4 个无快照/无备份未回。
-
-**纪律:**
-- 列表过滤**一律客户端二次过滤**:拿到全量后按同一条件在 JS 再 `filter` 一遍,并断言 `filtered.length` 与预期命中数一致;服务端过滤只当性能优化,不当正确性保障。
-- 删除、覆盖、批量改写类操作,**执行前先打印命中数与 id 列表**(`hit=N ids=[...]`),与预期逐条对齐后才动手;数目不符立即中止。
-- 删除只走软删除 RPC(`fn_*_delete` 一族),不直接 `DELETE`;需要真删时也是 RPC 内部按 id 精确匹配。
-- 必须在服务端过滤时,改走底层表(不带视图重写)或自己写 RPC 内 `WHERE`,不要指望视图列可下推。
-
-**自查:** 断言返回行数**严格小于**全表行数,否则按「过滤未生效」处理;写测试时对同一查询同时算服务端结果与客户端结果,两者不等即报警(`tests/smoke/` 的搜索断言即用此口径)。
-
-### 2. 「built ≠ 产物完整」部署健康核验(清单已存在,此处只做索引与本次复核)
-
-核验清单在**四、排错手册**的「流水扩窗(b205 族)」§5,标题为 Pages「built」≠产物完整(批205s 事故),4 步照做即可,本章不重复抄写。要点仅一句:**Pages 的 build 状态只代表构建完成,不代表文件已一致传播**;CDN 与缓存期内会拿到旧文件,必须以字节/哈希实测收尾。
-
-本次批238 按该清单复核,结论:本地 6 个关键文件与线上 `content-length` 逐一相等——`app.js` 634,798 B、`mod-b103.js` 28,399 B、`mod-b112.js` 21,412 B、`mod-b127.js` 11,560 B、`mod-b134x.js` 3,059 B、`index.html` 289,862 B。
-
-### 3. 大文件下载会被截断——先看 content-length 再 --retry(批239 实测)
-
-**现象:** 线上 `app.js` 首次 `curl` 下载得到 523,180 B,当次真实长度 632,241 B,少 109,061 B;连接提前关闭时 curl 会返回部分内容,退出码仍可能是 0,肉眼与「文件存在」都发现不了。
-
-**纪律:**
-- 先 `curl -I`(或 `HEAD`)读 `content-length`,再 GET;GET 带 `--fail --retry 3 --retry-all-errors -C -`(断点续传 + 失败重试)。
-- 落盘后立刻比字节数:与刚才读到的 `content-length` 不等即重试,不要拿历史值当基准(仓库 `app.js` 现已 634,798 B,与 523,180/632,241 都不同,文件在批239 之后继续增长)。
-- 要强证据时比 sha256:线上可经 GitHub API `contents/<path>?ref=main` 取 blob sha,或下载后本地 `sha256sum` 与同版本比对;只比字节数只能证明长度一致,不能证明内容一致。
-- 同一坑也适用于 `git clone`/`git fetch` 的半包:见本章姊妹条目外的工程记录——TLS 中断须 `http.version=HTTP/1.1` + `http.postBuffer` 调大后重来,不要在半包上直接 rebase。
-
-**自查:** 交付里凡引用「线上文件 X B」,必须同时写出取数方式(HEAD/GET 响应头或 API 返回)与当次时间;只有本地 `wc -c` 而无线上取数,不算部署核验。
-
 ### 批次274 新增锚（BUG-259 同一条目二次转出后撤回入口消失 · 2026-12-15）
 
 - mod-b76·台账置灰时间轴｜`var undoAt = {}`（renderLedger 内，grep 唯一）｜旧 withdrawn[pid] 连坐判定（批次115）按「pid 全历史是否存在过撤回」置灰——任一 reopen/pending_undo 留痕后该 pid 所有台账行永久灰显禁点，二次转出的撤回入口被 UI 吞掉（服务端 fn_pending_reopen 通道正常，纯前端缺陷）。修法=撤回留痕改记时间戳 undoAt[pid]（取该 pid 全部留痕最大值），行级 `undoAt[pid] > Date.parse(本行 created_at)` 才置灰——只有发生在【本笔转出之后】的撤回才灰显本笔，历史更早的转出不连坐；台账 sig 由 withdrawn 键数改为 undoAt 键:值串（新留痕落库必触发重渲）。验收口径=撤回后再转出，第二笔显示活动撤回入口；点撤回全链（fn_pending_reopen→fn_event_add pending_undo→toast→重渲置灰）与第一笔一致
@@ -272,7 +240,7 @@
 ### 批次278 新增锚（BUG-266 节点复制双断点 P0 + BUG-267 材料删除签名不一致 P2 · 2026-12-15）
 
 - mod-b94·rev 注入表｜`var REV_TABLE =`（grep `BUG-266①`）｜**fn_node_copy 必须不在本表**：真实签名 5 参（p_node/p_target_parent/p_mode/p_renames/p_dry_run），函数体内无 p_expect_rev。旧版把 copy 与 move/merge 并列 → 有 rev 缓存的节点被注入第 6 参 → PostgREST 命名参数找不到匹配签名回 404 PGRST202，预检与写库全链断；而空参探测走 5 参仍回 400 P0001（函数在）→ 旧判据 `S.probe.copy = !isMissingRpc(e)` 判就绪，闸门打开＝**假就绪**。修后只 move/merge 注入（两者确有 p_expect_rev）
-- mod-b91·错误码reader｜`function dbCodeOf(`/`function isBizReject(`/`function isInternalDbErr(`/`function isSignatureMismatch(`｜`js/sb.js` 的 request **只挂 err.status 与 err.body**、不挂 err.code → SQLSTATE 必须从 `e.body.code` 读（`dbCodeOf` 兼容 body 为字符串/对象两种情况）。四类判定互斥：P0001 业务拒绝=就绪；PGRST202 且 error 文本含 p_expect_rev=签名不匹配；PGRST202/404=缺 SQL；400/409/500 且非业务拒绝=**数据层内部错误**（21000 safeupdate 属此类）
+- mod-b91·错误码reader｜`function dbCodeOf(`/`function isBizReject(`/`function isInternalDbErr(`/`function isSignatureMismatch(`｜`app/sb.js` 的 request **只挂 err.status 与 err.body**、不挂 err.code → SQLSTATE 必须从 `e.body.code` 读（`dbCodeOf` 兼容 body 为字符串/对象两种情况）。四类判定互斥：P0001 业务拒绝=就绪；PGRST202 且 error 文本含 p_expect_rev=签名不匹配；PGRST202/404=缺 SQL；400/409/500 且非业务拒绝=**数据层内部错误**（21000 safeupdate 属此类）
 - mod-b91·三态闸门扩展｜`S.probeWhy = {move:null, copy:null, merge:null}`（`function publishState(` 一并暴露）｜取值 ready/missing/signature/db/unknown —— 「缺 SQL」与「内部错误」「签名不匹配」必须可区分，否则把 21000 误报成「SQL 尚未执行」，运维会重复跑错脚本
 - mod-b91·实测复探（探测即实测）｜`function liveCopyProbe(`（`openCopyModal` 尾部调用）+ `function copyGate(`/`function closeCopyGate(`/`function openCopyGate(`/`function applyCopyGate(`｜开弹窗不再用「空参探针」判就绪，而是拿**真实源节点**打一次 `p_dry_run=true`：成功才开门并渲染计划、失败按 copyErrWhy 关闸。这样「函数存在」永不再被当成「写路径可用」。安全网：`function doCopy(` 开头 `S.probe.copy === false` 直接 toast 关闸原因并 return（按钮已置灰，此处防「双击透传/脚本强点」）
 - mod-b91·关闸文案分化｜`function copyErrWhy(`/`function copyErrPlanText(`/`copyGate().reasonText`｜db→「数据层内部错误：… 400 21000 『DELETE requires a WHERE clause』… 需执行 SQL #46」；signature→「多传 p_expect_rev，刷新页面载入修复版」；missing→「SQL #32 未执行」；unknown→「重新探测」
@@ -519,7 +487,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 
 - #8 资料挂载;#9 tags/actions+fn_block_extra_set/clear(#9v2 加 fn_block_copy/relocate);#10 回收站+指纹账本;#11 attachments/node_alias/来源四字段
 - #13/#15v2 函数批+source_page;#14 面试库;#16 复习(review_log+nodes 6 列);#17 项目库;#18 导出脱敏;#19 items/render_mode/source_anchor+node_role+ext 视图;#20 rev 乐观锁(zf_rev_bump);#21 v3 授权整改
-- #22 pending_links.extra+fn_link_create;#23 v2 附件;#24 confidence+fn_link_delete;#25 fn_block_source_set;#26 bookmark_set;#27 关联三视图;#28 material_update(未执);#29 project_field_*(未执);#30/31 未执(b114 已接线);#32 node_move/copy/merge(未执,降级);#33 未执(标签父级);#35 version_tombstones+fn_version_delete;#36 type_dict+fn_type_*;#37 fn_material_split 四参;#38 fn_test_age_pending_item(未执);#39 fn_material_delete;#40 fn_pending_reopen 原子回滚(_bak40);#41 review_summary+ext 视图+summary_set;#42 校正批(审计键 sql42_report/applied_at/backup,明细以 config 为准);#43 fn_version_list 窗口确定性排序(批235 草稿,待总调度执行,schema 4.24→4.25);#44 fn_project_link_remove 口径统一(批234 草稿:原名→fn_project_link_remove_nodeonly+同名 dispatcher 分流 project→node / interview_question→project,待总调度执行,schema 4.25→4.26,前置 #43);**#45（BUG-258 修复，2026-12-15 08:47 生产库已执行，schema 4.26→4.27 已记账；内容见批258 交付评论）；#46 fn_node_copy 重写（函数体内无 WHERE 的 DELETE 补 `where true`，def_bytes=7306，**2026-12-15 13:09 生产库已执行，4.27→4.28，回读 dry_run=200 计划 JSON**，备份 config.sql46_fn_node_copy_backup，见批278 交付评论；BUG-266 关闭 TR-914）；#47 fn_material_delete v2（链接守卫+确认串闸，二参签名不变，**2026-12-15 15:5x 生产库已执行，4.28→4.29，TR-916**，批291 复验 6/6 PASS=TR-917，见批287 交付评论；BUG-270 关闭）**
+- #22 pending_links.extra+fn_link_create;#23 v2 附件;#24 confidence+fn_link_delete;#25 fn_block_source_set;#26 bookmark_set;#27 关联三视图;#28 fn_relation_extra_keys 追加 verdict/verdict_at 白名单(编号口径与云文档数据字典一致,4.11→4.12);#28a material_update(未执,2026-12-13 实测产库 PGRST202);#29 project_field_*(未执);#30/31 未执(b114 已接线);#32 node_move/copy/merge(未执,降级);#33 未执(标签父级);#35 version_tombstones+fn_version_delete;#36 type_dict+fn_type_*;#37 fn_material_split 四参;#38 fn_test_age_pending_item(未执);#39 fn_material_delete;#40 fn_pending_reopen 原子回滚(_bak40);#41 review_summary+ext 视图+summary_set;#42 校正批(审计键 sql42_report/applied_at/backup,明细以 config 为准);#43 fn_version_list 窗口确定性排序(批235 草稿,待总调度执行,schema 4.24→4.25);#44 fn_project_link_remove 口径统一(批234 草稿:原名→fn_project_link_remove_nodeonly+同名 dispatcher 分流 project→node / interview_question→project,待总调度执行,schema 4.25→4.26,前置 #43);**#45（BUG-258 修复，2026-12-15 08:47 生产库已执行，schema 4.26→4.27 已记账；内容见批258 交付评论）；#46 fn_node_copy 重写（函数体内无 WHERE 的 DELETE 补 `where true`，def_bytes=7306，**2026-12-15 13:09 生产库已执行，4.27→4.28，回读 dry_run=200 计划 JSON**，备份 config.sql46_fn_node_copy_backup，见批278 交付评论；BUG-266 关闭 TR-914）；#47 fn_material_delete v2（链接守卫+确认串闸，二参签名不变，**2026-12-15 15:5x 生产库已执行，4.28→4.29，TR-916**，批291 复验 6/6 PASS=TR-917，见批287 交付评论；BUG-270 关闭）**
 
 ## 四、排错手册
 
@@ -643,6 +611,70 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 18. 启动窗状态刷新不得连带关闭用户已显式打开的面板（批284/BUG-261）：启动链（boot/loadAll/模块链）收尾的程序化导航或整刷，若路径上有一刀切的 `closeModals()`/显隐重置，会把用户在收敛完成前 Ctrl+K/按钮打开的面板连带关闭——瞬现即收、稳定后自愈，极具欺骗性（手动复测稍慢就漏）。自查三连：①启动链上凡有自动 `navigate`/整刷，逐一问「此刻用户可能已经打开什么」；②修=程序化导航前后快照/恢复在场可见 `.modal-backdrop`（+焦点还原），**不许**改一刀切本体或给面板加「启动窗内禁止打开」；③回归必须确定性复现窗口——延迟一路 loadAll 依赖构造启动窗、窗内真实键鼠开面板、断言导航前后 hidden 采样恒 false，并跑修复前基线红控字面复现「nav 后 hidden=true」（本批 T1b：dde41eb 基线 30 次采样全 1）
 19. 「打标/守卫/纠偏」类逻辑不得寄生在链中位模块（批244/BUG-246 回退，2026-12-14）：判据是「用户动作会不会早于该模块执行」。全站交互都可能在模块链完成前发生（冷缓存 40–105s），把归属打标、kind 纠偏这类**每次写都必过的横切逻辑**放进 ZF_MOD_FILES 中位模块（本例 b103 第 38 位），就等于给它开一个数十秒的静默失效窗口——症状极具欺骗性：主 RPC 200、id 正常返回、界面无报错，只是**少发一条附属 RPC**（`fn_version_scope` 零请求、列值为 null）。规矩：a) 横切写侧逻辑落在 index.html 静态引入层（api.js 的 `createVersion` 级）或 core，落在模块里的只能是纯 UI 增强/兜底；b) 迁移后必须留**双向判定**——新层打标 + 老包装见标记即跳过（`__zfScope` → `__zfb103`，否则双打），并给探针（`ZF_B103_SCOPE`）说明当期走哪条；c) 回归用例必须能**确定性复现窗口**（`tests/smoke/bug246.cjs` 用 b103 回 404 模拟未装载），并跑修复前基线做红控——只在「链已完成」的页面上点一次就判通过，是本缺陷两次漏检的根因；d) 反向用例（非模块页 + moduleId 滞留 → 零 scope）与正向用例同权重，修归属必带防误标。
 
-## 八、运维与数据一致性教训(批次238 补录 · 2026-12-14)
+## 八、运维与数据一致性教训(批次238 补录 · 2026-12-14;批300 迁回与补录 · 2026-12-15)
 
-本章三条都来自真实事故或本次实测,不是推演。每条按「现象—证据—纪律—自查」写,照做即可复现结论。
+本章五条都来自真实事故或实测,不是推演。每条按「现象—证据—纪律—自查」写,照做即可复现结论。
+
+条目来源:第 1~3 条为批次238 补录原文,批次300 开工核对时发现这三条的正文被误置在「附A」内(夹在 `### 批次272 新增锚` 与 `### 批次274 新增锚` 之间),本次原位迁回本章,正文除注明复量时点外未改;第 4~5 条为批次300 按同一体例补写——这两条此前只散落在「四、排错手册」通用纪律与「七、工程实践」第 17 条,本章一直没有成条,验收时最容易漏。
+
+编号说明:既有引用 `§8.2-4` 指第 2 条内的四步核验清单;`§8.3`(见 `tests/smoke/smoke.cjs` 白名单注释与 `docs/QA_HANDBOOK.md` §4)是历史引用,本章无对应条目——该口径(历史固有 3 项非 2xx)以 QA_HANDBOOK §4 与冒烟脚本白名单为准,批次300 只做文档、不动代码、不改该编号。
+
+### 1. PostgREST 对视图列过滤静默失效——曾因此误删 25 个节点(批124)
+
+**现象:** 对 `v_nodes` 用 `?title=eq.xxx`、`?title=like.*xxx*`、`?title=in.(a,b)` 请求,HTTP 200、无 warnings,但返回体是整个节点表,不是命中行,也不是空集。过滤条件被服务端**静默丢弃**,不是报错。
+
+**证据:** 同一次请求里加 `?limit=1` 仍返回首行(全表首行,不是命中行),说明条件根本没参与执行。批124 QA 遍历删除时按「服务端已筛出」的假设取结果集,把 25 个节点全删;靠 `fn_node_restore` 恢复 21/21,余 4 个无快照/无备份未回。
+
+**纪律:**
+- 列表过滤**一律客户端二次过滤**:拿到全量后按同一条件在 JS 再 `filter` 一遍,并断言 `filtered.length` 与预期命中数一致;服务端过滤只当性能优化,不当正确性保障。
+- 删除、覆盖、批量改写类操作,**执行前先打印命中数与 id 列表**(`hit=N ids=[...]`),与预期逐条对齐后才动手;数目不符立即中止。
+- 删除只走软删除 RPC(`fn_*_delete` 一族),不直接 `DELETE`;需要真删时也是 RPC 内部按 id 精确匹配。
+- 必须在服务端过滤时,改走底层表(不带视图重写)或自己写 RPC 内 `WHERE`,不要指望视图列可下推。
+
+**自查:** 断言返回行数**严格小于**全表行数,否则按「过滤未生效」处理;写测试时对同一查询同时算服务端结果与客户端结果,两者不等即报警(`tests/smoke/` 的搜索断言即用此口径)。
+
+### 2. 「built ≠ 产物完整」部署健康核验(清单已存在,此处只做索引与本次复核)
+
+核验清单在**四、排错手册**的「流水扩窗(b205 族)」§5,标题为 Pages「built」≠产物完整(批205s 事故),4 步照做即可,本章不重复抄写。要点仅一句:**Pages 的 build 状态只代表构建完成,不代表文件已一致传播**;CDN 与缓存期内会拿到旧文件,必须以字节/哈希实测收尾。
+
+本次批238 按该清单复核,结论:本地 6 个关键文件与线上 `content-length` 逐一相等——`app/app.js` 634,798 B、`app/mod-b103.js` 28,399 B、`app/mod-b112.js` 21,412 B、`app/mod-b127.js` 11,560 B、`app/mod-b134x.js` 3,059 B、`index.html` 289,862 B。以上均为**批238 时点值**;`app/app.js` 其后继续增长,2026-12-15 本批 `wc -c` 复量为 643,317 B,复核须重测,不能引用旧值。
+
+### 3. 大文件下载会被截断——先看 content-length 再 --retry(批239 实测)
+
+**现象:** 线上 `app.js` 首次 `curl` 下载得到 523,180 B,当次真实长度 632,241 B,少 109,061 B;连接提前关闭时 curl 会返回部分内容,退出码仍可能是 0,肉眼与「文件存在」都发现不了。
+
+**纪律:**
+- 先 `curl -I`(或 `HEAD`)读 `content-length`,再 GET;GET 带 `--fail --retry 3 --retry-all-errors -C -`(断点续传 + 失败重试)。
+- 落盘后立刻比字节数:与刚才读到的 `content-length` 不等即重试,不要拿历史值当基准(仓库 `app/app.js` 批239 当次为 634,798 B,与 523,180/632,241 都不同;2026-12-15 本批 `wc -c` 复量为 643,317 B——文件仍在增长,任何「现已」值都必须带取数时点)。
+- 要强证据时比 sha256:线上可经 GitHub API `contents/<path>?ref=main` 取 blob sha,或下载后本地 `sha256sum` 与同版本比对;只比字节数只能证明长度一致,不能证明内容一致。
+- 同一坑也适用于 `git clone`/`git fetch` 的半包:见本章姊妹条目外的工程记录——TLS 中断须 `http.version=HTTP/1.1` + `http.postBuffer` 调大后重来,不要在半包上直接 rebase。
+
+**自查:** 交付里凡引用「线上文件 X B」,必须同时写出取数方式(HEAD/GET 响应头或 API 返回)与当次时间;只有本地 `wc -c` 而无线上取数,不算部署核验。
+
+### 4. UI 可见性前置判据——先量计算样式与渲染盒,再按真实坐标点击(批次300 补写,源自 BUG-245/批236)
+
+**现象:** 自动化回归里「按钮点了没反应」的假 FAIL 与「点了没反应却没被发现」的假 PASS 常常同源:点击对象其实被浮层遮住、或 `display:none`/零尺寸,脚本却认为已经点过了。前者白耗排查时间,后者让缺陷活到线上——批236 正是因此漏检 BUG-245(确认弹窗叠在编辑弹窗上,真实用户点不动,脚本一路绿)。
+
+**证据:** `elementHandle.click()` 与 `page.evaluate(el => el.click())` 对被遮盖元素照点不误——前者按元素盒中心派发原生事件、后者直接合成 `click`,两者都不做命中测试,所以「点击后无异常」不能当可见性证据;只有 `document.elementFromPoint(中心点)` 返回的,才是该像素上真正能接收点击的元素。
+
+**纪律:**
+- 点击前四项判据全过才点:① `getComputedStyle` 满足 `display !== 'none'`、`visibility === 'visible'`、`opacity !== '0'`;② `getBoundingClientRect()` 宽高均 > 0 且落在视口内;③ `elementFromPoint(cx, cy)` 命中目标元素本身或其子孙;④ 目标在浮层内时,该浮层自己也要过①~②,且 `.zfmod-backdrop` 的 computed z 必须高于其下所有可见层。
+- 点击一律走**真实坐标**:`page.mouse.click(cx, cy)`,`cx/cy` 取自②的盒子中心;脚本里不得用 `el.click()` 兜底,它会把「点不到」伪装成「点到了」。
+- 选择器带 `:not()` 时只能用在**叶子目标**上(批205s 补录):`:not()` 挂在容器上会连整棵子树一起排除,取回「看似存在、实则空壳」的节点。
+- 断言落在**行为**上而不是元素上:点击后必须验「该关的弹窗关没关」「该发的 RPC 发没发(查 `window.__SMOKE_RPC`)」「该变的库行变没变」;元素存在性、class 变化只作辅助,不作通过判据。
+
+**自查:** 任何一条「点击无效果」的回归用例,先把四项判据的实际值打出来(display/visibility/opacity/rect/elementFromPoint);四项都过仍是假 FAIL,才去查业务逻辑。反过来,若脚本用的是 `el.click()` 或选择器点击,该用例的 PASS 一律按未验证记。跨章对照:七·17(BUG-245 层级规范)与「四、排错手册」的 modal 层级条目。
+
+### 5. `storage.*` 对 SQL 只读:系统触发器保护与自检段的写禁区(批次300 补写,源自 #23 v1 事故)
+
+**现象:** 任何 `delete from storage.objects` 都被数据库直接拒:`ERROR 42501 Direct deletion from storage tables is not allowed`。这不是 RLS 配错、也不是权限没给足——`storage.objects` 上有 Supabase 自带的 `protect_delete` 触发器,该表上任何 `delete` 都会被它拦下。
+
+**证据:** #23 v1 的 SQL 自检段用「直删 storage 对象」清场,整段(含 DDL/DML)在单事务内执行,触发器一拒,事务整体回滚——产库因此长时间停在 4.6,后续补丁全部无法记账;直到 v2 把自检段改成「storage 零写」(只删自己的库行、对象交给 Storage API)才全绿(详见 `docs/DATA_DICTIONARY.md` 红线 4 与 #23 v1/v2 条目)。附证:前端删对象走的也不是表——`app/sb.js` 用 `request('/storage/v1/object/avatars/' + path, { method: 'DELETE', body: {} })`,`body` 必须是 JSON `{}`(不带体或类型不对会被 Storage API 拒)。
+
+**纪律:**
+- 所有 SQL——**包括补丁脚本里的自检/清场段**——对 `storage.*` 一律只读:`select` 可取,`delete`/`update`/`insert`/`truncate` 一律禁止。要在自检里证明「对象已清」,只能查行数、或改由 Storage API 删、或在建库阶段用独立 bucket 隔离。
+- 对象删除只有一条合法路径:Storage API `DELETE /storage/v1/object/<bucket>/<path>`,JSON body `{}`。服务端 RPC 只负责删自己的库行(`fn_attachment_delete` / `fn_material_delete` 一族),不得顺带碰 `storage` 表。
+- 删除失败不该拖垮业务:`app/mod-b112.js` 的 `storageDelete(bucket, path)` 在对象删不掉时保留「库记录已删」的事实并提示「库记录已删、文件残留需后台清理」——宁可留孤儿文件,也不要为它回滚业务事务。
+- 一次性补丁执行前先按四个模式自查 `grep`: `delete from storage` / `update storage` / `insert into storage` / `truncate storage`;命中即改,别抱「反正只在自检段」的侥幸。
+
+**自查:** 补丁回执里出现 `42501` 且指向 `storage tables`,立即按「自检段越界」处理:先查该段是否写了 `storage.*`,再确认事务已整体回滚、`schema_version` 未推进,然后才重跑;不要改 RLS、也不要申请更高权限——这个触发器拦的就是高权限。

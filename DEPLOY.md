@@ -1,70 +1,113 @@
-# 上线清单（你侧要做的 3 件事）
+# 上线清单（部署与核验）
 
-这份文件只写**必须由你本人账号完成**的步骤。其余（写代码、写 SQL、改配置、自测）我已经做完或拿到凭据后就能做。
-
----
-
-## 一、开一个 Supabase 项目（免费，约 8 分钟）
-
-1. 打开 https://supabase.com ，点 **Start your project**，用邮箱或 GitHub 登录（免费档不需要信用卡）。
-2. **New project**：
-   - Name：随意（如 `kb-notes`）
-   - Database Password：设一个并自己保存（本项目用不到，但别丢）
-   - Region：**Southeast Asia (Singapore)** 或 **Northeast Asia (Tokyo)**，离国内近
-   - Plan：Free
-3. 等项目状态从 `Setting up` 变成 `Active`（约 2 分钟）。
-4. 左侧 **SQL Editor → New query**，把 `supabase/schema.sql` **全文**粘贴 → **Run**（基础结构 v3.1）。
-   再 New query，粘贴 `supabase/migration_v3.2.sql` → **Run**（加节点标签与段落级敏感，幂等，可重复执行）。
-   - 预期：`Success. No rows returned`，无红色报错。
-   - 如果报 `permission denied`，说明你登进了别的项目，回第 2 步确认项目名。
-5. （可选，想要示例数据就先做）再 New query，粘贴 `supabase/seed.sql` → Run。得到 4 模块 / 11 节点 / 9 区块。
-6. 左侧 **Authentication → Users → Add user → Create new user**：
-   - Email：你的邮箱
-   - Password：你的登录密码（这个才是你以后开库用的）
-   - 勾上 **Auto Confirm User**（否则要先去邮箱点确认链接）
-7. **Authentication → Providers → Email**：把 **Allow new users to sign up** 关掉 → Save。
-   （这一步防"别人自己注册个号就能看你的库"。）
-8. **Project Settings → API** 复制两个值：
-   - **Project URL**，形如 `https://abcd1234.supabase.co`
-   - **anon public** key，形如 `eyJhbGciOiJIUzI1NiIsInR5cCI6...`（很长一串）
-
-**回传给我的就这三样：Project URL、anon key、以及"第 4 步执行成功/报了什么错"。**
-拿到后我把 `js/config.js` 填好、跑通 12 条探针，再交给你部署。
-
-> 说明：anon key 放前端是正常的、不是泄密；真正的权限锁在库里（`schema.sql` 已把 anon 对全部表的权限收回，只给 `authenticated`）。没登录时拿这个 key 直接请求接口，返回的是空/拒绝，拿不到任何一行数据。你若不信，部署后我给你一条 curl 命令，你能亲眼看到它取不到数据。
+> **口径基线（2026-12-15 · 批300 全篇对齐）**
+> 前端生效目录是 `app/`（`js/` 已零生效）；产库 `schema_version = 4.29`。
+> 本文件此前多处仍写 `js/` 路径、`schema v3.1` 与「12 条探针」，与现网不符；现按实况改写，**旧写法一律废止**，历史建库记录改在第八节单独标注时点保留。
 
 ---
 
-## 二、把网页发布到 GitHub Pages（约 2 分钟）
+## 一、现状速查（数字均于 2026-12-15 在仓库实测，来源见表）
 
-> 托管路线已改：用 GitHub Pages，不用 Cloudflare / Vercel。前端是纯静态文件，GitHub 免费托管就够。
-
-1. 把仓库根目录的静态文件推到 GitHub 仓库：`index.html`、`styles.css`、`app/` 必须在仓库根（`app/` 与 `index.html` 同级）；`docs/`、`tests/`、`tools/`、`supabase/` 带不带都无妨，Pages 只服务根下这几项。
-2. 填配置：在仓库网页打开 `app/config.js` → 右上角铅笔 Edit → 两行改成
-   - `SUPABASE_URL: 'https://ikpksxfhngikgcnbqger.supabase.co'`
-   - `SUPABASE_ANON_KEY: 'sb_publishable_kYNu03t2Wl3QfAlh4YBLdA__MzyJ8u3'`
-   → 页面底部 **Commit changes**。
-3. 开 Pages：仓库 → **Settings** → 左侧 **Pages** → Source 选 **Deploy from a branch** → Branch 选 `main`、目录选 `/(root)` → **Save**。等约 1 分钟，页面顶部出现网址，形如 `https://<用户名>.github.io/<仓库名>`。
-4. 仓库若是私有：免费版 Pages 要求公开仓库，先改成 Public（公开的只是前端代码和 anon key，不含你的笔记数据）。
-5. 打开网址 → 用邮箱 + 密码登录（第一段第 6 步建的那个账号，需勾 Auto Confirm User）。
-
-**回传给我：Pages 网址（以及登录一次是否正常）。**
-
-## 三、登录验收（1 分钟）
-
-打开部署网址 → 输入第 6 步建的邮箱和密码 → 应看到「总览」，KPI 里的模块数/节点数/区块数与库里一致。
-
-若看到的是「配置」页：说明 `app/config.js` 还是占位值，把第一步的两个值发我或自己填进去。
+| 项 | 实况 | 取数来源（2026-12-15） |
+| --- | --- | --- |
+| 页面入口 | `index.html` 289,862 B，冻结文件，只引 `app/` 五件 | `wc -c index.html` |
+| 全局样式 | `styles.css` 37,458 B | `wc -c styles.css` |
+| 前端代码 | `app/` 58 个 `.js` = 5 个基座（`api/app/config/parser/sb`）+ 53 个 `mod-*.js` | `ls app/*.js \| wc -l`、`ls app/mod-*.js \| wc -l` |
+| 模块注册表 | `ZF_MOD_FILES` 52 项（在 `app/app.js` 尾部；`mod-project.js` 由 `app.js` 末尾单独 append，不在注册表内） | 解析 `app/app.js` 数组去注释后计数 |
+| 运行配置 | `app/config.js` 265 B，键名 `SUPABASE_URL` / `SUPABASE_KEY` | `wc -c app/config.js`、读文件 |
+| 已停用目录 | `js/` 5 个文件（config/parser/sb/api/app 的遗留副本），零生效、`index.html` 不引用 | `ls js/`、grep `index.html` |
+| 仓库 SQL | `supabase/` 3 件：`schema.sql` 740 行（14 张表含 config / 13 个函数 / 1 视图 `v_module_stats`）、`migration_v3.2.sql` 952 行、`seed.sql` 146 行 | `wc -l`、正则计数 |
+| 产库版本 | `schema_version = 4.29`（补丁 `#1`~`#47` 全链已执行） | `docs/DATA_DICTIONARY.md` §一「版本现状」与 `#47` 条目 |
+| 冒烟门禁 | `tests/smoke/smoke.cjs` 45 个 `check` 调用点，干净跑 **44 项**（`RUNTIME` 仅异常分支执行） | 源码逐行统计 |
+| 专项/探针脚本 | `tools/smoke_*.cjs` 28 个；`tools/live_*.cjs` + `dbg_live_b135.cjs` 11 个；`tools/verify_deploy_b262.sh` 1 个 | `ls tools/` 分类计数 |
 
 ---
 
-## 我这边等凭据期间已经做完的
+## 二、新环境从零建库（Supabase，约 8 分钟）
 
-- `supabase/schema.sql`：14 张表 + 1 视图 + 13 个事务函数，在真实 PostgreSQL 16 上完整执行通过（738 行 / 80 条语句，连跑 3 轮含半执行状态，0 报错）。
-- `supabase/migration_v3.2.sql`：增量迁移 948 行；在真实 PostgreSQL 16 上按「schema → 迁移 → 迁移（第二遍幂等）→ seed」跑通 0 报错，83 项断言全过（含敏感段落默认无正文、查看后可见、导出排除、批次/版本无泄漏、模块列表可读 `v_module_stats`）。
-- 迁移第 10b 节补了一条视图授权：基础脚本里 `grant ... on all tables` 执行时 `v_module_stats` 尚未创建（grant 在前、view 在后），导致登录用户读模块列表时报 `permission denied`。迁移现在会补 `grant select on public.v_module_stats to authenticated`，幂等可重复执行。
-- `js/parser.js`：v3.1 模板解析（`#` 层级、`[字段]` 白名单、全角 `｜`、控制字段不入正文、对话外壳进收件箱），6 个单测全绿。
-- `js/api.js` / `js/app.js` / `index.html` / `styles.css`：笔记列表 + 编辑器形态，所有 KPI 只从 `fn_stats` / `v_module_stats` 取，无一处写死数字。
-- `supabase/seed.sql`：编号与标题分离的示例数据。
+1. https://supabase.com → **New project**：Name 随意、Region 选 **Southeast Asia (Singapore)** 或 **Northeast Asia (Tokyo)**、Plan Free。等状态 `Setting up` → `Active`。
+2. **SQL Editor → New query**：粘 `supabase/schema.sql` 全文 → **Run**（这是**基线 v3.1**，14 张表 + 13 个函数 + `v_module_stats`）。预期 `Success. No rows returned`；报 `permission denied` 说明登进了别的项目。
+3. 再 New query：粘 `supabase/migration_v3.2.sql` 全文 → **Run**（增量，幂等，可重复执行）。
+4. （可选）`supabase/seed.sql` → Run，得到 4 模块 / 11 节点 / 9 区块示例数据。
+5. **Authentication → Users → Add user → Create new user**：填邮箱与密码，**勾 Auto Confirm User**（否则要先去邮箱点确认链接）。
+6. **Authentication → Providers → Email**：关掉 **Allow new users to sign up** → Save。（防「别人自己注册个号就能看你的库」。）
+7. **Project Settings → API** 复制两值：**Project URL**（`https://xxxx.supabase.co`）与 **publishable / anon key**。
 
-**尚不能验证的**：跨表真实读写与 12 条探针，必须等你的 Supabase 项目存在后才能跑。所以现在的状态是"代码完成、链路未接通"，不是"已修好"——我不会在没跑通之前说修好了。
+> **仓库建库脚本只能到 3.2。** 产库 4.29 是 `#1`~`#47` 逐条补丁链升上来的，**补丁脚本不在仓库**，台账（编号、版本闸、对象、执行状态）在 `docs/DATA_DICTIONARY.md`。新环境要追平 4.29，须按该台账逐条补丁、一条一记账，不要跳号或批量跑完再对账（`DEV_HANDBOOK` 三·「SQL 台账」与七·第 6 条）。
+
+---
+
+## 三、填运行配置
+
+打开仓库里的 `app/config.js`（**不是 `js/config.js`**，那份已零生效），两行改成实际项目值：
+
+- `SUPABASE_URL: 'https://<你的项目>.supabase.co'`
+- `SUPABASE_KEY: '<publishable / anon key>'`
+
+键名必须是 `SUPABASE_KEY`——`app/sb.js` 读的是这个键；写成 `SUPABASE_ANON_KEY` 会读到 `undefined`，页面停在「配置」屏。
+
+> publishable/anon key 放前端是正常的、不是泄密：权限锁在库里（`schema.sql` 已收回 anon 对业务表的权限，只给 `authenticated`）。未登录时拿这个 key 直接打接口只会拿到空/拒绝。
+
+---
+
+## 四、发布到 GitHub Pages（约 2 分钟）
+
+1. 仓库根 push 上去的静态结构：`index.html`、`styles.css`、`app/` 必须在**仓库根**（`app/` 与 `index.html` 同级）；`docs/`、`tests/`、`tools/`、`supabase/` 带不带都无妨，Pages 只服务根下这几项。`js/`、`preview/` 不再生效，无需部署。
+2. 仓库 → **Settings → Pages** → Source 选 **Deploy from a branch** → Branch `main`、目录 `/(root)` → Save。约 1 分钟出现网址 `https://<用户名>.github.io/<仓库名>`。
+3. 私有仓库：免费版 Pages 要求公开，先改 Public（公开的只是前端代码和 publishable key，不含任何笔记数据）。
+4. 之后每次改动**推送即部署**，没有 npm 构建步骤。
+
+---
+
+## 五、部署后健康核验（每次必跑，4 步）
+
+Pages 显示 build 绿 ≠ 产物完整（历史事故：build 成功但产物截断/线上拿到旧文件）。清单全文在 `DEV_HANDBOOK` 四·「流水扩窗(b205 族)」§5「Pages「built」≠产物完整」，核心四步：
+
+1. **逐文件比长度**：`curl -sI <站点>/app/app.js`、`/index.html` 等，线上 `content-length` 与仓库 `stat -c %s` 相等（本节 2026-12-15 仓库实测：`index.html` 289,862 B、`app/app.js` 643,317 B、`app/api.js` 41,678 B、`app/sb.js` 12,972 B、`app/parser.js` 10,497 B、`app/config.js` 265 B、`styles.css` 37,458 B）。
+2. **比哈希**：`curl` 落盘后 `sha256sum` 与仓库同名文件一致（只比长度只能证明长度一致，证不了内容一致）。
+3. **绕 CDN 缓存**：比长度/哈希时加 `?nocache=<纳秒>` 之类的查询串，且**不要用 `--compressed`**——压缩响应的 `size_download` 是传输字节、且偶发解压后仍被截断。
+4. **干净重载**：无缓存刷新后 `ZF_MOD.ready` 为真、能解锁、控制台零未捕获异常。
+
+---
+
+## 六、登录验收（1 分钟）
+
+打开部署网址 → 输入第 5 步建的邮箱密码 → 应进「总览」，KPI 的模块数/节点数/区块数与库里一致。若停在「配置」屏：`app/config.js` 还是占位值（见第三节）。
+
+---
+
+## 七、冒烟与探针
+
+- **门禁冒烟**：`node tests/smoke/smoke.cjs`（需真登录凭据）；`tests/smoke/smoke.cjs` 现为 45 个 `check` 调用点、**干净跑 44 项**（`RUNTIME` 只在异常分支执行），全过时末行输出 `SMOKE ALL PASS (N checks)`。覆盖：登录 4 / 仪表盘 3 / M1M2 目录树 4 / M3 节点 4 / M5 快照 6 / M7 面试 4 / M8 资料收件箱 4 / M9 导入导出 5 / 搜索 5 / 回收站 3 / 全局守卫 2。白名单外的非 2xx 一律当新线索，判码口径见 `docs/QA_HANDBOOK.md` §4。
+- **专项冒烟**：`tools/smoke_b*.cjs` 28 个（逐批回归，多数支持 `SMOKE_DIST=<基线目录>` 做红控）。
+- **只读探针**：`tools/live_*.cjs` + `tools/dbg_live_b135.cjs` 共 11 个（线上只读，不写库），`tools/verify_deploy_b262.sh` 为部署核验脚本。
+- **环境限制**：部分沙箱出口会封锁「携带有效 publishable key 的流量」，症状与本机判别见 `DEV_HANDBOOK` 四·「环境坑」条；跑不动时先读那条，别反复硬试（当前维护沙箱即属此情况，故本批只做文档、未连库复跑冒烟）。
+
+---
+
+## 八、历史建库记录（路径已按现结构改写，数字为当时版本）
+
+以下是早期建库/自测的结论，保留作对照；**其中的行数、断言数为当时版本，不是当前文件值**。
+
+- `supabase/schema.sql`：基线 v3.1，14 张表 + 1 视图（`v_module_stats`）+ 13 个事务函数，曾在真实 PostgreSQL 16 上完整执行通过（当时记录 738 行 / 80 条语句、连跑 3 轮含半执行状态 0 报错）。**当前仓库文件 740 行**（2026-12-15 `wc -l`），上述轮次结论本批未复跑。
+- `supabase/migration_v3.2.sql`：增量迁移，曾在真实 PostgreSQL 16 上按「schema → 迁移 → 迁移（第二遍幂等）→ seed」跑通 0 报错，83 项断言全过（含敏感段落默认无正文、查看后可见、导出排除、批次/版本无泄漏、模块列表可读）。**当前仓库文件 952 行**（2026-12-15 `wc -l`）。
+- 迁移第 10b 节补过一条视图授权：基础脚本里 `grant ... on all tables` 执行时 `v_module_stats` 尚未创建（grant 在前、view 在后），登录用户读模块列表会 `permission denied`；迁移补 `grant select on public.v_module_stats to authenticated`，幂等可重复执行。
+- 早期「`js/parser.js` v3.1 模板解析 6 个单测全绿」「`js/api.js` / `js/app.js` / `index.html` / `styles.css` 形态」这两条记录对应的文件现已搬到 `app/parser.js`、`app/api.js`、`app/app.js`，`js/` 副本零生效；单测入口现为 `tests/parser.test.cjs`、`tests/api_versions.test.cjs`。
+
+> 旧文「跑通 12 条探针」「跨表真实读写与 12 条探针」已废止：现门禁是 `tests/smoke/smoke.cjs` 的 44 项检查（第七节），加 28 个专项冒烟与 11 个只读探针。
+
+---
+
+## 九、取数时点与来源（本文件所有数字的出处）
+
+| 数字/结论 | 值 | 取数时点 | 来源 |
+| --- | --- | --- | --- |
+| 入口/样式字节数 | 289,862 B / 37,458 B | 2026-12-15 | 仓库 `wc -c index.html styles.css` |
+| 前端文件数 | 58 个 `.js`（5 基座 + 53 `mod-*`） | 2026-12-15 | 仓库 `ls app/*.js`、`ls app/mod-*.js` |
+| 注册表项数 | 52 项 | 2026-12-15 | 解析 `app/app.js` 的 `ZF_MOD_FILES` 数组（去注释后计数） |
+| 关键文件字节数 | `app/app.js` 643,317 / `api.js` 41,678 / `sb.js` 12,972 / `parser.js` 10,497 / `config.js` 265 | 2026-12-15 | 仓库 `wc -c`（与 README §二/§八 同口径） |
+| 仓库 SQL 规模 | 740 / 952 / 146 行；14 表 / 13 函数 / 1 视图 | 2026-12-15 | 仓库 `wc -l` + 正则在 `supabase/*.sql` 计数 |
+| 产库版本 | `schema_version = 4.29` | 2026-12-15 15:5x 执行记录 | `docs/DATA_DICTIONARY.md` §一 + `#47` 条目（批287 交付评论、批291 复验 TR-916/917） |
+| 冒烟项数 | 45 个调用点 / 干净跑 44 项 | 2026-12-15 | `tests/smoke/smoke.cjs` 源码统计（`RUNTIME` 在 catch 内） |
+| 脚本数量 | 28 专项冒烟 / 11 只读探针 / 1 核验脚本 | 2026-12-15 | `ls tools/` 分类计数 |
+| 历史行数与断言 | 738 行 / 80 条语句 / 83 项断言 | 当时批次记录 | 本文件第八节，属历史值，未在 2026-12-15 复跑 |
