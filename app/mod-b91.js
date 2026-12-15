@@ -81,6 +81,7 @@
     pendingMove: null,   /* {id, target|null} */
     copyCtx: null,       /* {src, pre} */
     mergeCtx: null,      /* {src} */
+    mergeKeep: null,     /* 批次二七五 BUG-263：冲突后保留的用户选择 {src, target}，重开弹窗复选 */
     splitCtx: null       /* {blockId, nodeId, full, start, end, sel, html, type, structured} */
   };
 
@@ -763,8 +764,13 @@
        选保留方/勾选区块可看可选（F18 前置规划可用），写库动作待 SQL #32 执行后激活。 */
     var body = '<div id="zfB91MergeDegraded"></div>' +
       '<p>把 <b>' + Uesc(nodeLabelOf(src)) + '</b> 合并到：</p>' +
+      /* 批次二七五 BUG-262 修复：占位项显式 selected+disabled——默认 selectedIndex=0、value 空，
+         doMerge 的 !target 空值守卫恢复可达；勿去掉 selected，否则浏览器自动选中首个未禁用项（误并首项根因）。
+         BUG-263：冲突后 S.mergeKeep 记忆的用户选择在此复选（选项仍在列表内才恢复，否则退回空占位）。 */
       '<div class="zf-b91-field"><label>保留方（合并后只留它）</label><select id="zfB91MergeTarget">' +
-      copyTargetOptions(src, null).replace('（顶层）', '（请选择保留方）').replace('value=""', 'value="" disabled') + '</select></div>' +
+      mergeTargetOptions(src) + '</select></div>' +
+      /* 批次二七五 BUG-262 修复：确认前可见「源 → 保留方」方向摘要，随下拉选择实时更新（#zfB91MergeSummary / paintMergeSummary） */
+      '<p class="zf-b91-note" id="zfB91MergeSummary"></p>' +
       blkHtml +
       '<p class="zf-b91-note">合并后：两边内容都在保留方；' + (kids ? kids + ' 个子节点过继给保留方；' : '') +
       '原关联全部指向保留方（撞号/自环的关联标记失效不删行）；待连接/别名/资料/附件跟随；' +
@@ -773,10 +779,34 @@
       '<button type="button" class="btn" data-b91-act="merge-cancel">取消</button></div>';
     UopenModal('zfB91Merge', '节点合并', body);
     applyMergeDegraded();
+    /* 批次二七五 BUG-262：方向摘要初始渲染 + 下拉 change 实时重绘 */
+    paintMergeSummary();
+    var selEl = q('#zfB91MergeTarget');
+    if (selEl) selEl.addEventListener('change', paintMergeSummary);
     if (S.probe.merge == null) {
       probe('merge', 'fn_node_merge', { p_source: null, p_target: null, p_keep_blocks: null, p_expect_rev: null })
         .then(function () { if (q('#zfB91Merge')) applyMergeDegraded(); });
     }
+  }
+  /* 批次二七五 BUG-262：合并弹窗下拉选项生成——占位项 selected+disabled 保证默认空态；
+     冲突后记忆的保留方仍在候选内则复选（BUG-263 不丢选择），否则退回空占位。 */
+  function mergeTargetOptions(src) {
+    var remembered = S.mergeKeep && S.mergeKeep.src === src ? S.mergeKeep.target : null;
+    var html = copyTargetOptions(src, remembered).replace('（顶层）', '（请选择保留方）');
+    var has = remembered && html.indexOf('value="' + remembered + '"') > -1;
+    if (!has) html = html.replace('value=""', 'value="" selected disabled');
+    else html = html.replace('value=""', 'value="" disabled');
+    return html;
+  }
+  /* 批次二七五 BUG-262：确认前可见「源 → 保留方」方向摘要（#zfB91MergeSummary） */
+  function paintMergeSummary() {
+    var el = q('#zfB91MergeSummary');
+    if (!el) return;
+    var ctx = S.mergeCtx || {};
+    var s = q('#zfB91MergeTarget');
+    var t = s && s.value;
+    el.innerHTML = '方向确认：<b>' + Uesc(nodeLabelOf(ctx.src)) + '</b> → ' +
+      (t ? '<b>' + Uesc(nodeLabelOf(t)) + '</b>' : '<b>（未选保留方，直接确认会被拦截）</b>');
   }
   function applyMergeDegraded() {
     /* 按 S.probe.merge 就地切换横幅与确认按钮态：false=横幅+置灰；true=清横幅+恢复可点 */
@@ -802,16 +832,28 @@
     if (target === ctx.src) { toast('保留方不能是被合并方自己'); return; }
     var keep = qa('#zfB91Merge .zfB91Keep').filter(function (c) { return c.checked; })
       .map(function (c) { return c.value; });
-    var n = A().nodeById(target);
+    /* 批次二七五 BUG-263 修复：p_expect_rev 版本比对锚定被合并方（源）——实测 fn_node_merge
+       冲突返回 currentRev = p_source 的 rev（2026-12-15 线上只读探针：源 rev26/保留方 rev12 提交
+       expect 999999 → currentRev 26；批254 误并事故后源 rev 抬至 5、保留方恒 0）。改从源取 rev，
+       与服务端口径一致。 */
+    var n = A().nodeById(ctx.src);
     var rev = n && typeof n.rev === 'number' ? n.rev : null;
     var btn = q('#zfB91Merge [data-b91-act="merge-confirm"]');
     if (btn) { btn.disabled = true; btn.textContent = '合并中…'; }
     A().API.nodeMerge(ctx.src, target, keep, rev).then(function (r) {
-      Uclose('zfB91Merge'); S.mergeCtx = null;
       if (r && r.conflict) {
-        toast('保留方已被他人修改（当前版本 ' + r.currentRev + '），已刷新，请重试');
-        A().refresh(); return;
+        /* 批次二七五 BUG-263 修复：①冲突主体=被合并方（锚定源，保留方全程零写入）；
+           ②弹窗不关——用户已选保留方保留在框内（S.mergeKeep 记忆，重开弹窗也复选），
+           数据后台刷新后原地重试；确认按钮复位。 */
+        S.mergeKeep = { src: ctx.src, target: target };
+        toast('被合并方已被他人修改（当前版本 ' + r.currentRev + '），已刷新数据，请核对方向后重试');
+        if (btn) { btn.disabled = false; btn.textContent = '确认合并'; btn.title = ''; }
+        var selEl = q('#zfB91MergeTarget'); if (selEl) selEl.focus();
+        paintMergeSummary();
+        A().refresh();
+        return;
       }
+      Uclose('zfB91Merge'); S.mergeCtx = null; S.mergeKeep = null;
       if (r && r.merged) {
         toast('合并完成：保留 ' + (r.keptBlocks || 0) + ' 块、舍弃 ' + (r.trashedBlocks || 0) +
           ' 块（进回收站）、过继子节点 ' + (r.childrenMoved || 0) + ' 个、关联过户 ' + (r.relationsMoved || 0) +
@@ -822,6 +864,17 @@
       A().refresh().then(function () { A().openNode(target); });
     }, function (e) {
       var m = errText(e);
+      /* 批次二七五 BUG-263 修复：mod-b94 中央包装（SB.rpc）把 {conflict:true,currentRev} 转为
+         rev-conflict 错误抛出（zfConflict 标记），生产路径冲突实际走这里——同口径处理：
+         弹窗不关、S.mergeKeep 保留用户已选保留方（重开复选）、按钮复位、主体文案=被合并方；
+         b94 侧已按 currentRev 对齐 EXT 缓存并安排整刷，此处不再重复 refresh。 */
+      if (e && e.zfConflict) {
+        S.mergeKeep = { src: ctx.src, target: target };
+        toast('被合并方已被他人修改，已刷新数据，请核对方向后重试');
+        if (btn) { btn.disabled = false; btn.textContent = '确认合并'; btn.title = ''; }
+        paintMergeSummary();
+        return;
+      }
       /* RPC 实跑才发现缺失：弹窗保持打开（用户选择不丢），就地切换为置灰待激活态 */
       if (isMissingRpc(e)) {
         S.probe.merge = false;
