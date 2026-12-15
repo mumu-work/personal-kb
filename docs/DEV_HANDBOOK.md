@@ -87,6 +87,7 @@
 - mod-b262｜M8-F13 增强(批262,暮暮 12-14 需求)｜挂载条目「名称+知识说明」两行展示(.zf-ext-desc 无说明显「—」含内置项同口径)+点击 [data-ext-open] 开详情层 #zfB262Detail 不直接跳转、详情内「在新标签页打开」;上传面板注入 #zfExtDescWrap 说明字段(app.js extDoUpload 不感知说明→模块捕获相位 stashDesc 暂存、落库后 attachDesc 轮询按「名称+大小+时间窗」补写 desc 到 IndexedDB meta);window 捕获相位拦截先于 app.js document 捕获分发器(见批次262 锚);既有记录无 desc 优雅降级不报错;chips 悬浮 title、横条/挂载架引导文案同步改「点一下看详情」;详情层可编辑补填说明(内置只读)｜首页挂载横条+资料区挂载架+挂载面板+详情层｜零新 SQL、零服务端写入(只读写浏览器 IndexedDB zf.mounts.v1)
 - mod-b260｜BUG-253(批260,M9 全局搜索竞态)｜①window 捕获相位 IME 组词守卫(b260InstallImeGuard:#commandInput/#mainSearchInput 的 input 事件 isComposing=true 即 stopPropagation,拼音组词中间态 z/zh/zhi 不再逐键触发 document 捕获相位 renderCommand/renderSearch;上屏文本走 compositionend 后的 input(isComposing=false),零行为变化)②ZF_API.search 分桶请求序号守卫(wrapSearchSeq:cmd 弹窗/搜索页/其他三桶各自 seq++,应答时序错乱时旧应答返回 never-settling Promise(不 resolve 不 reject)物理上无法覆盖新结果;cmd 桶最新失败画「搜索失败:…请检查网络后重试」诚实反馈,不再误画「没有匹配结果」)③ZF_API.ivSearch 搜索页链按最近请求词比对(wrapIvChain:reqTerm.page 与应答词不一致→never-settling,旧面试问答命中不再并入新词结果)｜全局搜索(命令面板+搜索页)｜零新 SQL(fn_search/fn_interview_search 已在库)
 - mod-b272｜M8-F13 扩展(批272,用户 12-15 08:43 原话定稿)｜挂载条目自定义命名+大类归属+大类间移动+链接挂载——预置「面试文件/项目文件/学习文件」三类(可自建/重命名/删除)+兜底「未分类」(虚拟不可删);大类清单与折叠态存 localStorage zf.mountcats.v1(**IndexedDB zf.mounts.v1 schema 版本不动**——升版会让旧 app.js/mod-b262 打不开,故大类不进 IDB);条目归属存 meta.cat 字段(存量无 cat 读时归未分类=幂等迁移,不搬数据);#zfExtRows 按大类分组(标题行名称+条目数可折叠,折叠态 localStorage 跨刷新,签名幂等防自激);详情层注入名称+大类编辑区(保存即改名/移动);「挂载仓库里的网页链接」区块(url 条目无 blob,打开/删除本模块接管,#zfB272Open 替换 #zfB262Open);行显示以 IndexedDB 为真值修正 EXT.userRows 陈旧缓存(app.js 闭包缓存,url 条目不渲染、改名后陈旧)|首页挂载面板+详情层|零新 SQL、零服务端写入(纯浏览器 IndexedDB/localStorage)。**BUG-264(批276)已修**:regroup 早退守卫追加 `function domGrouped(` DOM 实况校验——app.js extPaint 整片重铺抹组后 sig/容器标记不变致坏守卫误判跳过、冷启动首开分组标题行不渲染,见批次276 锚
+- mod-b302｜M1-F10 补做(批302,TR-760h 判未实现后真实现)｜最近足迹两栏「最近打开/最近修改」——chips 克隆替换杀 index.html:1776 演示监听(原仅切类+隐藏第3条);dashboard 激活时 API.events(60) 新鲜拉取(3s 节流)令「打开后进打开栏首位」成立;修改栏只收 create/update/status/node_status 服务端落库事件=「仅保存成功才进」;打开栏收 node_open/project_open/interview_open;包装 ZF_M6.openDetail/ZF_M7.openQuestion/openSession 经 fn_event_add 发射 project_open/interview_open(同类同对象去重);detail.probe===true 探针行两栏跳过;对象名解析链 detail→nodeById→ZF_M6._state.rows→ZF_M7._state→兜底|首页最近足迹区|零新 SQL、index.html 不动。坑见批次302 锚(MF.api.D 对象非函数/mod-project.js 加载时序+hookM7 覆盖/fn_event_add 对象白名单)
 
 
 ## 附A、函数定位索引
@@ -202,6 +203,11 @@
 - mod-b272·事件相位｜`function onWinClick(`（唯一）｜window 捕获相位与 b262 共存——b262 先注册先触发但只用 stopPropagation（**同节点监听器不受 stopPropagation 阻断,仍按注册序都执行**）,本模块照样收到事件：[data-ext-open] 只记录 lastOpenId 不拦（详情层开层由 b262 做）,自身控件（#zfB272EdSave/#zfB272Open/管理区/链接区）命中才拦
 - mod-b272·**observer 批次早退坑（本批新踩,排错首查）**｜`function onMut(`（唯一）｜body observer(childList+subtree+attributes[hidden]) 同一批次里 b262 render 的 textContent 改写（childList,目标在 #zfB262Detail 内）与 hidden 翻转（attributes）混在一起——**childList 分支一旦 return 就把同批 attributes 记录跳掉,populateDetail 永不触发**（首轮冒烟 T4 假 FAIL 的根因）；修法=全程不早退,needEnhance 打标循环结束后统一 scheduleEnhance；hidden 翻 true（关详情）时复位 populatedFor/lastOpenId,同条目再开重填最新值
 - 冒烟｜tools/smoke_b272.cjs（30 断言：源码锚/面板三件套/上传选类落组/链接挂载落组/详情编辑预填+钮置换+真开新标签/改名+移动落新组/管理器重命名跟随+重名拦截/删除提示去向+条目保/折叠跨刷新+存量迁移字段落位/内置回归/冷启动首开分组 T1d/关闭再重开保组 T1e/重载冷启动多行态 T8d/零异常）；红控双基线：批272 修复前基线 25 红（T0a/T0b/T1/T2 字面复现,T3~T9 门控记预期红）、**批276 BUG-264 基线（git archive 9229dfb）T1d/T1e 两轮均红**——字面复现 `{"grouped":"1","groups":0,"gheads":0,"flat":1}`（容器标记在位而分组容器实际不存在）;T8d 基线上自愈绿（T8 流程数据变更换 sig 绕过坏守卫,与 QA 线上「3 次首开 2 次复现」间歇吻合,红控结论由 T1d/T1e 承载）,全程不中断
+- mod-b302·栏分类｜`function classify(`（唯一）｜打开栏=OPEN_ACTIONS（node_open/project_open/interview_open→节点/项目/面试）；修改栏=MODIFY_ACTIONS（create/update/status/node_status）且 objKind 归并命中（node/nodes/block/blocks→节点、project→项目、interview→面试）；`function skipRow(` detail.probe===true 恒跳过（批302 开发探针在产库留 2 条 nil-UUID project_open/interview_open，已披露）
+- mod-b302·列表与 chips 接管｜`function paint(` + `function chipsEnsure(`（均唯一）｜paint 全量重绘 #page-dashboard .activity-list（模板=首个 .activity-item 克隆，空态如实文案）；chipsEnsure 克隆替换 [data-footprint] 杀 index.html:1776 演示监听（原脚本仅切类+隐藏第 3 条），data-zfB302='1' 幂等；**MF.api.D 是数据对象不是函数**（批205 坑本轮复踩：`A.D().events` 必 TypeError，正确 `A.D.events`）
+- mod-b302·新鲜拉取与激活观察｜`function refresh(` + `function observeDash(`（均唯一）｜API.events(60)、3s 节流、仅 dashboard 在场才 paint；observeDash=MutationObserver 盯 #page-dashboard attributes[class]——**index.html navigate() 只切 page 类不触发 renderAll**，进 dashboard 的重绘/拉新必须靠 class 翻转捕获（render 钩 + 1.2s 首轮定时兜底）
+- mod-b302·打开发射｜`function emitOpen(` + `function wrapOpeners(`（均唯一）｜fn_event_add p_object='project'/'interview'（**对象白名单批302 探针实证：project/interview 接受落库、'nodes' 直写被服务端静默跳过**——节点打开只能走 fn_node_open，api.js nodeOpen 自带 PGRST202 回退）；包装 try/finally 保证发射必达；lastEmit 按类型末次去重；**wrapOpeners 不设总闸、逐目标按 __zfb302 标记自愈重包**——mod-project.js 经 app.js 尾部注入器 `s.src="app/mod-project.js"` 在各模块之后执行（init 时刻 ZF_M6 不存在属预期），且其 hookM7() 整体重赋值 ZF_M7.openQuestion 不保留任何标记，必须在每次 render/激活时重包
+- 冒烟｜tools/smoke_b302.cjs（20 断言：源码锚/chips 重绑+探针/打开栏首行+零修改类+三类齐/修改栏排除 open·reveal·delete+状态旧→新+三类齐/验收①新打开进首位/探针行跳过/三入口包装+project_open·interview_open 发射+去重/演示脚本失效/零异常）；红控基线 git archive 02b6272（修复前）15 红全程不中断——T1c/T2a 字面复现旧单栏混合 `["打开节点…","更新节点…","项目变更…",…]`、T6 字面复现演示脚本 `{"total":5,"hidden":1}`、T5 三入口无包装零发射
 
 ### 批次274 新增锚（BUG-259 同一条目二次转出后撤回入口消失 · 2026-12-15）
 
@@ -277,6 +283,17 @@
 - **技术决策：暂缓改默认值**（本轮不改代码）｜调高阈值会削弱真挂起的发现速度，且 30s 与冷启动 readyMs 波动上限的余量关系目前只有两点样本、没有分布；当前只保留 `window.ZF_MOD_SLOW_MS` hook 给冒烟提前取证，生产默认值维持 30000。复评条件=拿到 ≥10 轮冷启动 readyMs 分布（看 P95 再定值），届时再决定「调默认值」还是「按 `navigator.connection.effectiveType` 分档」
 - 观察项｜横幅计数是**注入时刻快照**（曾出现「49/51」而实际 done=4），不是实时进度——拿横幅做断言只判「有没有」，不判「差几个」
 - 相邻｜BUG-268（`fn_node_restore` 未进 b94 `REV_TABLE`，回收站恢复后再删会误报「已被他人修改」，轻微/新建）：锚沿用批次278 的 `var REV_TABLE =`，本批不改代码
+
+### 批次302 新增锚（M1-F10 最近足迹两栏补做 + BUG-180 一并核 · 2026-12-15）
+
+- **v_events 列口径（批302 全量探针实证）**：仅 action/created_at/detail/id/object_id/object_type/old_status 七列——**无 source_page、无 detail_json 独立列**；事件来源页只可能藏在 detail.route（node_open 有 route:'knowledge'）。BUG-110 描述的「source_page 列不存在」仍然属实（库侧未加列）；「每对象 200 条滚动淘汰」未实现（mod-b75.js 头注释明示「SQL 侧缺口：本批只报告不起草」）
+- **fn_event_add 对象白名单（探针实证）**：p_object='project'/'interview' 接受落库（v_events object_type 原样存 project/interview）；p_object='nodes' 直写被服务端**静默跳过**（200 但不落行，函数注释 "external_trigger_on_nodes"）——节点打开事件唯一入口是 fn_node_open（api.js `nodeOpen: function` 自带 PGRST202 回退）
+- **v_node_ext 只有三列**：id/node_role/rev——**没有 title**（IT-10 探测勿 select title，42703）
+- **统计视图真名是 v_module_stats**（api.js `modules: function`），v_modules 不存在（PGRST205）
+- **index.html navigate() 只切 page 类不触发 renderAll**（`function navigate(route)` 仅 classList.toggle + pushState）——任何「进某页要重绘/拉新」的模块必须 MutationObserver 盯目标页 attributes[class] 或绑 hashchange，不能只挂 ZM.on('render')
+- **mod-project.js 加载时序**：app.js 尾部注入器 `s.src="app/mod-project.js"` 在 ZF_MOD_FILES 全部模块之后执行——模块 init 时刻 window.ZF_M6 不存在属预期；且 mod-project.js `function hookM7(` 会整体重赋值 window.ZF_M7.openQuestion（不保留任何包装标记）——包装 ZF_M6/ZF_M7 入口的模块必须「每次 render/激活按标记自愈重包」，不能设一次性已包装总闸
+- **fn_relation_extra_keys('矛盾待裁决') 线上已含 verdict/verdict_at**（BUG-197 SQL #27 库侧实证，8 键全：conflict/a_value/b_value/deadline/confidence/meta/verdict/verdict_at）；mod-it23 探测到白名单即自动激活裁决两键
+- **v_events 无 order 参数时返回序不定**（探针分布统计务必带 order=created_at.desc，否则拿到的不是最新窗口）
 
 ## 附B、我要改 X 看哪里
 
