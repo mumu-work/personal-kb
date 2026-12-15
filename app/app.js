@@ -5642,6 +5642,22 @@
     try { if (window.ZF_MOD && window.ZF_MOD.emit) window.ZF_MOD.emit('render'); } catch (e) { console.error(e); }
   }
 
+  /* 批次二八四（BUG-261）：启动窗内 boot 收尾的程序化导航会走冻结页 navigate()
+     （其内部 closeModals 只按 .modal-backdrop 一刀切），把用户在 loadAll/模块链未稳的
+     启动窗内显式打开的命令面板（Ctrl+K / 全局搜索按钮）连带隐藏——面板瞬现即收、
+     需二次打开；启动稳定后无此问题。修法：boot 内导航前快照在场可见的 .modal-backdrop，
+     导航后原样恢复显隐并还原焦点——用户主动打开的面板保持驻留，直到用户自己关闭
+     （Esc / 再次 Ctrl+K / 点击遮罩）；启动窗外的所有导航行为零变化（不改冻结页、
+     不动 closeModals 本体，BUG-250/251 占位契约与 BUG-256/265 失败出口不触碰）。 */
+  function bootNavKeepModals(fn) {
+    var keep = qa('.modal-backdrop').filter(function (m) { return !m.hidden; });
+    if (!keep.length) { fn(); return; }
+    var ae = document.activeElement;
+    fn();
+    keep.forEach(function (m) { m.hidden = false; });
+    if (ae && ae.id && ae.focus) { try { ae.focus(); } catch (e) {} }
+  }
+
   async function boot() {
     schema = await API.schema();
     if (schema !== 'v3.3') {
@@ -5679,11 +5695,13 @@
       try { m7DeepOk = window.ZF_M7 && window.ZF_M7.bootHash(); } catch (e) { console.error(e); }
       if (m7DeepOk) return;
       toast('面试库深链解析失败，已回到面试库列表');
-      nav('interviews');
+      bootNavKeepModals(function () { nav('interviews'); });
       return;
     }
-    nav('dashboard');
-    if (bootDeep) nav(bootDeep.slice(1));
+    bootNavKeepModals(function () {
+      nav('dashboard');
+      if (bootDeep) nav(bootDeep.slice(1));
+    });
   }
 
   window.addEventListener('popstate', function () { if (GATE.on) lockRouteOnly(); });
