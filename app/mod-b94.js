@@ -30,10 +30,15 @@
     fn_block_extra_clear: ['p_block', 'block'], fn_block_items_set: ['p_block', 'block'],
     fn_block_render_mode_set: ['p_block', 'block'], fn_block_source_anchor_set: ['p_block', 'block'],
     fn_block_source_page_set: ['p_block', 'block'], fn_block_source_set: ['p_block', 'block'],
-    /* nodes（SQL #20 四个 + SQL #32 树操作三个，待执行期间调用本就 PGRST202，注入无害） */
+    /* nodes（SQL #20 四个 + SQL #32 树操作：仅 move/merge 有 p_expect_rev，故只这两个注入）
+       BUG-266①：fn_node_copy 真实签名是 5 参（p_node/p_target_parent/p_mode/p_renames/p_dry_run），
+       函数体内没有 p_expect_rev。此前把 copy 列入本表 → 有 rev 缓存的节点被注入第 6 参 →
+       PostgREST 按命名参数找不到匹配签名，回 404 PGRST202（"Could not find the function …"），
+       预检/写库全链断；而空参探测走 5 参仍回 400 P0001 → probe 判就绪把闸门打开（假就绪）。
+       故 copy 必须从本表移除，走真实 5 参。 */
     fn_node_update: ['p_node', 'node'], fn_node_role_set: ['p_node', 'node'],
     fn_node_set_status: ['p_node', 'node'], fn_node_trash: ['p_node', 'node'],
-    fn_node_move: ['p_node', 'node'], fn_node_copy: ['p_node', 'node'], fn_node_merge: ['p_source', 'node']
+    fn_node_move: ['p_node', 'node'], fn_node_merge: ['p_source', 'node']
   };
 
   var S = { ready: false, probed: false, rows: null };

@@ -62,9 +62,37 @@
     if (typeof e === 'string') return e;
     return String(e.message || e.hint || e.details || e.code || e);
   }
+  /* 错误码双路径：sb.js 的 request() 只在 HTTP 非 2xx 时构造 Error，
+     仅设置 err.status / err.body（PostgREST 错误 JSON），**不设 err.code**；
+     因此 SQLSTATE 必须从 e.body.code 读，只读顶层 e.code 会永远拿不到 21000。 */
+  function dbCodeOf(e) {
+    if (!e) return '';
+    var b = e.body;
+    if (typeof b === 'string') { try { b = JSON.parse(b); } catch (x) { b = null; } }
+    return String((b && (b.code || b.message)) || e.code || '');
+  }
+  /* P0001＝函数存在且被调用到，业务校验拒绝（如「p_node 必填」）→ 数据层就绪 */
+  function isBizReject(e) {
+    return dbCodeOf(e).indexOf('P0001') >= 0 ||
+      /必填|不存在|重号|不能|不允许/.test(errText(e));
+  }
+  /* PGRST202＝按命名参数找不到函数签名（函数缺失 OR 前端多传/少传参数）→ 缺数据层/签名不匹配 */
   function isMissingRpc(e) {
     var m = errText(e);
     return m.indexOf('PGRST202') >= 0 || m.indexOf('Could not find') >= 0 || /\b404\b/.test(m);
+  }
+  /* 数据层内部错误：21000(safeupdate「DELETE requires a WHERE clause」)/22000/23xxx/42883 等。
+     ⚠️ 这类错误**不是**「缺 SQL」（函数明明在），也**不能**算就绪——旧版 `probe=!isMissingRpc(e)`
+     会把 21000 判成 true（假就绪开门），BUG-266② 由此进入。 */
+  function isInternalDbErr(e) {
+    if (!e) return false;
+    if (isMissingRpc(e) || isAuthErr(e)) return false;
+    return !!(e.status === 400 || e.status === 500 || e.status === 409) && !isBizReject(e);
+  }
+  /* 签名不匹配特判：多传了函数里不存在的 p_expect_rev（BUG-266① 的形态），
+     文案必须指向前端包装而不是「SQL 未执行」，避免把人引去查库。 */
+  function isSignatureMismatch(e) {
+    return isMissingRpc(e) && /p_expect_rev/.test(errText(e) + JSON.stringify(e.body || ''));
   }
   /* 鉴权类错误（未登录 / 会话失效 / 401）：说明「还没问过服务端」，不是「函数不存在」。
      与「函数缺失」严格区分：混淆会让未登录时把探测结果误判为就绪（假阳性），
@@ -77,7 +105,8 @@
   }
 
   var S = {
-    probe: { move: null, copy: null, merge: null },   /* null=未探测 true=就绪 false=缺 SQL 降级 */
+    probe: { move: null, copy: null, merge: null },   /* null=未探测 true=就绪 false=缺 SQL/内部错误（降级） */
+    probeWhy: { move: null, copy: null, merge: null }, /* null|ready|missing|signature|db|unknown：降级原因，决定横幅文案 */
     pendingMove: null,   /* {id, target|null} */
     copyCtx: null,       /* {src, pre} */
     mergeCtx: null,      /* {src} */
@@ -88,20 +117,31 @@
   function probe(key, rpc, params) {
     if (S.probe[key] != null) return Promise.resolve(S.probe[key]);
     return A().API.call(rpc, params).then(function () {
-      S.probe[key] = true; publishState(); return true;
+      S.probe[key] = true; S.probeWhy[key] = 'ready'; publishState(); return true;
     }, function (e) {
       /* 鉴权错误＝结论未定（不是「函数不存在」）：保持 null，等登录后再探，避免假阳性 */
-      if (isAuthErr(e)) { S.probe[key] = null; publishState(); return null; }
-      S.probe[key] = !isMissingRpc(e);
+      if (isAuthErr(e)) { S.probe[key] = null; S.probeWhy[key] = null; publishState(); return null; }
+      /* 四路互斥判据（BUG-266②：旧版 `!isMissingRpc(e)` 把 21000 等内部错误也算就绪 → 假就绪开门）：
+         P0001 业务拒绝      → 函数在且被调用到 = 就绪（true）
+         404 + p_expect_rev  → 前端多传参（签名不匹配）= 关闸，文案指前端
+         404 其它            → 函数/签名缺失 = 关闸（缺 SQL）
+         21000 等 SQLSTATE   → 数据层内部错误 = 关闸（函数在但执行必失败）
+         其它（网络/5xx）    → 结论未定，关闸但提示重探，绝不当就绪 */
+      if (isBizReject(e)) { S.probe[key] = true; S.probeWhy[key] = 'ready'; }
+      else if (isSignatureMismatch(e)) { S.probe[key] = false; S.probeWhy[key] = 'signature'; }
+      else if (isMissingRpc(e)) { S.probe[key] = false; S.probeWhy[key] = 'missing'; }
+      else if (isInternalDbErr(e)) { S.probe[key] = false; S.probeWhy[key] = 'db'; }
+      else { S.probe[key] = false; S.probeWhy[key] = 'unknown'; }
       publishState();
       return S.probe[key];
     });
   }
-  /* 探测态对外只读（QA / 冒烟观测用）：null=结论未定 true=就绪 false=缺 SQL 降级 */
+  /* 探测态对外只读（QA / 冒烟观测用）：null=结论未定 true=就绪 false=缺 SQL/内部错误（降级） */
   function publishState() {
     if (!window.ZF_B91) return;
     window.ZF_B91.state = {
       probe: { move: S.probe.move, copy: S.probe.copy, merge: S.probe.merge },
+      probeWhy: { move: S.probeWhy.move, copy: S.probeWhy.copy, merge: S.probeWhy.merge },
       copyGate: copyGate().text
     };
   }
@@ -335,15 +375,45 @@
     return html;
   }
   var COPY_SQL = 'SQL #32·fn_node_copy';
-  /* 复制闸门三态：null=结论未定（未登录/探测中） true=数据层就绪 false=缺 SQL 降级 */
+  var COPY_FIX_SQL = 'SQL #46';
+  /* 关闸唯一入口：内部态 + 对外观测面 + 弹窗按钮/横幅一次同步（避免只改一半） */
+  function closeCopyGate(why) {
+    S.probe.copy = false; S.probeWhy.copy = why || 'missing';
+    publishState();
+    applyCopyGate();
+  }
+  /* 就绪唯一入口 */
+  function openCopyGate() {
+    S.probe.copy = true; S.probeWhy.copy = 'ready';
+    publishState();
+    applyCopyGate();
+  }
+  /* 复制闸门三态：null=结论未定（未登录/探测中） true=数据层就绪 false=缺 SQL/内部错误降级 */
   function copyGate() {
-    var st = S.probe.copy;
+    var st = S.probe.copy, why = S.probeWhy.copy;
     if (st === true) return { disabled: false, text: '确认复制', banner: '' };
     if (st === false) {
+      var detail, brief;
+      if (why === 'db') {
+        brief = '复制写库已关闸：数据层内部错误（21000 safeupdate「DELETE requires a WHERE clause」），待执行 ' + COPY_FIX_SQL + ' 修复';
+        detail = '数据层内部错误：' + COPY_SQL + ' 可调用但一执行就失败（典型 400 21000「DELETE requires a WHERE clause」，' +
+          'Supabase safeupdate 拦截函数体内无 WHERE 的 DELETE）。写库已关闸以免产生半成品副本；' +
+          '需执行 ' + COPY_FIX_SQL + '（fn_node_copy safeupdate 修正）后点「重新探测」激活。';
+      } else if (why === 'signature') {
+        brief = '复制写库已关闸：调用签名不匹配（多传 p_expect_rev），刷新页面载入修复版';
+        detail = '签名不匹配：调用参数与 ' + COPY_SQL + ' 实际签名（5 参 p_node/p_target_parent/p_mode/p_renames/p_dry_run）不符，' +
+          '多传了函数里不存在的 p_expect_rev。这是前端包装问题、不是缺 SQL；刷新页面载入修复版即可。';
+      } else if (why === 'unknown') {
+        brief = '复制写库暂不可用：探测未取到确定结论，请点「重新探测」';
+        detail = '复制写库暂不可用：探测未取到确定结论（网络/服务端异常），可点「重新探测」再试；结论前写库保持关闭。';
+      } else {
+        brief = '数据层（' + COPY_SQL + '）尚未执行，写库操作暂不可用';
+        detail = '写库数据层（' + COPY_SQL + '）尚未执行：入口可交互演示、预检计划可查，确认写库暂不可用。' +
+          '执行 SQL #32 后点「重新探测」激活。';
+      }
       return {
-        disabled: true, text: '待后台更新后可用',
-        banner: '<div class="zf-b91-degraded">写库数据层（' + COPY_SQL + '）尚未执行：入口可交互演示、预检计划可查，' +
-          '确认写库暂不可用。执行后点「重新探测」激活。' +
+        disabled: true, text: '待后台更新后可用', reasonText: brief,
+        banner: '<div class="zf-b91-degraded">' + detail +
           '<button type="button" class="btn small" data-b91-act="reprobe-copy">重新探测</button></div>'
       };
     }
@@ -366,6 +436,41 @@
     var host = m.querySelector('#zfB91CopyGate');
     if (host) host.innerHTML = g.banner;
   }
+  /* BUG-266①/②：空参探测只回答「函数在不在」，回答不了「真实写路径通不通」。
+     开窗即用真实源节点跑一次 dry_run——与「确认复制」同一条 API.nodeCopy 调用路径（含 b94 的 SB.rpc 包装），
+     签名不匹配（多传 p_expect_rev）与 safeupdate 21000 都会在这里暴露并关闸：探测即实测，不靠猜。 */
+  function copyErrWhy(e) {
+    if (isSignatureMismatch(e)) return 'signature';
+    if (isMissingRpc(e)) return 'missing';
+    if (isInternalDbErr(e)) return 'db';
+    return 'unknown';
+  }
+  function copyErrPlanText(e, why) {
+    if (why === 'signature') return '预检不可用：签名不匹配（多传 p_expect_rev），属前端包装问题，非缺 SQL';
+    if (why === 'missing') return '预检不可用：数据层（' + COPY_SQL + '）尚未执行';
+    if (why === 'db') return '预检不可用：数据层内部错误（' + dbCodeOf(e) + '）——写库已关闸，执行 ' + COPY_FIX_SQL + ' 后重新探测';
+    return '预检失败：' + errText(e);
+  }
+  function liveCopyProbe(src) {
+    var m = q('#zfB91Copy');
+    if (!m || !src) return Promise.resolve(S.probe.copy === true);
+    var plan = q('#zfB91CopyPlan');
+    return A().API.nodeCopy(src, null, 'full', null, true).then(function (r) {
+      openCopyGate();
+      if (q('#zfB91Copy')) renderCopyPlan(r || {});
+      return true;
+    }, function (e) {
+      if (isAuthErr(e)) {
+        S.probe.copy = null; S.probeWhy.copy = null; publishState(); applyCopyGate();
+        if (plan) plan.textContent = '预检未完成：尚未登录，无法读取数据层';
+        return false;
+      }
+      var why = copyErrWhy(e);
+      closeCopyGate(why);
+      if (plan) plan.textContent = copyErrPlanText(e, why);
+      return false;
+    });
+  }
   function openCopyModal() {
     var a = A();
     var src = a.current.nodeId;
@@ -384,10 +489,8 @@
       '<button type="button" class="btn primary" data-b91-act="copy-confirm"' + (g.disabled ? ' disabled' : '') + '>' + g.text + '</button>' +
       '<button type="button" class="btn" data-b91-act="copy-cancel">取消</button></div>';
     UopenModal('zfB91Copy', '复制节点或子树', body);
-    if (S.probe.copy == null) {
-      probe('copy', 'fn_node_copy', { p_node: null, p_target_parent: null, p_mode: 'full', p_renames: null, p_dry_run: true })
-        .then(function () { if (q('#zfB91Copy')) applyCopyGate(); });
-    }
+    /* 开窗即在真实源节点上跑一次 dry_run 复探（探测即实测，见 liveCopyProbe 注释） */
+    liveCopyProbe(src);
   }
   function copyMode() {
     var r = q('#zfB91Copy input[name="zfB91Mode"]:checked');
@@ -421,28 +524,26 @@
     A().API.nodeCopy(ctx.src, copyTarget(), copyMode(), null, true).then(function (r) {
       ctx.pre = r || {};
       renderCopyPlan(ctx.pre);
+      /* 预检走的就是真实写路径的 dry_run：这里成功即证明签名与函数体都可用 → 就绪 */
+      if (S.probe.copy !== true) openCopyGate();
     }, function (e) {
       if (isAuthErr(e)) {
         if (plan) plan.textContent = '预检未完成：尚未登录，无法读取数据层';
         return;
       }
-      if (isMissingRpc(e)) {
-        /* 数据层确实不存在：关闭写库闸门（按钮置灰 + 待后台更新后可用），弹窗其余交互保留 */
-        S.probe.copy = false;
-        /* 批次142-补2：失败路径改内部态后必须同步对外观测面（同 doMove），否则 ZF_B91.state.probe.copy 滞留 true */
-        publishState();
-        applyCopyGate();
-        if (plan) plan.textContent = '预检不可用：数据层（' + COPY_SQL + '）尚未执行';
-        return;
-      }
-      if (plan) plan.textContent = '预检失败：' + errText(e);
+      var why = copyErrWhy(e);
+      /* 数据层不可用统一关闸（按钮置灰 + 待后台更新后可用），弹窗其余交互保留；
+         文案按原因分化：缺 SQL / 签名不匹配 / safeupdate 内部错误，不把内部错误误报成「未执行」 */
+      closeCopyGate(why);
+      if (plan) plan.textContent = copyErrPlanText(e, why);
     });
   }
   function doCopy() {
     var ctx = S.copyCtx; if (!ctx) return;
-    /* 降级守卫：RPC 不可用时禁止写库（按钮已置灰+置文案，此处为双击透传的安全网） */
+    /* 降级守卫：RPC 不可用时禁止写库（按钮已置灰+置文案，此处为双击透传的安全网）。
+       文案按关闸原因给（缺 SQL / 签名不匹配 / safeupdate 内部错误），不再一律说「尚未执行」。 */
     if (S.probe.copy === false) {
-      toast('数据层（' + COPY_SQL + '）尚未执行，写库操作暂不可用');
+      toast(copyGate().reasonText || ('数据层（' + COPY_SQL + '）尚未执行，写库操作暂不可用'));
       return;
     }
     var renames = null;
@@ -474,12 +575,16 @@
         return;
       }
       if (isMissingRpc(e)) {
-        /* 数据层确实不存在：关闭写库闸门（按钮置灰 + 待后台更新后可用），弹窗其余交互保留 */
-        S.probe.copy = false;
-        /* 批次142-补2：失败路径改内部态后必须同步对外观测面（同 doMove），否则 ZF_B91.state.probe.copy 滞留 true */
-        publishState();
-        applyCopyGate();
-        toast('数据层（' + COPY_SQL + '）尚未执行，写库操作暂不可用');
+        /* 数据层确实不存在/签名对不上：关闭写库闸门（按钮置灰 + 待后台更新后可用），弹窗其余交互保留 */
+        closeCopyGate(copyErrWhy(e));
+        toast(copyErrPlanText(e, copyErrWhy(e)));
+        return;
+      }
+      if (isInternalDbErr(e)) {
+        /* 函数在但执行即失败（21000 safeupdate 等）：同样关闸，但文案必须指向数据层修复而不是「缺 SQL」 */
+        closeCopyGate('db');
+        toast(copyErrPlanText(e, 'db'));
+        if (btn) { btn.disabled = true; btn.textContent = '待后台更新后可用'; }
         return;
       }
       if (m.indexOf('重号') >= 0) {
@@ -962,10 +1067,14 @@
           return;
         }
         if (key === 'copy' && q('#zfB91Copy')) {
-          /* 复制弹窗保持打开：就地刷新闸门与横幅，不打断正在演示的交互（与合并弹窗同模式） */
+          /* 复制弹窗保持打开：就地刷新闸门与横幅，不打断正在演示的交互（与合并弹窗同模式）。
+             空参探测只证明函数在；再跑一次真实源节点 dry_run 才算「写路径可用」（BUG-266 双断点） */
           applyCopyGate();
-          toast(ok ? '数据层已就绪，复制功能已激活' : '仍未检测到数据层（SQL #32 未执行）');
-          return;
+          return liveCopyProbe(S.copyCtx && S.copyCtx.src).then(function (live) {
+            toast(live ? '数据层已就绪，复制功能已激活'
+              : S.probeWhy.copy === 'db' ? '数据层内部错误未消除（待执行 ' + COPY_FIX_SQL + ' 后重探）'
+              : '仍未检测到可用的复制数据层（' + COPY_SQL + '）');
+          });
         }
         if (key === 'merge' && q('#zfB91Merge')) {
           /* 合并弹窗保持打开：重新探测后就地切换降级/激活态，用户勾选与选择不丢失 */

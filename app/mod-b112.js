@@ -245,10 +245,13 @@
     var m = errText(e);
     return m.indexOf('PGRST202') >= 0 || m.indexOf('Could not find') >= 0 || /\b404\b/.test(m);
   }
-  /* 契约参数名以批次111 交付为准；探测用空参（函数存在则参数校验先炸、缺失则 PGRST202） */
+  /* 契约参数名以批次111 交付为准；探测用**真实签名**的空参（函数存在则参数校验先炸、缺失则 PGRST202）。
+     BUG-267：服务端 fn_material_delete 是 2 参（p_material, p_confirm），旧版探针只传 p_material →
+     产库稳定回 404 PGRST202（"Searched for the function … with parameter p_material"）→ 探针恒判降级，
+     「删除」按钮永久置灰、点按重探也绿不了。空二参实测走幂等路径（p_material null → 200 already:true）。 */
   function probeMat(force) {
     if (S.matProbe != null && !force) return Promise.resolve(S.matProbe);
-    return A().API.call('fn_material_delete', { p_material: null }).then(function () {
+    return A().API.call('fn_material_delete', { p_material: null, p_confirm: '' }).then(function () {
       S.matProbe = true; paintMatDelState(); return true;
     }, function (e) {
       S.matProbe = !isMissingRpc(e); paintMatDelState(); return S.matProbe;
@@ -368,9 +371,13 @@
   function doMatDel() {
     if (!matDelCtx || S.matBusy) return;
     var id = matDelCtx.id;
+    /* BUG-267：服务端 2 参签名 (p_material, p_confirm)，p_confirm 必须是**逐字资料名**；
+       旧版只传 p_material → 404 PGRST202，删除永远失败且被误报成「服务端数据层未就绪」。
+       弹窗已强制输入逐字标题，这里把该标题原样作为确认凭据送服务端二次校验。 */
+    var confirmText = matDelCtx.title == null ? '' : String(matDelCtx.title);
     S.matBusy = true;
     var okBtn = q('#zfB112DelOk'); if (okBtn) okBtn.disabled = true;
-    A().API.call('fn_material_delete', { p_material: id }).then(function (resp) {
+    A().API.call('fn_material_delete', { p_material: id, p_confirm: confirmText }).then(function (resp) {
       var targets = storageTargets(resp);
       if (!targets.length) return { orphan: false };
       /* 库记录已删 → 逐个清 storage 对象；任一失败如实提示残留 */
