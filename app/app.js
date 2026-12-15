@@ -6,7 +6,10 @@
   var API = window.ZF_API;
   var q = function (s, r) { return (r || document).querySelector(s); };
   var qa = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var D = { modules: [], nodes: [], blocks: {}, relations: [], pending: [], materials: [], events: [], versions: [], batches: [], stats: null, links: [], repairs: [], repairsErr: null };
+  /* 批次二九二（BUG-271）：active/modulesActive 原先只在 loadAll 内赋值，boot 的 await
+     链未走完（慢网窗口）时 openNode→renderKnowledge→moduleNodes 对 undefined 取
+     .filter 抛 TypeError；字面量补两空键从 t=0 兜住，loadAll 完成后整体覆写。 */
+  var D = { modules: [], nodes: [], blocks: {}, relations: [], pending: [], materials: [], events: [], versions: [], batches: [], stats: null, links: [], repairs: [], repairsErr: null, active: [], modulesActive: [] };
   var schema = 'unknown';
   var current = { moduleId: null, nodeId: null };
   var maskTimers = {};
@@ -8722,8 +8725,8 @@
     var head = document.createElement('div'); head.className = 'position-note';
     head.innerHTML = '<span><svg><use href="#i-trash"/></svg></span><span><strong>已删区块</strong> 30 天内可恢复，恢复后回到原节点并保留排序。</span>';
     box.appendChild(head);
-    if (!API.blockTrash) return;
-    API.blockTrash().then(function (rows) {
+    if (!API.blockTrashList) return;
+    API.blockTrashList().then(function (rows) {
       rows = Array.isArray(rows) ? rows : [];
       if (!rows.length) {
         var e0 = document.createElement('div'); e0.className = 'position-note';
@@ -11153,6 +11156,7 @@ window.ZF_M7 = {
      本文件此后只允许改「下面这张注册表加一行」，功能代码一律写进模块文件。
      加载器不承载任何业务逻辑：只提供宿主 API 与 ready / render 两条广播。 */
   var ZF_MOD_FILES = [
+    'b271',                                     /* 批次二九二（BUG-271）：openNode 慢网就绪守卫——boot await 链（schema→loadAll）未走完的窗口内，D.active/modulesActive 未赋值致 renderKnowledge→moduleNodes 抛 TypeError（Cannot read 'filter'）；模块（首位注册先执行）就绪判据 D.modules/D.nodes 非空数组：未就绪时 openNode 降级提示+排队、就绪自动重放；DOM 捕获层截停树节点/目录行/jump/关联/书签/复习等入口点击、宿主 API openNode 收口；就绪后零干预。配套 app.js var D 字面量补 active:[]/modulesActive:[]（t=0 兜底）。零 SQL */
     'b231',                                     /* 批次二三一：BUG-231 面试页 settle 期加载态——首刷（含 #interviews 深链整页重载）在 M7 数据未就绪前先呈「正在加载面试库…」并隐藏冻结假空态 .position-note；真实内容落笔即自动让位，不遮蔽 M7 自己的空态/错误态；零 SQL */
     'b256',                                     /* 批次二五六：BUG-250/251 快照页加载期空态口径——数据未就绪（D.stats==null 且无真实卡片）且快照页在场时加 zfb256-loading 类：列表注入「正在加载快照…」占位、b103 chips/窗口提示整排隐藏换「快照加载中…」、分布数字/进度条隐藏换「加载中…」；就绪判据同 b205 baseLoaded（D.stats!=null），就绪即摘类让位、真·空库恢复原生「尚无快照」；零 SQL */
     'core',

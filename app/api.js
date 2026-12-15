@@ -230,6 +230,16 @@
     blockMove: function (id, dir) { return call('fn_block_move', { p_block: id, p_dir: dir }); },
     blockDelete: function (id) { return call('fn_block_delete', { p_block: id }); },
     /* 批次二十七：区块回收站读出口（v_block_trash）+ 恢复（fn_block_restore） */
+    /* 批次二九二（BUG-272）：原名 blockTrash 语义误导——它是 v_block_trash 只读回收站列表
+       （按 trashed_at 倒序最多 50 条），不接收参数、不做任何删除；真实删除动作是
+       blockDelete()→fn_block_delete（软删入回收站）。改名 blockTrashList，旧名保留为
+       deprecated 别名指向同一实现，防既有脚本/文档引用断裂（仓库内引用点已同步更新
+       app.js zoBlockTrashRender）。 */
+    /** 只读：回收站区块列表（v_block_trash，按 trashed_at 倒序最多 50 条）。
+     *  不接收任何参数；删除区块请用 blockDelete（fn_block_delete 软删入回收站）。 */
+    blockTrashList: function () { return read('v_block_trash', 'select=*&order=trashed_at.desc&limit=50'); },
+    /** @deprecated 误导性旧名（只读列表，非删除动作），仅为兼容既有引用保留；
+     *  等价 blockTrashList；删除区块用 blockDelete。 */
     blockTrash: function () { return read('v_block_trash', 'select=*&order=trashed_at.desc&limit=50'); },
     blockRestore: function (trashId) { return call('fn_block_restore', { p_trash: trashId }); },
     /* 批次七十一（M3-F26 验收②）：复制 / 跨节点移动区块，extra（标签与属性）整块随行。
