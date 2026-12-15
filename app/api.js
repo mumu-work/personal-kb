@@ -560,13 +560,15 @@
         '&invalidated_at=is.null&order=created_at.desc').then(function (r) { return r || []; });
     },
     /* 反推入口（F11）：还没挂到任何项目的面试问题 = 在用问题 减去 已有项目端点的题。
-       PostgREST 不支持跨视图差集，这里两读在浏览器侧做集合差，ids 取自同一张 relations 表。 */
+       PostgREST 不支持跨视图差集，这里两读在浏览器侧做集合差，ids 取自同一张 relations 表。
+       BUG-283（批321）：关系侧补 invalidated_at=is.null——项目软删会把其关系行打失效标记，
+       未过滤时失效行把题目挤出「未归属」组并把已删项目名标为「已关联」。 */
     projectOrphanQuestions: function (limit) {
       var cap = limit || 200;
       return Promise.all([
         read('v_interview_questions', 'select=id,seq,question,company,position,round,happened_at,session_id' +
           '&deleted_at=is.null&session_deleted_at=is.null&order=created_at.desc&limit=' + cap),
-        read('v_interview_relations', 'select=question_id,project_id&project_id=not.is.null&limit=500')
+        read('v_interview_relations', 'select=question_id,project_id&project_id=not.is.null&invalidated_at=is.null&limit=500')
       ]).then(function (r) {
         var qs = r[0] || [], rels = r[1] || [];
         var taken = {};
@@ -577,13 +579,14 @@
     /* 反推入口分组口径（BUG-275，批313）：同一组两读，把面试问题按「是否已有项目端点」分成
        linked / orphan 两组返回；linked 行附 linked_projects（项目 id 数组，供界面标注已关联项目）。
        与 projectOrphanQuestions 同视图同过滤（v_interview_questions 软删过滤 + v_interview_relations
-       项目端点），零 SQL；projectOrphanQuestions 保持原语义不动。 */
+       项目端点且 invalidated_at=is.null，BUG-283 批321 补失效过滤），零 SQL；
+       projectOrphanQuestions 保持原语义不动。 */
     projectReverseQuestions: function (limit) {
       var cap = limit || 200;
       return Promise.all([
         read('v_interview_questions', 'select=id,seq,question,company,position,round,happened_at,session_id' +
           '&deleted_at=is.null&session_deleted_at=is.null&order=created_at.desc&limit=' + cap),
-        read('v_interview_relations', 'select=question_id,project_id&project_id=not.is.null&limit=500')
+        read('v_interview_relations', 'select=question_id,project_id&project_id=not.is.null&invalidated_at=is.null&limit=500')
       ]).then(function (r) {
         var qs = r[0] || [], rels = r[1] || [];
         var byQ = {};
