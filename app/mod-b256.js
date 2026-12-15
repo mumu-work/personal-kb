@@ -28,6 +28,14 @@
    与已修口径的相互影响：纯加类/加占位，不改 b103 的 decorate/applyKindFilter/doDelete
    任何逻辑；BUG-247 删除瞬时同拍重算在数据就绪后运行，本模块此时已让位（类已摘），
    二者不叠加。
+   ------------------------------------------------------------
+   批次二八一（BUG-256 追加）：占位无失败出口——弱网/服务挂起时「正在加载快照…」
+   常驻 38s+ 无变化，用户无法区分「还在加载」与「加载卡死」。修法（体验层）：
+   占位注入时刻起计时（state.paintedAt），SLOW_MS（默认 10s，8~12s 区间中值）仍未
+   就绪即把主占位副文案换「网络较慢或服务暂不可用，可稍后刷新重试」（1s 心跳自持
+   计时，挂起期无渲染可借触发）；占位摘除即重置，重注入重新计时；正常加载（<8s）
+   副文案从不变化。边界不动：挂起≠失败，不重载、不谎称空库，loadAll 整体失败仍走
+   boot catch 锁屏原生路径（「失败不谎称空库」设计边界保留）。
    ============================================================ */
 (function () {
   'use strict';
@@ -39,7 +47,14 @@
   var NOTE = 'zfB256Note';
   var BARHINT = 'zfB256BarHint';
   var DISTHINT = 'zfB256DistHint';
-  var state = { painted: 0, cleared: 0, lastReason: '' };
+  var state = { painted: 0, cleared: 0, lastReason: '', paintedAt: 0, slowShown: 0, slowAt: 0 };
+
+  /* 批次二八一（BUG-256）：占位出现 8~12s 仍无变化时副文案换缓速提示——阈值取区间中值
+     10s（正常加载 <8s 副文案从不变化；冒烟可用 window.ZF_B256_SLOW_MS 提前触发取证）；
+     计时起占位注入时刻，占位被摘后重注入则重新计时；挂起不等于失败——不谎称空库、
+     不自动重载，loadAll 整体失败仍走 boot catch 锁屏原生路径（既有边界不动）。 */
+  var SLOW_MS = (Number(window.ZF_B256_SLOW_MS) > 0) ? Number(window.ZF_B256_SLOW_MS) : 10000;
+  var NOTE_SLOW = '<b>正在加载快照…</b> 网络较慢或服务暂不可用，可稍后刷新重试。';
 
   function q(s, r) { return (r || document).querySelector(s); }
   function locked() {
@@ -108,6 +123,8 @@
         note.innerHTML = '<b>正在加载快照…</b> 首次打开或弱网下需要稍等，'
           + '加载完成后会自动显示快照列表与状态分布。';
         host.appendChild(note);
+        state.paintedAt = Date.now();  /* 批次二八一（BUG-256）：计时起占位注入时刻 */
+        state.slowShown = 0;
       }
       var bar = q('#zfB103Bar');
       if (bar && !q('#' + BARHINT, bar)) {
@@ -127,12 +144,15 @@
       state.lastReason = reason;
       return true;
     }
-    /* 让位：就绪 / 离开快照页 / 锁屏——摘类并摘除占位（幂等） */
+    /* 让位：就绪 / 离开快照页 / 锁屏——摘类并摘除占位（幂等）；批次二八一（BUG-256）：
+       占位摘除即重置缓速计时（重注入重新计时、副文案回到原文） */
     if (page.classList.contains(ON)) {
       page.classList.remove(ON);
       state.cleared += 1;
     }
     drop(NOTE); drop(BARHINT); drop(DISTHINT);
+    state.paintedAt = 0;
+    state.slowShown = 0;
     return false;
   }
 
@@ -147,6 +167,21 @@
       [0, 300, 800, 1600, 3000, 6000, 10000].forEach(function (t) {
         setTimeout(function () { tryUpdate('t+' + t); }, t);
       });
+      /* 批次二八一（BUG-256）：缓速副文案计时器——占位注入 SLOW_MS 后仍未就绪，主占位
+         副文案换「网络较慢或服务暂不可用，可稍后刷新重试」；挂起期无渲染/无 DOM 变化可
+         借触发，必须自持心跳；1s 粒度即 8~12s 区间内落定；占位不在/已换过即空转。
+         挂起不等于失败：不重载、不谎称空库，等待 loadAll 真值（整体失败走 boot catch 锁屏）。 */
+      setInterval(function () {
+        try {
+          if (!state.paintedAt || state.slowShown) return;
+          if (Date.now() - state.paintedAt < SLOW_MS) return;
+          var note = q('#' + NOTE);
+          if (!note) return;
+          note.innerHTML = NOTE_SLOW;
+          state.slowShown = 1;
+          state.slowAt = Date.now();
+        } catch (e) { /* 静默：体验层不阻断页面 */ }
+      }, 1000);
       window.addEventListener('hashchange', function () { tryUpdate('hashchange'); });
       window.addEventListener('popstate', function () { tryUpdate('popstate'); });
       window.addEventListener('load', function () { tryUpdate('load'); });
@@ -194,6 +229,9 @@
         painted: state.painted,
         cleared: state.cleared,
         lastReason: state.lastReason,
+        slowShown: state.slowShown,
+        paintedAt: state.paintedAt,
+        slowAt: state.slowAt,
         note: vis(q('#' + NOTE)),
         noteText: (q('#' + NOTE) || {}).textContent || '',
         barHint: vis(q('#' + BARHINT)),

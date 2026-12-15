@@ -11215,12 +11215,19 @@ window.ZF_M7 = {
        现改为「一次性全部 append」：动态脚本设 async=false 即进入 HTML 规范的 in-order 队列——
        下载并行（HTTP/2 多路复用）、执行仍严格按 ZF_MOD_FILES 顺序，包装/钩子时序语义不变。
        完成计数到齐才置 ready（失败的模块计一次并跳过，不阻塞其余）。 */
-    var total = ZF_MOD_FILES.length, done = 0, failed = 0;
+    var total = ZF_MOD_FILES.length, done = 0, failed = 0, pend = {};
+    var slowBanner = null;
+    function dropSlowBanner() {
+      if (slowBanner && slowBanner.parentNode) slowBanner.parentNode.removeChild(slowBanner);
+      slowBanner = null;
+    }
     function fin(name, ok) {
       done++;
       if (!ok) failed++;
+      if (pend[name]) delete pend[name];
       if (done < total) return;
       if (failed) console.error('[mod] 有 ' + failed + ' 个模块加载失败（已跳过，功能降级）');
+      dropSlowBanner(); /* 批次二八一（BUG-265）：恢复到齐自动撤缓速横幅 */
       MF.ready = true; MF.emit('ready'); MF.emit('render');
     }
     if (!total) { MF.ready = true; MF.emit('ready'); MF.emit('render'); return; }
@@ -11229,10 +11236,46 @@ window.ZF_M7 = {
       var s = document.createElement('script');
       s.src = 'app/mod-' + name + '.js';
       s.async = false;   /* 非 async：按插入顺序执行（下载并行、执行有序） */
+      pend[name] = 1;
       s.onload = function () { fin(name, true); };
       s.onerror = function () { console.error('[mod] 加载失败：' + s.src); fin(name, false); };
       head.appendChild(s);
     });
+    /* 批次二八一（BUG-265）：脚本下载挂起无超时兜底——若某脚本 fetch 真挂起（onload/onerror
+       都不触发），完成计数永不到齐、MF.ready 永不置位，页面无任何加载中/失败提示，守卫类
+       模块（如 mod-b260 的 MF.ready 门控）延迟挂载且不生效。此处在全部脚本 append 后起计时，
+       超 SLOW_MS（默认 30s，与冷启动 readyMs 波动上限留余量；冒烟可用 window.ZF_MOD_SLOW_MS
+       提前触发取证）仍未到齐时给页顶横幅「页面模块加载缓慢，建议刷新重试」+ console 计数
+       明细（含挂起清单）。挂起≠失败：提示后不自动重载、不干扰现有流程（超时前零干预，
+       不误杀正常慢加载），继续等；恢复到齐时 fin 走到 MF.ready 正常置位并自动撤横幅，
+       横幅也可手动 × 关闭。 */
+    var SLOW_MS = (Number(window.ZF_MOD_SLOW_MS) > 0) ? Number(window.ZF_MOD_SLOW_MS) : 30000;
+    setTimeout(function () {
+      if (done >= total) return;
+      var hung = [];
+      for (var i = 0; i < ZF_MOD_FILES.length; i++) { if (pend[ZF_MOD_FILES[i]]) hung.push(ZF_MOD_FILES[i]); }
+      console.error('[mod] 脚本下载疑似挂起：' + (total - done) + '/' + total
+        + ' 个模块未就绪（挂起清单：' + (hung.join(',') || '未知') + '），建议刷新重试；当前继续等待，不自动重载');
+      try {
+        var b = document.createElement('div');
+        b.id = 'zfModSlowBanner';
+        b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:200;margin:0;'
+          + 'background:#fff7e0;border-bottom:1px solid #e3c26d;color:#7a5800;'
+          + 'font-size:13px;line-height:1.7;padding:10px 40px 10px 14px;text-align:center;box-sizing:border-box';
+        b.innerHTML = '<b style="font-weight:600">页面模块加载缓慢</b>（' + (total - done) + '/' + total
+          + ' 个模块未就绪），建议刷新重试；当前仍在继续等待，不影响已加载部分。';
+        var x = document.createElement('button');
+        x.type = 'button';
+        x.setAttribute('aria-label', '关闭提示');
+        x.textContent = '×';
+        x.style.cssText = 'position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;'
+          + 'background:none;font-size:16px;line-height:1;color:inherit;cursor:pointer;padding:4px 6px';
+        x.onclick = function () { dropSlowBanner(); };
+        b.appendChild(x);
+        (document.body || document.documentElement).appendChild(b);
+        slowBanner = b;
+      } catch (e) { console.error('[mod] 缓速横幅注入失败', e); }
+    }, SLOW_MS);
   })();
 })();
 
