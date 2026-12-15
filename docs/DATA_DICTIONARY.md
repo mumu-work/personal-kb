@@ -10,7 +10,7 @@
 | 快速上手、模块清单、排错第一步 | 仓库 `docs/DEV_HANDBOOK.md`（速查版，批次 98 交付，commit 见批次 98 交付评论） |
 | 某个功能点做到哪一步、谁负责、验收标准 | 需求追踪表 Base `JrZVbY6Gla20RssocB3cNVsenSg` |
 
-**产库版本现状**：已执行到 `schema_version = 4.27`（2026-12-15 08:47 执行 `#45`，4.26→4.27 已记账；BUG-258 随执行记录 TR-899 关闭）；`#28`（4.11→4.12）至 `#40`（4.23→4.24）13 个编号、16 份脚本已于 2026-12-14 全链执行完毕；`#41`\~`#44` 四个编号同日由总调度执行完毕（config 表 sql41\~sql44 执行记账为证）；`#46`（`fn_node_copy` 函数体内无 WHERE 的 DELETE 补 `where true`）已起草、待执行（4.27→4.28）——这是当前唯一待执行项，执行前复制写路径保持关闸态。下文标「已执行·4.x→4.y」的对象线上已在用；执行状态未见于回执的对象单独标「待核验」。
+**产库版本现状**：已执行到 `schema_version = 4.29`（2026-12-15 08:47 执行 `#45`，4.26→4.27 已记账；同日 13:10 由总调度直连生产库执行 `#46`（4.27→4.28）、15:5x 执行 `#47`（4.28→4.29）；BUG-258 随执行记录 TR-899 关闭）；`#28`（4.11→4.12）至 `#40`（4.23→4.24）13 个编号、16 份脚本已于 2026-12-14 全链执行完毕；`#41`\~`#44` 四个编号同日由总调度执行完毕（config 表 sql41\~sql44 执行记账为证）；`#46`（`fn_node_copy` 重写：函数体内无 WHERE 的 DELETE 补 `where true`，解 pg-safeupdate 21000 拦截）与 `#47`（`fn_material_delete` v2：链接守卫）均已于当日 13:10 / 15:5x 执行并回读验证——当前**无待执行项**，复制写路径与资料删除守卫线上已在用。下文标「已执行·4.x→4.y」的对象线上已在用；执行状态未见于回执的对象单独标「待核验」。
 
 **运行态基线**（批次 95 关联域复验实测，`fn_stats` 与 `fn_module_archive` 口径）：节点 14 个、活跃模块 5 个（指标体系设计 / 数据治理基础 / 生产效率分析 / 质量管理与追溯 / B66导入测试模块）、归档模块 32 个、关联关系 7 条 + 1 条待确认链接（「数据质量规则清单」）。
 
@@ -44,7 +44,7 @@
 
 **未入表但已生效**（对布局无实质影响，记录在此以免被当成遗漏）：#12（授权补发）、#13（`fn_node_purge` / `fn_block_purge`）、#15 v2（`blocks.source_page`、`batches.template_version`、`fn_node_open` 等，列已并入字段字典）、#18（复习视图读权 + 导出脱敏闭环，零结构变更）、#21 v1/v2（已作废，以 v3 为准）。
 
-**执行顺序纪律**：基线 → 3.2 → #8～#11 → #13～#19 → #20 → #21 v3 → #22 → #23 v2 → #24 v2 → #25 → #26 v2 → #27 → #28 → #29 → #30 → #31 → #32 → #33 → #34 → #35 → #36 → #37 → #38 → #39 → #40 → #43 → #44 → #45（当前 4.27）→ #46（草稿待执行，4.27→4.28）。#41 / #42 无版本闸、不参与链式排序（2026-12-14 09:25 执行）。版本闸是链式的，每条补丁只接受「自己预期的前一版或自身版本」，跳序会硬报错（#26 v2 起改为字符串白名单判定，不再用小数比大小）。
+**执行顺序纪律**：基线 → 3.2 → #8～#11 → #13～#19 → #20 → #21 v3 → #22 → #23 v2 → #24 v2 → #25 → #26 v2 → #27 → #28 → #29 → #30 → #31 → #32 → #33 → #34 → #35 → #36 → #37 → #38 → #39 → #40 → #43 → #44 → #45（4.27）→ #46（4.27→4.28）→ #47（4.28→4.29，当前 4.29）。#41 / #42 无版本闸、不参与链式排序（2026-12-14 09:25 执行）。版本闸是链式的，每条补丁只接受「自己预期的前一版或自身版本」，跳序会硬报错（#26 v2 起改为字符串白名单判定，不再用小数比大小）。
 
 **补录（批次236 · 2026-12-14，#28→#40 执行回执整理；批次264 同日追加 #41\~#44 执行记账）**：下列条目均改变数据形态或读写路径，按编号登记；来源为主任务 7714588642999536824 的 SQL 交付评论（2026-12-13 起草）、2026-12-14 执行回执与执行记账评论（7719022244478848237 / 7719029003121593617）。
 
@@ -64,7 +64,8 @@
 - **#43**（BUG-239，4.24→4.25）：`fn_version_list` 快照窗口少返一条的库端修复——要 50 回 50（修复前只回 46）、要 51 回 51、全量 275 完好；2026-12-14 12:54 执行（`config.sql43_applied_at`），执行记录 TR-849 已登记。来源：同上
 - **#44**（BUG-240，4.25→4.26）：项目关联解除 dispatcher 落地；2026-12-14 13:03 执行（`config.sql44_report` 记账），执行记录 TR-850 已登记，BUG-240 描述同步补记。来源：同上
 - **#45**（BUG-258，4.26→4.27）：`fn_apply_import` 的 update 分支补登 tmp 映射——旧版只在新建节点分支写 `v_tmp_map`，同模板二次导入时 `mode='update'` 的行不带映射，第 3 段关联解析 `fromTmp` 取到 NULL → 400 P0001「关联来源节点不存在：<NULL>」。修法=update 分支用 `targetId` 回登 `v_tmp_map[tmp]=targetId`，让关联段能够反查既有节点；NULL 来源仍按 P0001 拦下、不降级成待连接。自检：重放 update 1 行 200、关联 1 行落真实节点、NULL 来源仍被拦；2026-12-15 08:47 生产库执行（`config.schema_version` 4.26→4.27），执行记录 TR-899，BUG-258 关闭。来源：批258 交付评论 · 2026-12-15
-- **#46**（BUG-266，草稿·待执行）：`fn_node_copy` 函数体内 `delete from _zf30_copy_map;` 补 `where true`——Supabase safeupdate 拦截无 WHERE 的 DELETE（400 21000「DELETE requires a WHERE clause」），复制预检与写库被关闸。做法=`pg_get_functiondef` 取线上原定义 → `regexp_replace` 只改那一句 → `execute` 回去（不手抄函数体），原定义备份 `config.sql46_fn_node_copy_backup`；schema 4.27→4.28，前置 #45。**未执行前，真实节点 `p_dry_run=true` 预检必为 400 21000（关闸态），不是「函数缺失」**。来源：批278 交付评论 · 2026-12-15
+- **#46**（BUG-266，已执行·4.27→4.28）：`fn_node_copy` 重写——函数体内 `delete from _zf30_copy_map;` 补 `where true`，解开 Supabase safeupdate 对无 WHERE 的 DELETE 的拦截（400 21000「DELETE requires a WHERE clause」），此前复制预检与写库被整体关闸。做法=`pg_get_functiondef` 取线上原定义 → `regexp_replace` 只改那一句 → `execute` 回去（不手抄函数体），**原定义备份 `config.sql46_fn_node_copy_backup`、重写后 def_bytes=7306**。2026-12-15 13:09~13:10 由总调度直连生产库单事务执行（`COMMIT`），执行后回读：`schema_version = 4.28`、函数体内无 WHERE 的 DELETE 0 处、真实节点 `p_dry_run=true` 由 400 报错翻转为计划 JSON（实测 `{"mode":"full","dryRun":true,"nodeCount":6,"blockCount":7}`），DB 级复制预检恢复正常。修复前该 400 属**关闸态**、不是「函数缺失」。来源：批278 交付/关单评论（任务 7719349258553478407）· 本批任务书（def_bytes / dry_run 实测串）
+- **#47**（BUG-270，已执行·4.28→4.29）：`fn_material_delete` v2——在原二参 `(p_material uuid, p_confirm text)` 上补**链接守卫**：存在任一 `material_links` 关联即 400 P0001「请先解除全部关联」拦下、材料不动；确认串与资料名不一致 400 P0001「确认串与资料名不一致」；不存在 / 已删 id 返 `{deleted:false, already:true}` 幂等；正常删除返 `deleted:true` + material_id。二参空探（`{p_material:null,p_confirm:''}`）返 200 且带 `already:true`，前端 `probeMat` 以此作为**删除按钮激活条件**。2026-12-15 15:5x 由总调度直连生产库部署（4.28→4.29，§3~§6 自检全过，执行记录 TR-916），批291 端到端复验 6/6 PASS（TR-917）。来源：批287 交付评论（任务 7719420477285960911）· 批291 任务书与复验结论 · 2026-12-15
 - **#28a 待核验**：`fn_material_update` 与 #28 verdict 版同编号并存，2026-12-13 实测产库 PGRST202；执行回执只报「#28\~#40 共 16 份」，未逐份点名，故不按已执行登记，待单独探测确认。
 - **执行期处置**：sql30 校验 `interviews.deleted_at` 不存在，改为只校验记录存在；sql32_a 附件过户原排在软删之后（0 命中、附件成孤儿），已挪到软删之前；sql40 守卫原查单参、实际二参签名，已改查二参；sql40 自检夹具在受限角色下写被拒，改在管理员上下文写夹具。另清理批次115 遗留 6 行测试夹具。
 
@@ -134,7 +135,7 @@
 
 **补录（批次236 · 2026-12-14，#32 节点域三函数）**
 
-- **`fn_node_move` / `fn_node_copy` / `fn_node_merge`**（#32，4.15→4.16）：搬运、复制、合并三个写节点树的函数，move / merge 带 rev 乐观锁（`p_expect_rev`），copy 为 5 参 `(p_node, p_target_parent, p_mode, p_renames, p_dry_run)`、函数体内无 `p_expect_rev`（BUG-266 实测：多传第 6 参直接 404 PGRST202）；三者均做循环拖拽防护（不能把节点挪进自己的子树）。函数签名与返回键逐键核对过 `mod-b91.js` / `api.js` 调用契约。来源：SQL #32 交付评论 · 2026-12-13
+- **`fn_node_move` / `fn_node_copy` / `fn_node_merge`**（#32，4.15→4.16）：搬运、复制、合并三个写节点树的函数，move / merge 带 rev 乐观锁（`p_expect_rev`），copy 为 5 参 `(p_node, p_target_parent, p_mode, p_renames, p_dry_run)`、函数体内无 `p_expect_rev`（BUG-266 实测：多传第 6 参直接 404 PGRST202）；三者均做循环拖拽防护（不能把节点挪进自己的子树）。函数签名与返回键逐键核对过 `mod-b91.js` / `api.js` 调用契约。**`p_dry_run=true` 出参口径（#46 修复后）**：不再回 400，返回计划 JSON `{mode, dryRun, nodeCount, blockCount}`——`mode` 为本次复制模式（`full` 等）、`nodeCount` / `blockCount` 为将要落的节点与区块数（真实节点实测 6 / 7）；口径由 SQL #46 重写后确立，配合 dry_run 做「先看计划、再落库」的两段式复制。来源：SQL #32 交付评论 · 2026-12-13；#46 执行回执 · 2026-12-15
 - **merge 的冲突返回**：合并时关联三元组随之重指向；`merge_dup`（重复关联）与 `merge_self`（自指）以返回值上报、不硬报错；被合并方进回收站、仍可查。来源：同上
 - **`sql32_a` 热修**：附件过户原本排在软删之后，实测 0 行命中、附件成孤儿；已挪到软删之前，随 #32 一并执行。来源：2026-12-14 执行回执
 
@@ -205,7 +206,7 @@
 - **字典原登记修正**：本表早期记「fn_material_split 产库 PGRST202 缺失」已过时——产库 #8 三参体本就存在，#37 属重建增强而非新建。来源：批次111 实测 · 2026-12-13
 - **归属印章列**：`materials.user_id` / `pending_items.created_by` 新补 uuid default auth.uid()；存量行印章为 NULL，按单账号部署等价放行，新行自动盖章。来源：批次111 · 2026-12-13
 
-**`fn_material_delete`（#39，已执行·4.22→4.23）**：`p_confirm` 逐字确认资料名；返回 links（血缘外键精确）+ blockRefs（blocks.source_ref 尽力匹配，可能低估）两个引用计数，有引用不硬拦；material_links 随外键 cascade；只删库行、storage 对象不碰；已删/不存在返 {deleted:false, already:true}；删除前写 `events`(action='delete')。来源：批次111 · 2026-12-13；执行确认：2026-12-14 回执
+**`fn_material_delete`（#39 落地 · v2 见 #47，已执行·4.28→4.29）**：签名 `(p_material uuid, p_confirm text)`。**v2 起两段守卫**：① 链接守卫——存在任一 `material_links` 关联即 400 P0001「请先解除全部关联」，材料保持不动（BUG-270 修复，解除链接后的孤儿材料才可删）；② 逐字确认——`p_confirm` 必须等于资料名，否则 400 P0001「确认串与资料名不一致」。返回：删除成功 `{deleted:true, material_id}`；不存在 / 已删 `{deleted:false, already:true}` 幂等（二参空探 `{p_material:null,p_confirm:''}` 亦回 200 + already:true，前端 `probeMat` 以此判删除按钮激活）。血缘外键 links 精确 + blockRefs（blocks.source_ref 尽力匹配，可能低估）；material_links 随外键 cascade；只删库行、storage 对象不碰；删除前写 `events`(action='delete')。来源：批次111 · 2026-12-13；v2 口径：批287 交付评论 / 批291 复验 6/6 PASS（TR-916 / TR-917）· 2026-12-15
 
 **`fn_test_age_pending_item`（#38，已执行·4.21→4.22）三守卫**：①仅测试账号（2033855837@qq.com）可调用；②目标行 created_by 为空或等于调用者、且未入回收站；③只许改早不许改晚，同值重跑返 already:true，每次写 `events`(action='test_age')。来源：批次111 · 2026-12-13；执行确认：2026-12-14 回执
 
@@ -332,6 +333,8 @@
 - #37 `fn_material_split` 四参重建｜已执行·4.20→4.21｜来源：批次111 · 2026-12-13；执行确认：2026-12-14 回执
 - #38 `fn_test_age_pending_item`｜已执行·4.21→4.22｜来源：批次111 · 2026-12-13；执行确认：2026-12-14 回执
 - #39 `fn_material_delete`｜已执行·4.22→4.23｜来源：批次111 · 2026-12-13；执行确认：2026-12-14 回执
+- #46 `fn_node_copy` 重写（清映射表 DELETE 补 `where true`，dry_run 出参翻为计划 JSON `{mode,dryRun,nodeCount,blockCount}`）｜已执行·4.27→4.28｜来源：批278 交付/关单（任务 7719349258553478407）· SQL #46 执行回执 · 2026-12-15
+- #47 `fn_material_delete` v2（链接守卫 + 确认串闸，二参签名不变）｜已执行·4.28→4.29｜来源：批287 交付评论 · 批291 复验 6/6 PASS（TR-916 / TR-917）· 2026-12-15
 - #30 `fn_project_deliverable_upsert` / `fn_project_deliverable_delete` / `fn_project_deliverable_link` / `fn_project_deliverable_unlink`｜已执行·4.13→4.14（前端 b114 接线已验：激活 16/16、降级 15/15）｜来源：批次114 · 2026-12-13；执行确认：2026-12-14 回执
 - #31 `fn_project_blind_create` / `fn_project_blind_list` / `fn_project_blind_resolve`｜已执行·4.14→4.15｜来源：批次114 · 2026-12-13；执行确认：2026-12-14 回执
 - *上述补录条目不计入本小节「22 条」的计数口径。*
@@ -357,8 +360,8 @@
 `id uuid` · `node_id uuid` · `type text` · `title text` · `content text` · `content_hash text`（只记「最后一次导入写入的片段指纹」）· `source_batch uuid` · `sort_index int` · `updated_at` · `is_sensitive bool` · `extra jsonb`（扩展位，只允许对象，带 `jsonb_path_ops` GIN 索引）· `source_type text` · `source_ref text` · `source_time text` · `source_credibility text` · `content_hash_prev text`（被手动改失效的旧指纹）· `content_hash_invalidated_at` · `source_page text`（#15 v2，区块来源页）· `items jsonb`（#19，问答对数组，CHECK 要求必须是数组）· `render_mode text`（#19，link 跳转 / summary 嵌入摘要 / full 嵌入全文）· `source_anchor text`（#19，出处段锚 ≤200 字符）· `rev integer`（#20）。  
 指纹口径（BUG-084 定案 A）：手动保存后旧指纹置失效，下次导入按正文重新对比，不覆盖手动正文。权限：RLS 开（`owner_all_blocks`）；删除走 `fn_block_delete` 进 `blocks_trash`。
 
-**`materials`（资料原文，8 列）**  
-`id uuid` · `title text` · `body text` · `is_sensitive bool` · `status text`（未拆解/已拆解…）· `created_at` · `material_type text` · `tags text[]`。拆解进度看 `material_links`，挂载数由 `v_material_stats.link_count` 派生（不建冗余列）。
+**`materials`（资料原文，9 列 = 原 8 列 + #39 `user_id`）**  
+`id uuid` · `title text` · `body text` · `is_sensitive bool` · `status text`（未拆解/已拆解…）· `created_at` · `material_type text` · `tags text[]` · **`user_id uuid`（#39 归属印章列，default auth.uid()；存量行为 NULL，单账号部署等价放行、新行自动盖章——批287 实查指认本行此前漏记）**。拆解进度看 `material_links`，挂载数由 `v_material_stats.link_count` 派生（不建冗余列）。删除走 `fn_material_delete`（v2 带链接守卫，见 2.6）。
 
 **`attachments`（附件，16 列 = 原 12 列 + #23 v2 四列）**  
 `id uuid` · `node_id uuid` · `material_id uuid` · `title text` · `kind text`（file / image / link）· `url text` · `note text` · `bytes int` · `meta jsonb` · `detached_at` · `deleted_at` · `created_at` · `file_name text` · `mime_type text` · `storage_path text`（部分唯一索引 `attachments_storage_path_uidx`，同一对象不能挂两次）· `uploaded_by`（#23 v2）。  
@@ -549,7 +552,8 @@ trashNode 等页面入口在提交前比对区块版本，stale 时直接报「�
 | 场景/主张 | 事实状态 | 数据风险与限制 | 置信度 | 核验方式 |
 |-|-|-|-|-|
 | #24 v2 / #25 / #26 v2 / #27 / #28 / #29 的对象清单、版本号、依赖闸 | 已核验事实 | 取自各补丁脚本头部与正文；仅代表脚本声明，不代表线上已执行到位 | 高 | 本次逐份下载原始脚本：`UFcOb7tQIoreF2xjvi3cx13InXe`(#26 v2)、`Dw65b06UCoWFATxQRLZcq3KUnoU`(#27)、`XvETb8Vfxo2ue2xdStrc1Uqjndd`(#28)、`MswHbJmfVowWtKxXPZfcTv5enEe`(#29)、`J4Yzbnc1Nonb6QxtcQJcMoLPnve`(#24 v2)、`LKJZb3lJuo1qgSxybRucAUfWn9d`(#25) |
-| 产库当前 `schema_version = 4.27`，#28→#45 全链已执行 | 已核验事实（执行侧回执） | 版本值取自 2026-12-14 执行回执与 2026-12-15 #45 执行评论；本次未直接连库复探 `config.schema_version` | 中高 | 2026-12-14 执行回执；批258 交付评论（2026-12-15）；`config.schema_version` |
+| 产库当前 `schema_version = 4.29`，#28→#47 全链已执行 | 已核验事实（执行侧回执 + QA 复验） | 4.27 及以前的版本值取自 2026-12-14 执行回执与 2026-12-15 #45 执行评论；#46（4.28）取自 13:09~13:10 执行回执、#47（4.29）取自批287 部署评论 7719435763611454406 的实查值；本次未再直接连库复探 `config.schema_version` | 中高 | 2026-12-14 执行回执；批258 交付评论；批278 关单（任务 7719349258553478407）；批287 部署评论；`config.schema_version` |
+| `fn_node_copy` `p_dry_run=true` 返回计划 JSON `{mode,dryRun,nodeCount,blockCount}`（真实节点 6/7）；`fn_material_delete` v2 两道守卫文案「请先解除全部关联」「确认串与资料名不一致」，二参空探 200 带 `already:true` | 已核验事实（执行回执 + QA 端到端复验） | 计划 JSON 的 6/7 来自一次真实节点实测，不代表所有节点规模；守卫文案取自批291 复验记录，复验为测试账号单账号、单轮端到端，未做并发与跨角色矩阵 | 高 | 批287 交付评论 7719429855086906377；批291 复验 6/6 PASS（TR-917）；探测码 P0001 / PGRST202 |
 | `fn_node_copy` 为 5 参、无 `p_expect_rev`；`fn_material_delete` 为二参 `(p_material, p_confirm)` | 已核验事实（产库只读复探） | 来自 BUG-266/267 的线上探测（空参 400 P0001、二参 null 200 `{already:true}`）；写路径未做全量回归 | 高 | 批278 交付评论 · 2026-12-15；探测码 PGRST202 / P0001 |
 | 基线 94 个可调函数 / 18 个视图 / 21 张表 | 待核验事实 | 这是 SQL #23 v2 之前的清点口径，本次未做 `pg_proc` / `information_schema` 全量盘点 | 中 | 原字典第二、八章清点；需一次线上目录盘点覆盖 |
 | 各表列数（如 nodes 28 列、blocks 22 列） | 假设 | 按「基线列数 + 补丁净增列」算术累加，未用 `information_schema` 复核；若基线清点本身有偏差，累加值同步偏移 | 中 | 本文逐列注明来源补丁，可按 `information_schema.columns` 一次核对 |
@@ -561,5 +565,7 @@ trashNode 等页面入口在提交前比对区块版本，stale 时直接报「�
 | 批次131 标签域 4 条契约：fn_tag_list 签名与返回形状、tags 表零表级授权、fn_interview_tag_add/detach 的 p_object_type、v_interview_questions.tags 元素形状 | 待核验事实（转述批次131 线上实测） | 四条均来自批次131 一个真实账号的单轮实测；未做并发、跨角色权限矩阵与全量字典规模验证，anon 侧只实测 42501 一处 | 中高 | 批次131 端到端自测记录；可复现：anon 调 fn_tag_list 应 42501、浏览器直连 tags 应 403/42501 |
 
 **批次288 补记（2026-12-15，随仓库同步落档）**：① `schema_version` 4.27 取自 #45 执行评论（08:47 执行、4.26→4.27 记账）；② #46 为草稿、未执行，复制预检仍应回 400 21000（关闸态），据此判「SQL 未执行」而不是「函数缺失」；③ BUG-266 实测修正了本台账 2.3 原「copy 带 `p_expect_rev`」的表述——copy 真实 5 参、函数体内无 rev；④ 本次未连库复探，表结构与函数签名以各交付评论与探测码为证。
+
+**批次294 补记（2026-12-15，KM 增量更新）**：① 版本账目由 4.27 补到 **4.29**——#46（`fn_node_copy` 重写）13:09~13:10 执行记 4.27→4.28、#47（`fn_material_delete` v2）15:5x 执行记 4.28→4.29，两条均由总调度直连生产库执行并回读，当前**无待执行项**；② #47 的 v1→v2 差异是「有引用不硬拦」改为「存在 `material_links` 关联即 P0001 拦下」，二参签名不变，前端零改动（`mod-b112.js` 的 `probeMat` 二参空探 200+`already:true` 即按钮激活条件）；③ §3.1 `materials` 由 8 列补为 **9 列**，补录 `user_id uuid`（#39 归属印章列，此前字典漏记，批287 实查指认）；④ 本条目不连库复探，4.28 / 4.29 两个版本值分别取自 SQL #46 执行回执与批287 部署评论的实查回读。
 
 **批次236 补记**：① 4.24 取自 2026-12-14 执行回执，未在本次连库复探；② #30\~#40 的对象清单与返回体键名来自各 SQL 交付评论，未逐份重跑验证；③ `#28a`（`fn_material_update`）执行状态未见于回执，按待核验处理；④ #31 的 status 值域在批次114 待录稿（pending / resolved）与 SQL 交付（pending / assigned / dismissed）之间有出入，字典按 SQL 交付登记。
