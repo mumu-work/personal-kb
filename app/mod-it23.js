@@ -393,7 +393,11 @@
       var val = v[f.key] == null ? '' : String(v[f.key]);
       var id = 'zf23fld_' + f.key;
       var lab = '<label class="zf23-field-label" for="' + id + '">' + esc(f.label)
-        + (f.sqlOnly ? ' <em style="font-style:normal;color:var(--muted);font-weight:400">（白名单待放开，未放行时暂不落库）</em>' : '')
+        /* 批次三一八（BUG-282）：白名单放行后隐藏该静态注——旧逻辑只看 f.sqlOnly 静态标记，
+           白名单已放行、值已落库后仍显示「未放行时暂不落库」，误导使用者。 */
+        + ((f.sqlOnly && state.verdictAllowed !== true)
+          ? ' <em class="zf23-sqlonly-note" style="font-style:normal;color:var(--muted);font-weight:400">（白名单待放开，未放行时暂不落库）</em>'
+          : '')
         + '</label>';
       var ctrl;
       if (f.kind === 'textarea') {
@@ -450,6 +454,9 @@
     qa('.zf23-type-fields', editM).forEach(function (f) { f.parentNode.removeChild(f); });
     var type = relation.type;
     var fields = TYPE_FIELDS[type] || [];
+    /* 批次三一八（BUG-282）：编辑弹窗打开时仍为未知态则补探一次（render 复探之外的第二挂点，
+       保证「打开矛盾待裁决关联」这一动作本身就能把探测链路激活） */
+    if (state.verdictAllowed === null) { probeExtraKeys(); }
     /* M4-F11：七类均有专属字段 → 编辑弹窗里的通用「按类型补充信息」让位 */
     var emeta = q('#zfRelEditMeta', editM);
     if (emeta) {
@@ -744,7 +751,14 @@
     var probeTypes = ['矛盾待裁决'];
     return Promise.all(probeTypes.map(function (t) {
       return a.API.relationExtraKeys(t).then(function (r) {
-        var keys = (r && (r.keys || r.items)) || (Array.isArray(r) ? r : null);
+        /* 批次三一八（BUG-282）：fn_relation_extra_keys 产库实测返回纯字符串数组。
+           旧写法先取 r.keys——数组的 .keys 是 Array.prototype.keys 方法（真值），
+           于是 keys 落成函数体、indexOf 抛 TypeError 被 catch 吞掉：
+           extraKeys[t] 存入函数（JSON 序列化显示为 {}）、verdictAllowed 永停 null，
+           探测链路整体失效。判定必须先 Array.isArray；对象形态再确认 .keys/.items 确为数组。 */
+        var keys = Array.isArray(r) ? r
+          : (r && Array.isArray(r.keys) ? r.keys
+          : (r && Array.isArray(r.items) ? r.items : null));
         if (keys) {
           state.extraKeys = state.extraKeys || {};
           state.extraKeys[t] = keys;
@@ -754,7 +768,21 @@
         }
         return keys;
       }).catch(function () { return null; });
-    })).then(function () { return state.extraKeys; });
+    })).then(function () {
+      /* 探测落地后原地刷新静态注显隐（弹窗可能已开着；不重建容器、不动已填值） */
+      refreshSqlOnlyNotes();
+      return state.extraKeys;
+    });
+  }
+
+  /* 批次三一八（BUG-282）：按探测结果原地切换静态注「（白名单待放开…）」显隐——
+     放行（verdictAllowed===true）隐藏；未放行/未知保持显示（文案对这两种状态仍属实）。
+     幂等：只改 display，不删节点，避免自激 MutationObserver。 */
+  function refreshSqlOnlyNotes() {
+    var hide = state.verdictAllowed === true;
+    qa('.zf23-type-fields .zf23-sqlonly-note').forEach(function (em) {
+      em.style.display = hide ? 'none' : '';
+    });
   }
 
   /* ===== 字段化：sqlOnly 键在白名单未放行时先剥离并提示 =====
@@ -852,6 +880,11 @@
 
       /* === 渲染钩子 === */
       ZM.on('render', function () {
+        /* 批次三一八（BUG-282）：探测补发——模块 init 先于登录执行，init 期 probeExtraKeys
+           被 guard() 的 AuthError 拦截且 .catch 吞掉，verdictAllowed 永停 null、探测链路不生效。
+           登录后 boot→renderAll→emit('render') 必走到这里：对「未知」态幂等复探；
+           探测失败（未登录/网络异常）保持 null，下一轮 render 再试（自愈，不刷屏——仅 null 态触发）。 */
+        if (state.verdictAllowed === null) { probeExtraKeys(); }
         setTimeout(function () {
           try {
             markInvalidRelations();
@@ -916,6 +949,8 @@
     bug179Phase: bug179Phase,
     stripKeys: stripKeys,
     rejectedKeys: rejectedKeys,
-    checkDup: checkDuplicate
+    checkDup: checkDuplicate,
+    probeExtraKeys: probeExtraKeys,       /* 批次三一八（BUG-282）：冒烟复探入口 */
+    refreshSqlOnlyNotes: refreshSqlOnlyNotes
   };
 })();

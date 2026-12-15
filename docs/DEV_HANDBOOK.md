@@ -200,7 +200,7 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - it20｜｜`ZF_SRC20`｜`function srcSave`/`function paintBlocks`/`function openSrcModal`
 - it21｜｜`ZF_BT21`｜`function paintTypeBar`/`function saveUserTypes`/`function openDictModal`
 - it22｜｜`ZF_BT22`｜`function paintBlockTimes`/`function paintHistory`/`function openDel`
-- it23｜｜`ZF_RL23 =`｜`saveWithDedup`/`function renderFilterBar`/`function probeExtraKeys`
+- it23｜｜`ZF_RL23 =`｜`saveWithDedup`/`function renderFilterBar`/`function probeExtraKeys`/`function refreshSqlOnlyNotes`（批318）
 - m6｜`'m6'`｜`ZF_M6X = M6X`｜`function renderRows`/`function paintFields`/`function probeFields`
 - m6x｜｜`ZF_M6X2 = M6X2`｜`function loadDeliverables`/`function blindDbLoad`/`function probeDeliv`
 - project｜`ZF_M6 = M6`｜`ZF_M6 = {`｜`function paintStats`/`function paintRows`/`function loadList`/`function landingHistory(`(M6-F04 v_events 轨迹拉取,失败返 null)/`function landingRowText(`(旧档→新档,null→未标注)/`function submitForm(`(BUG-238 原生两日期必填闸+（必填）标签)/`function wrapIvRelations(`(BUG-244 分流项目/节点行,同步留存 M6.qRels/qNodeRels)/`function m6QGroupPaint(`(BUG-244 M7 分区标题计数=节点+项目、空态口径同拍修正,置于 #zfM6QGroup 幂等早退之前)
@@ -788,3 +788,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-274(轻微)评估结论=**真缺陷非夹具假象**：产库 REST 实测 19 存活节点 12 个无「我的理解」区块（8 个零区块），含 2026-12-04 种子节点（缺陷分类与追溯/批次追溯链路/指标口径与原子指标等，非 QA 夹具）；真实可达路径三条——①UI 新建节点空白骨架（app.js:4600 `if (skel === 'blank') return afterPos;` 只建可选位置说明块）②导入模板不含「我的理解」标题行（fn_skeleton_apply 只写标题不写占位正文）③直接 API。修法=结构性入口注入节点操作栏（非 b95 事后救援的替代，两路并存）；评估依据同时留在 mod-b274.js 头注释
 - 坑：①**ZM.define 第二参是对象 {init:fn} 不是工厂函数**——写成 ZM.define('x',function(MF){...}) 静默不执行（函数无 .init），首轮冒烟 T1~T4 全红即此；②**MF.api.D 与 MF.api.current 都是数据对象不是函数**（`A.D.nodes`/`A.current.moduleId`，批205/302 同坑三连踩）；③batches 表 REST 直读权限未证实——resolveByBatch 必须先走 D.batches 缓存（随 loadAll 已拉），REST 只作兜底且 catch 归 null；④chip「全部资料」的 data-zf-mat-type 属性由 zoB18Init 运行时注入，未注入窗口选择器须按文案兜底
 
+### 批次318 新增锚（BUG-282 verdict 白名单陈旧静态注 + 探测链路未生效 · 2026-12-16）
+
+- BUG-282(一般,批303 界面终验连带发现)「矛盾待裁决」编辑弹窗 verdict 字段静态注「（白名单待放开，未放行时暂不落库）」在白名单放行、值已落库后仍显示 + `ZF_LK23.state.verdictAllowed` 恒 null、`extraKeys['矛盾待裁决']` 为 {}。**双根因**：①`fn_relation_extra_keys` 产库返回纯字符串数组，旧写法 `r.keys || r.items` 先取到 `Array.prototype.keys` 方法（真值），keys 落成函数体、`indexOf` 抛 TypeError 被 .catch 吞掉——extraKeys[t] 存函数（JSON 序列化显 {}）、verdictAllowed 永停 null；②更深层：**probeExtraKeys 全生命周期只在模块 init 调用一次，而 init 先于登录执行**，`call()`→`guard()` 无会话抛 AuthError 被同一 .catch 吞掉，探测请求从未发到网络（RPC 日志实证只有手动直调那一条），即使解析修对 verdictAllowed 也永停 null。修法（app/mod-it23.js 单文件，app.js 零注册改动）：①解析先 `Array.isArray(r)`，对象形态再确认 .keys/.items 确为数组；②静态注改按 `state.verdictAllowed !== true` 条件渲染并加 `.zf23-sqlonly-note` 类标记，探测落地后 `refreshSqlOnlyNotes()` 原地切 display（不重建容器、不动已填值、幂等防自激 MO）；③**未知态复探双挂点**——ZM.on('render') 回调首行（登录后 boot→renderAll→emit('render') 必到）与 prefillTypeFields 弹窗预填路径，仅 `verdictAllowed === null` 触发（false 是定论不重探），失败保持 null 下轮 render 自愈
+- 坑：①**「探测型一次性 init 调用」在有锁屏的 app 里必死于 guard() AuthError**——凡 init 期发 RPC 的模块都要回答「未登录时这次调用去哪了」；自愈挂点首选 render 广播（登录后必发）+ 用户动作路径（弹窗预填）；②数组的 `.keys` 是方法不是数据——对 RPC 返回值取键集一律先 Array.isArray；③冒烟同一 data-zf-rel-edit 可能命中多处入口（节点页卡片 0×0 隐藏实例 vs 关联枢纽可见实例），点击前必须遍历挑「可见且 elementFromPoint 命中自身」的实例，否则点击落空弹窗永不打开
