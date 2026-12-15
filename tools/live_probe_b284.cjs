@@ -51,8 +51,8 @@ function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
   console.log('UNLOCKED', unlocked, 'login耗时ms=', tUnlock - t0);
   if (!unlocked) { await b.close(); process.exit(2); }
 
-  /* QA 口径：登录完成后约 0.8s 立即 Ctrl+K */
-  await wait(800);
+  /* QA 口径：登录完成后约 0.8s 立即 Ctrl+K（CTRLK_DELAY_MS 可调，复测窗口期竞态用 200） */
+  await wait(Number(process.env.CTRLK_DELAY_MS || 800));
   await p.keyboard.down('Control');
   await p.keyboard.press('k');
   await p.keyboard.up('Control');
