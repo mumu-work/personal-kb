@@ -19,13 +19,13 @@
 ```
 index.html            289,862 B   页面入口，冻结文件（配置/登录/主界面 三道屏）；只引 app/ 五件
 styles.css             37,458 B   全局样式
-app/                  58 个 .js   线上唯一生效的前端目录
+app/                  59 个 .js   线上唯一生效的前端目录
   ├ config.js            265 B    SUPABASE_URL + publishable key（公开可嵌入，不是秘密）
   ├ sb.js             12,972 B    会话与 REST/Auth 裸调；请求层 18s 超时兜底（ZF_TIMEOUT）
   ├ parser.js         10,497 B    模板解析纯函数（可单测）
   ├ api.js            41,678 B    全部 RPC/视图包装，唯一数据口
-  ├ app.js           643,317 B    16 页面路由 + 渲染 + 启动链 + 模块加载器；尾部 ZF_MOD_FILES 注册表 52 项
-  └ mod-*.js          53 个文件   每个功能域一个 IIFE，用 ZM.define 注册；其中 mod-project.js 由 app.js 末尾单独 append，不在注册表内
+  ├ app.js           643,959 B    16 页面路由 + 渲染 + 启动链 + 模块加载器；尾部 ZF_MOD_FILES 注册表 53 项
+  └ mod-*.js          54 个文件   每个功能域一个 IIFE，用 ZM.define 注册；其中 mod-project.js 由 app.js 末尾单独 append，不在注册表内
 js/                                早期五文件结构（config/parser/sb/api/app）的遗留副本，index.html 已不再引用，线上零生效
 preview/                           早期静态预览副本（引 js/ 且带 ?v=20261205b），只作历史对照
 supabase/                          schema.sql / migration_v3.2.sql / seed.sql（建库与增量，执行链见 DATA_DICTIONARY 一）
@@ -76,7 +76,7 @@ node tests/api_versions.test.cjs
 3. **附A 函数定位索引**：「锚」= 文件内唯一命中的特征行（不写行号）。先搜锚、再读代码，不要从头翻 `app.js`。
 4. **附B 我要改 X 看哪里**：按症状查；按业务动作（合并 / 回收站恢复 / 版本冲突…）查，见附B 末「业务动作 → 锚（别名索引）」。
 5. **你负责那条线的批次锚**：DEV_HANDBOOK 里各「批次 NNN 新增锚」小节，按批次号倒着看，最后一节通常就是你上一任改的东西。
-6. **动数据之前**读 `DATA_DICTIONARY`（表、字段、函数签名、SQL 执行链以它为准）；写测试读 `QA_HANDBOOK`；要给用户讲效果读 `USER_GUIDE`。
+6. **动数据之前**读 `DATA_DICTIONARY`（表、字段、函数签名、SQL 执行链以它为准）；写测试读 `QA_HANDBOOK`（冒烟速用见其第十二章）；要给用户讲效果读 `USER_GUIDE`。
 
 ---
 
@@ -104,9 +104,9 @@ node tests/api_versions.test.cjs
 | --- | --- | --- |
 | 线上站点可达 | HTTP 200，返回 289,862 B | `curl https://mumu-work.github.io/personal-kb/`，2026-12-15 |
 | `index.html` 字节数 | 289,862 | `stat` 本地仓库 + 线上响应体长度，两者相等 |
-| `app/app.js` 字节数 | 643,317 | `stat` 本地 + 线上 `content-length`，两者相等 |
-| `app/` 文件构成 | 58 个 `.js` = 5 基座 + 53 `mod-*.js` | 目录列举 + 文件名分类计数，2026-12-15 |
-| 注册表条目数 | 52 项 | 解析 `app/app.js` 的 `ZF_MOD_FILES` 数组（去注释后计引号项） |
+| `app/app.js` 字节数 | 643,959 | `stat` 本地 + 线上 `content-length`，两者相等 |
+| `app/` 文件构成 | 59 个 `.js` = 5 基座 + 54 `mod-*.js` | 目录列举 + 文件名分类计数，2026-12-15（含批302 新增 mod-b302.js） |
+| 注册表条目数 | 53 项 | 解析 `app/app.js` 的 `ZF_MOD_FILES` 数组（剥离 `/* */` 与 `//` 注释后计引号项；53 项各对应一个 `mod-<key>.js`，mod-project.js 另由末尾 append） |
 | 其余文件字节数 | `api.js` 41,678 / `sb.js` 12,972 / `parser.js` 10,497 / `config.js` 265 / `styles.css` 37,458 / `six-sigma-ch1.html` 1,390,728 | `stat`，2026-12-15 |
 | 架构红线、部署核验清单、各坑出处 | 定性描述，非引用数字 | DEV_HANDBOOK 五 / 四 / 附A / 附B，DATA_DICTIONARY 一·二 |
 

@@ -22,7 +22,20 @@
 
 - 站点：`https://mumu-work.github.io/personal-kb/`（GitHub Pages 静态前端 + Supabase 后端，无构建步骤）。
 - 测试账号与口令由派单方随批次下发，不写进仓库任何文件。
-- `index.html` 为冻结基线（289,862 B，sha256 `d61e0c21…5724f`），任何批次不得改动；测试中发现界面文案/结构问题，先对冻结基线取证再定级。
+- `index.html` 为冻结基线（289,862 B，sha256 `d61e0c218591a944f0c37882ae17e48f196366fbee140d579560f9b3f655724f`），任何批次不得改动；测试中发现界面文案/结构问题，先对冻结基线取证再定级。核对命令（开工即跑，命令自带、勿跨文档翻）：
+
+```bash
+# 线上侧：先落盘再算，不要用 --compressed（压缩响应的 size_download 是传输字节，且偶发解压后仍被截断）
+curl -s "https://mumu-work.github.io/personal-kb/index.html?nocache=$(date +%s%N)" -o /tmp/idx.html
+stat -c %s /tmp/idx.html     # 期望 289862
+sha256sum /tmp/idx.html      # 期望 d61e0c218591a944f0c37882ae17e48f196366fbee140d579560f9b3f655724f
+
+# 仓库侧同口径比对
+stat -c %s index.html
+sha256sum index.html
+```
+
+  两处结果必须逐字相等；不等先查部署与缓存（DEPLOY「五、部署后健康核验」），不要直接判「界面被改」。
 - 前端入口共 16 个页面路由，`index.html` 中以 `data-route` 标注：`dashboard / module / relations / pending / snapshots / projects / interviews / inbox / import / data / search / recycle`（侧栏可点），`knowledge / project-detail / lock`（详情与锁屏页，由点击或 hash 进入，不在侧栏）。
 
 ### 2. 判可见/判存在的口径（headless 与真实环境通用）
@@ -45,6 +58,16 @@
 - **写路径判定**：「界面提示成功」≠ 落库。必须回读视图或事件流水（`v_events` 按 `action` 过滤，如 `update`/`pending_convert`/`node_open`）；「没抛错」也不等于成功——`fn_pending_reopen` 对已撤回重放返回 200 `{ok:false, alreadyPending:true}`，必须读返回体。
 - **零残留判定**：按区块口径核（`v_blocks` 中夹具块 = 0）；注意 `fn_search` 会命中资料正文，留档原稿若带全文，剥离后按区块口径而非搜索口径判残留。
 - **删除语义**：`fn_block_delete` 是移动式删除（blocks 行删、`blocks_trash` 落一行）；`fn_node_trash` 是软删（`nodes.deleted_at`，已回收再删抛 P0001）。判存活分别看「行是否存在」与「deleted_at is null」。
+
+---
+
+### 5. 新批次从哪领——批次指令与 diff 获取
+
+- **批次指令**：由派单方以任务形式下发，任务描述即「改什么 + 怎样算改好」，测试账号、基线目录、允许改动的范围随批次给。批次指令不进仓库，也不在缺陷表里留全文。
+- **对应台账行**：工作流 Base `JrZVbY6Gla20RssocB3cNVsenSg` 四表——需求追踪表（功能点与验收状态）、测试用例表（TC-*）、测试执行记录表（TR-*）、缺陷表（BUG-* 含现象/复现/根因/修法）。领批后先在缺陷表或需求表找到你这条，编号抄进执行记录与交付评论。
+- **diff 获取**：`git log --oneline -20` 看批次序列（提交前缀 `fix(bugNNN,批NNN)` / `feat(bNNN)` / `test(bNNN)` / `docs(批NNN)` / `chore(bNNN)`）；`git log -p -- app/mod-xxx.js` 看单文件改动；`git diff <上一批提交>..HEAD -- app/` 看跨批全量。测试取舍以 diff 为准（见十三·3 批次覆盖决策：diff 触碰 `app/<mod>.js` 即该模块升「核心路径」全测）。
+- **线上与仓库不一致**：只有「部署未生效」这一种解释，按 DEPLOY「五」四步核验，不以线上旧文件判回归。
+- **文档与表冲突**：以表为准，回写文档并在改动处标日期（例：「12-15 按需求表实数订正」）。
 
 ---
 

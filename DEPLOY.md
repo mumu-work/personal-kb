@@ -63,10 +63,12 @@
 
 Pages 显示 build 绿 ≠ 产物完整（历史事故：build 成功但产物截断/线上拿到旧文件）。清单全文在 `DEV_HANDBOOK` 四·「流水扩窗(b205 族)」§5「Pages「built」≠产物完整」，核心四步：
 
-1. **逐文件比长度**：`curl -sI <站点>/app/app.js`、`/index.html` 等，线上 `content-length` 与仓库 `stat -c %s` 相等（本节 2026-12-15 仓库实测：`index.html` 289,862 B、`app/app.js` 643,317 B、`app/api.js` 41,678 B、`app/sb.js` 12,972 B、`app/parser.js` 10,497 B、`app/config.js` 265 B、`styles.css` 37,458 B）。
+1. **逐文件比长度**：`curl -sI <站点>/app/app.js`、`/index.html` 等，线上 `content-length` 与仓库 `stat -c %s` 相等（本节 2026-12-15 仓库实测：`index.html` 289,862 B、`app/app.js` 643,959 B、`app/api.js` 41,678 B、`app/sb.js` 12,972 B、`app/parser.js` 10,497 B、`app/config.js` 265 B、`styles.css` 37,458 B）。
 2. **比哈希**：`curl` 落盘后 `sha256sum` 与仓库同名文件一致（只比长度只能证明长度一致，证不了内容一致）。
 3. **绕 CDN 缓存**：比长度/哈希时加 `?nocache=<纳秒>` 之类的查询串，且**不要用 `--compressed`**——压缩响应的 `size_download` 是传输字节、且偶发解压后仍被截断。
 4. **干净重载**：无缓存刷新后 `ZF_MOD.ready` 为真、能解锁、控制台零未捕获异常。
+
+**核验不过怎么办**：先排除缓存/出口代理（换 `?nocache=` 再取一次、确认没用 `--compressed`），仍不一致就做一次空提交重触发构建——`git commit --allow-empty -m 'chore: 触发 Pages 重建'` 后 push，等 1 分钟再跑一遍四步。仓库里 `8c2c9ce`、`6af90ee` 两次提交就是这种用途（提交信息写明「触发 Pages 重建」）。
 
 ---
 

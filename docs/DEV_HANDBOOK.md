@@ -10,11 +10,62 @@
 - 「旧行废止」写法（批299 定）:某行结论被更晚批次推翻时,**行内就地改写为新结论**,行尾追加「【原「…」已被批次 NNN 依 #xx / TR-nnn 废止】」;确实无法就地改写的,才保留旧行并在行首加「【已被批次 NNN 废止】→ 见 …」。阅读一律以更晚批次锚与线上探测为准,任何「线上无 xx」的旧行都不得单独当作能力判断依据
 - 开工自查:① 读过对应章节;② 模块落点(新代码进 app/mod-*.js,app.js 只加注册行,index.html 冻结);③ RPC 按签名探(见"四");④ SQL 状态(config.schema_version);⑤ 改前 grep 附A 锚
 
+## 〇·新人第一天（批次300 补写 · 2026-12-15）
+
+> 本节只回答四件事:活从哪来、凭据怎么拿、本地怎么跑、资产在哪。每条只给结论与入口,细节按下文对应章节。
+
+### 1. 工作流入口:批次、缺陷与 diff
+
+- 唯一台账 Base:`JrZVbY6Gla20RssocB3cNVsenSg`,四张表(2026-12-15 实测行数):
+  - 需求追踪表 `tblnTU7B3NdBrM9W`(167 行):功能点编号(M1-F01…/A-01…/IT-xx)、范围(MVP/P1/P2/待确认)、实现状态、测试状态、验收状态
+  - 测试用例表 `tblML1s1F4WlgQuR`(152 行):TC-* 用例,与需求行对应
+  - 测试执行记录表 `tblTELLzfudliWi0`(963 行):TR-* 每条执行留痕(构建、结果、关联用例)
+  - 缺陷表 `tbl7uC5wEl06yAa1`(275 行):BUG-* 行内写现象、复现、根因、修法与验证
+- 批次怎么领:由派单方以任务形式下发,任务描述给「改什么 + 怎样算改好」,凭据与基线随批次给;批次指令不进仓库。领到先做两件事:① 去缺陷表/需求表找到对应行,编号抄进提交信息;② `git log` 看上一批动了什么,别重做。
+- diff 在哪看:提交历史既是 diff 也是交付记录。`git log --oneline -20` 看批次序列,前缀统一为 `fix(bugNNN,批NNN)` / `feat(bNNN)` / `test(bNNN)` / `docs(批NNN)` / `chore(bNNN)`;单文件看 `git log -p -- app/mod-xxx.js`;跨批看 `git diff <上一批提交>..HEAD -- app/`。线上与仓库不一致只有一种解释——部署没生效,按 DEPLOY「五、部署后健康核验」四步走。
+- 口径:文档与表冲突以表为准,回写文档并在改动处标日期(例:「12-15 按需求表实数订正」)。
+
+### 2. 凭据与访问
+
+- 测试账号/口令:由派单方随批次下发,不写进仓库任何文件,也不进提交信息。
+- Supabase:`ikpksxfhngikgcnbqger`,当前 `schema_version = 4.29`。只读访问向派单方申请(只读连接串或临时只读角色),同样不落仓库;本地不存库密码。
+- SQL:执行者不本地直连库。脚本交派单方在库上执行,是否落地只看 `config.schema_version` 与函数/视图探测(见「三、数据字典速查」),不看回执措辞。
+- 读写口径:读走 `v_*` 视图、写走 `fn_*` RPC;测试夹具带自声明前缀并即造即清(QA_HANDBOOK 一·3)。
+
+### 3. 本地环境怎么起
+
+```bash
+git clone <仓库地址> && cd personal-kb
+git ls-remote origin HEAD      # 先确认远端 HEAD,再决定是否 fetch/rebase
+python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS 挡死
+```
+
+- 免网单测:`node --test tests/parser.test.cjs`、`node tests/api_versions.test.cjs`
+- 冒烟:`node tests/smoke/smoke.cjs`(需真登录凭据;45 个 check 调用点,干净跑 44 项,全过末行 `SMOKE ALL PASS (N checks)`;读法见 QA_HANDBOOK 十二)
+- 连真库口径:前端只有一条数据口 `app/api.js`(读 `v_*`、写 `fn_*`)。不要改 `app/config.js` 指到自建库来「先跑起来」——所有写操作落在唯一真库,故任何写测试都必须即造即清。
+- 跑不动的常见原因:沙箱出口封锁「携带有效 publishable key 的流量」,症状与绕行见「四、排错手册」环境坑条;先读那条,别反复硬试。
+
+### 4. 跨系统资产入口清单
+
+| 资产 | 位置 | 用途 |
+| --- | --- | --- |
+| 线上站点 | https://mumu-work.github.io/personal-kb/ | 唯一生效的前端,核验以它为准 |
+| 代码仓库 | github.com/mumu-work/personal-kb | 源码 + 提交历史(diff) |
+| 工作流 Base | `JrZVbY6Gla20RssocB3cNVsenSg`(四表) | 需求 / 用例 / 执行记录 / 缺陷台账 |
+| 功能设计文档 | 云文档 `EWModEux8oGkmkx3Y3qclm5VnN9` | 功能口径、验收标准、变更摘要 |
+| 数据字典 | 云文档 `E1ZgdI3ZmodwWlxMpyUcsS5rnjg` ↔ `docs/DATA_DICTIONARY.md` | 表/字段/函数签名与 SQL 台账 |
+| 三份手册 | `docs/DEV_HANDBOOK.md`、`docs/QA_HANDBOOK.md`、`docs/USER_GUIDE.md` | 定位与排错 / 测试口径 / 给用户讲效果 |
+| 冒烟与探针 | `tests/smoke/`、`tools/` | 门禁冒烟、专项回归、线上只读探针 |
+| Supabase 项目 | `ikpksxfhngikgcnbqger`(只读申请) | 数据与 RLS/RPC |
+
+- 一天怎么排(建议):README 一~五 → 定位你负责的批次行 → 按「附A 锚」读代码 → 改完按「四」自查、按 DEPLOY「五」核验 → 结果写进任务评论(diff 摘要 + 线上核验数字)。
+
 ## 五、架构总览
 
 - 形态:GitHub Pages 静态前端+Supabase(Postgres+RLS+RPC);无构建,推送即部署
 - 红线:不直连业务表——读走 v_* 视图,写走 fn_* RPC(security definer);RLS 全开;七张零授权表见"三"
 - 加载:index.html 只引 config/sb/parser/api/app 五 js;app.js 尾 ZF_MOD_FILES 注册 mod-*.js;模块 IIFE 走 ZM.define
+- 目录红线:`app/` 是唯一生效的前端目录(`js/`、`preview/` 为早期五文件结构的遗留副本,index.html 不再引用、线上零生效,勿改勿看);新代码只进 `app/mod-*.js`
 - 数据流:api.js → SB.rpc/SB.table(裸调 rest/auth)→ RPC/视图 → D 缓存 → renderAll 重绘
 - 登录:邮箱验证码/密码(session 存 localStorage zf.session.v1);401 回锁屏
 - 乐观锁:blocks/nodes 带 rev(#20);b94 包装 SB.rpc 注入 p_expect_rev;冲突见"四"
