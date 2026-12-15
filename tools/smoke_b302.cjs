@@ -222,6 +222,11 @@ let fails = 0;
   ok('T5b openDetail 发射 project_open（含标题与路由）', projCalls.length === 1 && projCalls[0].body.p_object === 'project' && projCalls[0].body.p_detail && projCalls[0].body.p_detail.title === '质量数据看板优化' && projCalls[0].body.p_detail.route === 'projects', JSON.stringify(calls.map(c => c.body)));
   ok('T5c openQuestion 发射 interview_open', ivCalls.length === 1 && ivCalls[0].body.p_object === 'interview', JSON.stringify(calls.map(c => c.body)));
   ok('T5d 同类同对象连开不重复落库', projCalls.length === 1, JSON.stringify(projCalls));
+  /* T5e BUG-110 修复项②（批307）：detail 显式携带 source_page 且与 route 同值（服务端 SQL #48 触发器据此回填 events.source_page 列） */
+  ok('T5e 打开事件 detail 显式携带 source_page（=route）',
+     projCalls.length === 1 && projCalls[0].body.p_detail.source_page === 'projects' &&
+     ivCalls.length === 1 && ivCalls[0].body.p_detail.source_page === 'interviews',
+     JSON.stringify(calls.map(c => c.body)));
 
   /* ---- T6 演示脚本失效（切栏不再「隐藏第 3 条」）---- */
   await page.evaluate(() => {

@@ -225,7 +225,11 @@
     if (S.lastEmit[kind] === key) return; /* 同类同对象连开不重复落库 */
     S.lastEmit[kind] = key;
     var action = kind === 'project' ? 'project_open' : 'interview_open';
-    var detail = { route: kind === 'project' ? 'projects' : 'interviews' };
+    var page = kind === 'project' ? 'projects' : 'interviews';
+    /* BUG-110 修复项②（批307）：detail 显式携带 source_page；
+       服务端 SQL #48 的 BEFORE INSERT 触发器会以 NEW.source_page → detail.source_page → detail.route
+       的优先级回填 events.source_page 列，此处为显式来源、route 保留兼容。 */
+    var detail = { route: page, source_page: page };
     if (title) detail.title = String(title);
     try {
       A.API.call('fn_event_add', { p_object: kind, p_id: id, p_action: action, p_detail: detail })
