@@ -39,8 +39,8 @@
 
 > 托管路线已改：用 GitHub Pages，不用 Cloudflare / Vercel。前端是纯静态文件，GitHub 免费托管就够。
 
-1. 把 `web-delivery` 目录里的文件推到 GitHub 仓库（`index.html`、`styles.css`、`js/` 要在仓库根目录）。
-2. 填配置：在仓库网页打开 `js/config.js` → 右上角铅笔 Edit → 两行改成
+1. 把仓库根目录的静态文件推到 GitHub 仓库：`index.html`、`styles.css`、`app/` 必须在仓库根（`app/` 与 `index.html` 同级）；`docs/`、`tests/`、`tools/`、`supabase/` 带不带都无妨，Pages 只服务根下这几项。
+2. 填配置：在仓库网页打开 `app/config.js` → 右上角铅笔 Edit → 两行改成
    - `SUPABASE_URL: 'https://ikpksxfhngikgcnbqger.supabase.co'`
    - `SUPABASE_ANON_KEY: 'sb_publishable_kYNu03t2Wl3QfAlh4YBLdA__MzyJ8u3'`
    → 页面底部 **Commit changes**。
@@ -54,7 +54,7 @@
 
 打开部署网址 → 输入第 6 步建的邮箱和密码 → 应看到「总览」，KPI 里的模块数/节点数/区块数与库里一致。
 
-若看到的是「配置」页：说明 `js/config.js` 还是占位值，把第一步的两个值发我或自己填进去。
+若看到的是「配置」页：说明 `app/config.js` 还是占位值，把第一步的两个值发我或自己填进去。
 
 ---
 

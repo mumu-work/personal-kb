@@ -7,6 +7,7 @@
 - 开工三步:① 读"〇/一/附A"定位;② 查"二/六"拿现成调用;③ 改完按"四"自查
 - QA 定位:附A「入口」列=页面+控件;附B「我要改 X 看哪里」按症状查锚
 - 手册没覆盖才可直读源码;新发现按一行格式补回对应章节,不新建文件/云文档
+- 「旧行废止」写法（批299 定）:某行结论被更晚批次推翻时,**行内就地改写为新结论**,行尾追加「【原「…」已被批次 NNN 依 #xx / TR-nnn 废止】」;确实无法就地改写的,才保留旧行并在行首加「【已被批次 NNN 废止】→ 见 …」。阅读一律以更晚批次锚与线上探测为准,任何「线上无 xx」的旧行都不得单独当作能力判断依据
 - 开工自查:① 读过对应章节;② 模块落点(新代码进 app/mod-*.js,app.js 只加注册行,index.html 冻结);③ RPC 按签名探(见"四");④ SQL 状态(config.schema_version);⑤ 改前 grep 附A 锚
 
 ## 五、架构总览
@@ -115,10 +116,10 @@
 - b77｜｜`ZF_BT77 =`｜`function searchQuery`/`TEMPLATE_VERSION =`/`function initSearchHighlight`
 - b84｜｜`ZF_B84 =`｜`function rebuildPlan`/`function doImportWrite`/`function onConfirmImport`
 - b86｜｜`ZF_B86_INFO`/`ZF_B86_APPLY_PLAN_OVERRIDES`｜`AGING_DAYS =`/`BACKUP_DAYS =`/`function globalStrategy`/`function exceptionMap`/`function backupInfo`/`function installBackupWatcher`
-- b91｜｜`ZF_B91 =`｜`function openMoveConfirm`/`function doSplit`/`function subtreeCount`(BUG-232 滤软删)/`function moveGate`/`function applyMoveGate`(BUG-233 降级同构)/`function doMove`(失败三支)
+- b91｜｜`ZF_B91 =`｜`function openMoveConfirm`/`function doSplit`/`function subtreeCount`(BUG-232 滤软删)/`function moveGate`/`function applyMoveGate`(BUG-233 降级同构)/`function doMove`(失败三支)；业务动作别名:移动节点→`function openMoveConfirm(`/`function doMove(`(降级同构 `function moveGate(`)、拆分节点→`function doSplit(`
 - b91·复制子树｜`function openCopyModal(`｜`function copyGate(`/`function doCopy(`/`function publishState(`/`function isAuthErr(`/`function isMissingRpc(`｜探针 ZF_B91.state
-- b91·合并弹窗｜`function mergeTargetOptions(`/`function paintMergeSummary(`｜`function doMerge(`(内 grep `BUG-263`/`zfConflict`)、`S.mergeKeep`(grep `mergeKeep: null`)｜BUG-262 占位 selected+disabled/方向摘要 #zfB91MergeSummary;BUG-263 冲突两路(rev-conflict 错误路+resolve 路)不关窗、保留选择复选
-- b94｜｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`
+- b91·合并弹窗｜`function mergeTargetOptions(`/`function paintMergeSummary(`｜`function doMerge(`(内 grep `BUG-263`/`zfConflict`)、`S.mergeKeep`(grep `mergeKeep: null`)｜BUG-262 占位 selected+disabled/方向摘要 #zfB91MergeSummary;BUG-263 冲突两路(rev-conflict 错误路+resolve 路)不关窗、保留选择复选；业务动作别名:合并节点→`function mergeTargetOptions(`/`function doMerge(`
+- b94｜｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`；业务动作别名:版本冲突「该内容已被另一处修改」→`function revOf`;回收站恢复走 api.js `fn_node_restore`(BUG-268 未进 `var REV_TABLE =`,见批278)
 - b95｜｜`ZF_B95 =`｜`syncCheck =`/`function curMod`/`function pageModuleTitle`
 - b231｜｜`window.ZF_B231 =`｜`function paint(`(settle 占位)/`function realContent(`(剔除自身占位后判落笔)/`function tryPaint(`｜探针 ZF_B231.probe()
 - b256｜｜`window.ZF_B256 =`｜`var ON =`('zfb256-loading')/`function ready(`(就绪判据 D.stats!=null+真实卡片兜底)/`function update(`(加类+三占位)/`function tryUpdate(`/占位节点 id zfB256Note/zfB256BarHint/zfB256DistHint｜批281 追加锚:`var SLOW_MS`/`NOTE_SLOW`(缓速副文案)/`setInterval(function () {` 内 `state.paintedAt`(1s 心跳计时判据)｜探针 ZF_B256.probe() 回 on/ready/painted/cleared/slowShown/paintedAt/slowAt 与三占位计算样式
@@ -311,7 +312,117 @@
 
 ## 附B、我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`；面试首刷假空态 b133 `function needPaint(`；面试页 settle 加载占位 b231 `function paint(`；字典面板说明对齐 b104 `function paintDictNote(`；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`；复制子树 b91 `function openCopyModal(`、复制闸门/实测复探 b91 `function liveCopyProbe(`/`function copyGate(`/`function dbCodeOf(`/`function isInternalDbErr(`（BUG-266,探针 ZF_B91.state.probe+probeWhy）、材料删除二参/逐字确认 b112 `function probeMat(`/`function doMatDel(`（BUG-267,grep `p_confirm`）；面试时间时区 app `function m7LocalToUtcIso(`；项目深链接管 b139 `function takeover(`；历史回退深链重放 b139 `function replayPopDeep(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`；导入逐节点策略例外 b86 `function exceptionList(`/`function globalStrategy(`/`function renderStrategyPanel(`/`function applyOverridesToDom(`；备份提醒与计时 b86 `function backupInfo(`/`function ensureBackupBanner(`/`function installBackupWatcher(`/`function dismissBackup(`；流水扩窗 b205 `function loadOlder(`；落地边界历史轨迹 project `function landingHistory(`)；子孙计数(复制/移动预览) b91 `function subtreeCount(`；移动降级闸门 b91 `function moveGate(`/`function applyMoveGate(`；移动失败分型 b91 `function doMove(`；项目日期必填 project `function submitForm(`；快照类型 chips 与空态 b103 `function applyKindFilter(`；快照窗口口径提示 b103 `function renderWinHint(`；存快照模块自动打标/导入后纠偏（**批244 起在数据层**）api `function scopeCtxId(`+`createVersion: function (`（老 api.js 缓存才回落 b103 `function wrapCreateVersion(`）；排序事件连记显示去重 b75 `function dedupSortConsecutive(`/b205 `function universeAll(`；项目/问题关联解除双口径 api `function isProjectLinkMissing(`+`projectLinkRemove: function`（BUG-240，回落 fn_relation_delete）；快照窗口放大取数 api `function versionTombstones(`+`versions: function`（BUG-241，墓碑数→p_limit）；存快照按钮 busy 态 app `function snapBusySet(`+`function zoSaveSnapshot(`（BUG-242，按点击元素批量复位+30s 超时兜底）；挂载条目说明/详情层/点击不直跳 b262 `function onWinClick(`/`function openDetail(`/`function attachDesc(`（挂载列表与上传本体在 app.js 批次十二段，锚 `var EXT_KEY = 'zf.mounts.v1'`）；全局搜索竞态 b260 `function b260InstallImeGuard(`+`function b260SrcOf(`+`function wrapSearchSeq(`+`function wrapIvChain(`（BUG-253，探针 ZF_B260.probe：guardOn/searchWrapped/ivWrapped/seq/reqTermPage）；收件箱台账二次转出置灰口径 b76 `var undoAt =`（BUG-259，renderLedger 内）；挂载大类归属/分组/链接挂载 b272 `function regroup(`/`function populateDetail(`/`function injectUrlBlock(`/`function metaUpdate(`/`function domGrouped(`（挂载大类面板+链接挂载+分组守卫 DOM 实况校验,探针 ZF_B272={version,cats,collapsed,state,populate}）；合并弹窗占位/方向摘要/冲突保选择 b91 `function mergeTargetOptions(`/`function paintMergeSummary(`（BUG-262/263,doMerge 内 grep zfConflict,S.mergeKeep grep `mergeKeep: null`）；快照加载缓速出口 b256 `var SLOW_MS`（BUG-256，1s 心跳按 paintedAt 计时换 NOTE_SLOW 副文案，hook ZF_B256_SLOW_MS）；模块加载器挂起兜底 app `loadMods` 内 grep `zfModSlowBanner`（BUG-265，pend 字典+30s 超时横幅+到齐自动撤，hook ZF_MOD_SLOW_MS）；启动窗命令面板驻留 app `function bootNavKeepModals(`（BUG-261，boot 内导航快照/恢复在场可见 .modal-backdrop+焦点还原，窗外零变化）；同模板重导入 tmp 映射 schema `fn_apply_import` 内 grep `v_tmp_map := v_tmp_map || jsonb_build_object(coalesce(r_node->>'tmp',''), v_node::text);`（BUG-258，该行只在 create 分支，update 分支须用 targetId 回登，SQL #45 已执行·4.27）；模块加载慢阈值 app `loadMods` 内 `var SLOW_MS =`（BUG-269，默认 30000、hook ZF_MOD_SLOW_MS，决策暂缓不改默认值）；openNode 慢网就绪守卫 b271 `function queueOpen(`/`function ready(`（BUG-271，包装 ZM.api.openNode+捕获层排队+就绪自动重放，探针 ZF_B271.probe()）；回收站列表只读接口 api `blockTrashList: function`（BUG-272，旧名 blockTrash 为 @deprecated 别名，删除走 blockDelete→fn_block_delete）
+附B 词条一条一行（批299 拆分自原 4,349 字符单行；文本内容未改，只换行）。按「症状」查锚；业务动作说法查本章末「业务动作 → 锚（别名索引）」:
+
+- 导出 b77 `TEMPLATE_VERSION =`
+- 搜索 b77 `function searchQuery(`
+- 快照 b75 `function impactOf(`
+- 标签 tag `function mergedOf(`
+- 关联 it14 `function doCreateRelation(`
+- 待连接 it19 `function probe(`
+- 收件箱 b76 `BLOCK_TYPES =`
+- 资料 b86 `AGING_DAYS =`
+- 项目 project `ZF_M6 = M6;`
+- 面试 b121 `function fixIvCount(`
+- 对比选择器 b127 `function onCompareClick(`
+- 来源条目删除 b127 `function doDelete(`
+- 节点树 b91 `ZF_B91 = {`
+- 区块 it21 `function paintTypeBar`
+- 类型字典 b104 `function fetchDict(`
+- 登录与路由 app `function showLock(`
+- 乐观锁 b94 `function revOf(`
+- 导入 b84 `function rebuildPlan(`
+- 附件存储 it17 `function storageUpload(`
+- 事件流 it18 `function paintFlow(`
+- 来源视图 it20 `function srcSave(`
+- 题目挂标签 b131 `function inject(`
+- 题目标签落库 b131 `function syncDiff(`
+- 整场总结/表单标签 b134 `function inject(`
+- 面试首刷假空态 b133 `function needPaint(`
+- 面试页 settle 加载占位 b231 `function paint(`
+- 字典面板说明对齐 b104 `function paintDictNote(`
+- 场次标签快照 b133 `function applyTag(`
+- 节点来源 it15 `function paintSrcView(`
+- 块历史 it22 `function paintBlockTimes(`
+- 关系置信 it23 `function saveWithDedup(`
+- 日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底
+- M6 弹窗自身两条关闭路径 project `function pickerSuppress(`
+- 盲区转新节点 b224 `function doConvert(`
+- 复制子树 b91 `function openCopyModal(`、复制闸门/实测复探 b91 `function liveCopyProbe(`/`function copyGate(`/`function dbCodeOf(`/`function isInternalDbErr(`（BUG-266,探针 ZF_B91.state.probe+probeWhy）、材料删除二参/逐字确认 b112 `function probeMat(`/`function doMatDel(`（BUG-267,grep `p_confirm`）
+- 面试时间时区 app `function m7LocalToUtcIso(`
+- 项目深链接管 b139 `function takeover(`
+- 历史回退深链重放 b139 `function replayPopDeep(`
+- 失败空态清残留 b139 `function clearResidue(`
+- 删除态横幅 b139 `function patchBanner(`
+- 关联下拉滤已删 b139 `function filterLinkDropdown(`
+- 导入逐节点策略例外 b86 `function exceptionList(`/`function globalStrategy(`/`function renderStrategyPanel(`/`function applyOverridesToDom(`
+- 备份提醒与计时 b86 `function backupInfo(`/`function ensureBackupBanner(`/`function installBackupWatcher(`/`function dismissBackup(`
+- 流水扩窗 b205 `function loadOlder(`
+- 落地边界历史轨迹 project `function landingHistory(`)
+- 子孙计数(复制/移动预览) b91 `function subtreeCount(`
+- 移动降级闸门 b91 `function moveGate(`/`function applyMoveGate(`
+- 移动失败分型 b91 `function doMove(`
+- 项目日期必填 project `function submitForm(`
+- 快照类型 chips 与空态 b103 `function applyKindFilter(`
+- 快照窗口口径提示 b103 `function renderWinHint(`
+- 存快照模块自动打标/导入后纠偏（**批244 起在数据层**）api `function scopeCtxId(`+`createVersion: function (`（老 api.js 缓存才回落 b103 `function wrapCreateVersion(`）
+- 排序事件连记显示去重 b75 `function dedupSortConsecutive(`/b205 `function universeAll(`
+- 项目/问题关联解除双口径 api `function isProjectLinkMissing(`+`projectLinkRemove: function`（BUG-240，回落 fn_relation_delete）
+- 快照窗口放大取数 api `function versionTombstones(`+`versions: function`（BUG-241，墓碑数→p_limit）
+- 存快照按钮 busy 态 app `function snapBusySet(`+`function zoSaveSnapshot(`（BUG-242，按点击元素批量复位+30s 超时兜底）
+- 挂载条目说明/详情层/点击不直跳 b262 `function onWinClick(`/`function openDetail(`/`function attachDesc(`（挂载列表与上传本体在 app.js 批次十二段，锚 `var EXT_KEY = 'zf.mounts.v1'`）
+- 全局搜索竞态 b260 `function b260InstallImeGuard(`+`function b260SrcOf(`+`function wrapSearchSeq(`+`function wrapIvChain(`（BUG-253，探针 ZF_B260.probe：guardOn/searchWrapped/ivWrapped/seq/reqTermPage）
+- 收件箱台账二次转出置灰口径 b76 `var undoAt =`（BUG-259，renderLedger 内）
+- 挂载大类归属/分组/链接挂载 b272 `function regroup(`/`function populateDetail(`/`function injectUrlBlock(`/`function metaUpdate(`/`function domGrouped(`（挂载大类面板+链接挂载+分组守卫 DOM 实况校验,探针 ZF_B272={version,cats,collapsed,state,populate}）
+- 合并弹窗占位/方向摘要/冲突保选择 b91 `function mergeTargetOptions(`/`function paintMergeSummary(`（BUG-262/263,doMerge 内 grep zfConflict,S.mergeKeep grep `mergeKeep: null`）
+- 快照加载缓速出口 b256 `var SLOW_MS`（BUG-256，1s 心跳按 paintedAt 计时换 NOTE_SLOW 副文案，hook ZF_B256_SLOW_MS）
+- 模块加载器挂起兜底 app `loadMods` 内 grep `zfModSlowBanner`（BUG-265，pend 字典+30s 超时横幅+到齐自动撤，hook ZF_MOD_SLOW_MS）
+- 启动窗命令面板驻留 app `function bootNavKeepModals(`（BUG-261，boot 内导航快照/恢复在场可见 .modal-backdrop+焦点还原，窗外零变化）
+- 同模板重导入 tmp 映射 schema `fn_apply_import` 内 grep `v_tmp_map := v_tmp_map || jsonb_build_object(coalesce(r_node->>'tmp',''), v_node::text);`（BUG-258，该行只在 create 分支，update 分支须用 targetId 回登，SQL #45 已执行·4.27）
+- 模块加载慢阈值 app `loadMods` 内 `var SLOW_MS =`（BUG-269，默认 30000、hook ZF_MOD_SLOW_MS，决策暂缓不改默认值）
+- openNode 慢网就绪守卫 b271 `function queueOpen(`/`function ready(`（BUG-271，包装 ZM.api.openNode+捕获层排队+就绪自动重放，探针 ZF_B271.probe()）
+- 回收站列表只读接口 api `blockTrashList: function`（BUG-272，旧名 blockTrash 为 @deprecated 别名，删除走 blockDelete→fn_block_delete）
+
+### 业务动作 → 锚（别名索引，批299 补）
+
+上面的词条按「症状 / UI 名词」写；新人常按业务动作问（「怎么合并节点」「回收站怎么恢复」），用这张表反查。左=用户嘴里的说法，右=源码里唯一命中行（查法见附A 用法）。
+
+- 节点移动 / 移动节点 / 移动弹窗 → b91 `function openMoveConfirm(` · `function doMove(`；降级同构 `function moveGate(`
+- 节点合并 / 合并节点 / 合并弹窗 → b91 `function mergeTargetOptions(` · `function doMerge(`（冲突保选择 grep `zfConflict` / `mergeKeep: null`）
+- 节点拆分 / 拆出子节点 → b91 `function doSplit(`
+- 节点复制 / 复制子树 → b91 `function openCopyModal(` · `function doCopy(`（`fn_node_copy` 5 参、无 `p_expect_rev`，见批278）
+- 节点删除 / 挪进回收站 → api.js `trashNode:`（`fn_node_trash` 级联软删）· it22 `function openDel(`
+- 区块删除 / 删段落进回收站 → api.js `blockDelete:`（`fn_block_delete` 软删，SQL #10）
+- 回收站恢复 / 还原节点 → api.js `fn_node_restore`（BUG-268：没进 b94 `var REV_TABLE =`，恢复路径不注 `p_expect_rev`，见批278 锚）
+- 版本冲突 / 「该内容已被另一处修改」→ b94 `function revOf(`，纪律见「四·`p_expect_rev`」
+- 资料删除 / 删资料 → b112 `function openMatDel(` · `function probeMat(`（#47 二参空探 200 即点亮删除键）
+- 存进度快照 / 打快照 → app.js `function zoSaveSnapshot(`
+- 删进度快照 → b103 `function openDelete` · `function doDelete(`
+- 备份 / 备份过期提醒 → b86 `function backupInfo(` · `function installBackupWatcher(`
+- 导入预检 / 导入方案 → b84 `function rebuildPlan(`
+- 导入撤销 / 撤回导入 → b76 `var undoAt =`
+- 挂载大类 / 挂载分组 → b272 `function metaUpdate(` · `function regroup(` · `function domGrouped(`
+- 面试复盘详情 → b262 `function openDetail(`
+- 标签合并 → tag `function mergedOf(`
+- 模板导入导出 → b77 `TEMPLATE_VERSION =`
+- 表单保存被拦 / 日期必填 → b134 `function onSaveClick(`
+
+### 新增字段端到端 recipe（批299 补）
+
+第 0 步先判「落库还是落本地」——判错方向，第 1~7 步全白做；示例 B 就是落本地的反例。
+
+1. **定落点**：要跨端 / 多人共享、要查询统计、要进备份 → 落库（新表或加列，带 CHECK / RLS / 视图 / 函数）；只是本机偏好、折叠态、面板大类 → 落本地（localStorage 或 IndexedDB），**不碰 SQL**。
+2. **库内脚本**：写 SQL #N（表或列 + 约束 + RLS + `v_*` 视图 + `fn_*` 写函数），脚本头写清版本闸与依赖；登记进 DATA_DICTIONARY 一·关键 SQL 记录 与 三·字段字典（带 #N）。
+3. **schema_version**：执行后 `config.schema_version` 落到目标版本（版本闸只接受相邻版本），执行回执 / 复验记进字典；手册 SQL 台账改「已执行·x→y」。
+4. **RPC 契约**：写走 `fn_*`（security definer）、读走 `v_*`；参数名以 api.js 源码为准；带★的写函数要加 `p_expect_rev` 并进 b94 `var REV_TABLE =`（5 参例外 `fn_node_copy`，见批278）。
+5. **api.js 包装**：加 `xxx:` 方法经 `ZF_API` 暴露；缺 SQL 按 PGRST202/404 探测降级（置灰 + 点击重探），**不许伪造成功**。
+6. **UI 渲染**：代码进 `app/mod-*.js`（IIFE + ZM.define），在 app.js `ZF_MOD_FILES` 加一行注册；`index.html` 冻结不动；渲染要有 DOM 实况校验（防「sig 一致即早退」，见 b272 `function domGrouped(`）。
+7. **双写手册 / 字典**：附A 加锚（入口｜对外暴露｜关键函数）、附B 加两条词条（业务动作一条 + UI 名词一条）、DATA_DICTIONARY 三·字段字典加列说明、SQL 台账加 #N。只改既有文档，不新建文件。
+
+**示例 A（落库，完整走完 1→7）**：#29 `project_fields`——6 列、`unique(project_id, field_key)`、`fn_project_field_upsert(p jsonb)` / `fn_project_field_delete(p_field uuid)`、视图 `v_project_fields`，已执行 4.12→4.13；字段现状见 DATA_DICTIONARY 三·字段字典「project_fields」。
+
+**示例 B（落本地，第 1 步就分流；批272 挂载大类）**：归属大类只在本机遇有用 → 大类清单＋折叠态存 localStorage `var CAT_KEY = 'zf.mountcats.v1'`（不动 IndexedDB schema 版本）；单条挂载归属用 `function metaUpdate(` 就地改 IndexedDB meta store；**不加列、不加 RPC、不动 schema_version**，第 2~5 步整段跳过；UI 由 `function regroup(` 重建分组、`function domGrouped(` 校验 DOM 实况。手册侧第 7 步照做（附A / 附B 加锚，见「批次272 新增锚」）。
+
 
 
 
@@ -339,7 +450,7 @@ RPC 清单(写函数均 security definer):
 - 关联:fn_relation_create/update(p_expect_note)/delete/extra_set/extra_keys/repoint/revive_one
 - 待连接:fn_link_create(#22)/fn_link_delete(#24)
 - 收件箱:fn_inbox_add/pending_list/pending_resolve/resolve_node/reopen/delete/restore/deleted_list
-- 资料:fn_material_add/link/unlink/split/recount/reveal;线上无 update/delete(PGRST202)→置灰降级
+- 资料:fn_material_add/link/unlink/split(#37 四参)/recount/reveal;**update 仍未上**(#28a `fn_material_update`,2026-12-13 实测 PGRST202→置灰+点击重探);**delete 已上**(#39 落地,v2=#47 已执行 4.28→4.29,TR-916/917;二参 `(p_material uuid, p_confirm text)`;链接守卫「请先解除全部关联」+逐字确认串;不存在/已删返 `{deleted:false, already:true}`,二参空探 200 可直接点亮删除键)。【原「资料:…线上无 update/delete(PGRST202)→置灰降级」中的 **delete 半句**已被批次299 依 #39/#47 废止】
 - 标签:fn_tag_list/upsert/rename/merge/delete/purge_unused/parent_set(#33)
 - 附件:fn_attachment_register/list/delete;对象走 Storage API
 - 版本/批次:fn_create_version/version_list/scope/note/view/rollback/batch_list/undo/template_set
@@ -368,7 +479,7 @@ RPC 清单(写函数均 security definer):
 
 ## 三、数据字典速查
 
-22 表速查;无标注=基线期(#1~#7),#N=引入 SQL;零授权=只经函数;台账以云文档为准
+25 表速查（原标「22 表」与实列 23 行不符,批299 补 project_fields / type_dict 后为 25 张表;本节另有 1 行视图 `v_interview_session_ext(#41)` 不计入表数）;无标注=基线期(#1~#7),#N=引入 SQL;零授权=只经函数;本口径=「手册已登记」,#30/#31 等未执行表不计,全量表清单以云文档数据字典「三·字段字典」为准
 
 - modules:章节;name/intro/sort_index/archived_at
 - nodes:小节;module_id/parent_id/title/path/status/mastery/tags
@@ -377,6 +488,7 @@ RPC 清单(写函数均 security definer):
 - attachments(#11/#23):附件,零授权;file_name/mime_type/storage_path/uploaded_by
 - snapshots:快照;name/bookmark_node_id/distribution
 - projects(#17):项目;name/company/start_date/end_date+background/responsibility/solution/deliverables/progress_note/retrospect
+- project_fields(#29,已执行·4.12→4.13):项目自定义字段,6 列,零直授权;project_id/field_key/field_value/sort_index/created_at,与 project_id 组唯一键(同名即改值)
 - interviews:面试题;question/answer/note
 - relations:关联;from_node/to_node/type/extra/invalidated_*
 - pending_links:待连接;from_node/target_text/type/activated_relation_id;extra=#22/confidence=#24
@@ -391,6 +503,7 @@ RPC 清单(写函数均 security definer):
 - config:键值;schema_version+各批自检报告;SQL42 审计键(见下)
 - tags(#9):标签,零授权;name 唯一/definition/parent_id/merged_into
 - actions(#9):动作,零授权;key/label/scope/enabled/handler/requires
+- type_dict(#36,已执行·4.19→4.20):字典,表级零直授权;PK(kind,value),kind∈block_kind/relation_type,含显示名/停用位/locked/排序号,读写只经 fn_type_*
 - review_log(#16):复习流水(读 v_review_log)
 - interview_sessions(#14):场次;company/industry/position/round/happened_at/result/my_choice/review_focus/highlight/weak/fit/tags/review_summary(#41)/deleted_at
 - v_interview_session_ext(#41):仅 id/review_summary/updated_at,definer 视图,anon 拒
