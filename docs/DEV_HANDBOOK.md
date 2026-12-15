@@ -122,7 +122,7 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - mod-b91·写库闸门三态｜probe=null/true/false;缺 SQL 演示+置灰+横幅;探针 ZF_B91.state(改态必须 publishState)
 - mod-b94｜IT-09/IT-07+BUG-266①｜SB.rpc 乐观锁注入+冲突提示;标签层级树｜标签库"层级"｜fn_tag_parent_set(#33 探测)
 - mod-b104｜M9-F36｜渲染同源/改名不改存储值/locked 禁删｜区块栏+关联弹窗｜fn_type_*(#36,缺 SQL 回退 it21)
-- mod-project｜M6｜项目库主体(fmtLocalDay 见"四"BUG-225;M6-F04 历史轨迹=landingHistory 批133;BUG-238 日期必填原生闸=submitForm;BUG-240 关联解除双口径=api.js projectLinkRemove 回落;BUG-244 问题页关联分区口径=wrapIvRelations 分流时留存 qNodeRels、m6QGroupPaint 同拍修 M7 标题计数(节点+项目)与空态文案(批250))｜projects/project-detail 路由｜fn_project_*+v_projects/v_events
+- mod-project｜M6｜项目库主体(fmtLocalDay 见"四"BUG-225;M6-F04 历史轨迹=landingHistory 批133;BUG-238 日期必填原生闸=submitForm;BUG-240 关联解除双口径=api.js projectLinkRemove 回落;BUG-244 问题页关联分区口径=wrapIvRelations 分流时留存 qNodeRels、m6QGroupPaint 同拍修 M7 标题计数(节点+项目)与空态文案(批250);BUG-278 真实点击不落 project_open=bind() 点击/键盘两路改经 openDetailViaFacade 走 window.ZF_M6.openDetail 门面(批316))｜projects/project-detail 路由｜fn_project_*+v_projects/v_events
 - mod-b113｜M9-F30｜AI 整理稿痕迹+原稿留档+批次反查｜导入后处理｜fn_apply_import/fn_material_add/fn_search
 - mod-b121｜M7-F08/BUG-156｜面试搜索计数修正(ivSearch 包装)+重绘守卫｜面试页｜零 SQL
 - mod-b127｜BUG-200｜题目标签补池+来源条目删除｜面试列表/来源区｜fn_block_delete(#10)
@@ -351,6 +351,13 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - **mod-project.js 加载时序**：app.js 尾部注入器 `s.src="app/mod-project.js"` 在 ZF_MOD_FILES 全部模块之后执行——模块 init 时刻 window.ZF_M6 不存在属预期；且 mod-project.js `function hookM7(` 会整体重赋值 window.ZF_M7.openQuestion（不保留任何包装标记）——包装 ZF_M6/ZF_M7 入口的模块必须「每次 render/激活按标记自愈重包」，不能设一次性已包装总闸
 - **fn_relation_extra_keys('矛盾待裁决') 线上已含 verdict/verdict_at**（BUG-197 SQL #27 库侧实证，8 键全：conflict/a_value/b_value/deadline/confidence/meta/verdict/verdict_at）；mod-it23 探测到白名单即自动激活裁决两键
 - **v_events 无 order 参数时返回序不定**（探针分布统计务必带 order=created_at.desc，否则拿到的不是最新窗口）
+
+### 批次316 新增锚（BUG-278 真实点击项目行不落 project_open + BUG-280/281 候选核查 · 2026-12-16）
+
+- **BUG-278 根因与修法**：mod-project.js `function bind()` 的 document 捕获监听（点击 + keydown 两路）直调闭包内私有 `openDetail`，绕过 mod-b302 装在 `window.ZF_M6.openDetail` 上的 project_open 发射包装——真实点击项目行跳转正常但事件不落库、「最近打开」不置首位；正控 `window.ZF_M6.openDetail()` 则正常。修法=新增 `function openDetailViaFacade(`（mod-project.js 内唯一，grep 锚 `openDetailViaFacade`）：经 `window.ZF_M6.openDetail` 门面调用、门面未就位回落私有实现；bind() 点击/keydown 两路改调之。**route()（popstate/hashchange 深链）仍调私有 openDetail 不发射**——历史遍历不记「打开」，属既有语义未改；b142 replayPopDeep 走门面本就发射。
+- **教训（门面包装绕路自检）**：凡「模块 A 在 window 门面上包装发射/拦截、模块 B 持有同函数闭包内私有引用」的组合，B 的事件入口必须经门面调用——闭包内直调私有实现会静默绕过包装。自查：grep 包装目标函数名在 B 文件内的全部调用点，区分「定义门面导出」与「事件入口调用」两类，入口类必须走 `window.<facade>`。
+- **BUG-280/281 核查结论（候选观察→不属实，建议关闭）**：两条同为「服务端已提交 ≠ 客户端当帧收敛」的观察窗口径问题。①BUG-280 书签弹窗：mod-b74 `applyBookmark` 成功分支 `.then` **首行即 `U.close('zf22BookmarkModal')`**（toast/refresh 之前），关闭随 RPC 响应微任务同步发生——QA 经 v_events 看到服务端落库时响应尚在回程，当帧采样弹窗未关属合法窗口。②BUG-281 角色徽标：it10 change 成功 → toast → `ZM.api.refresh()`（b112 包装：先 extLoad(true) 重拉 v_node_ext → loadAll 11 路 → renderAll → ZM emit('render') → it10 paint 重绘徽标/下拉）——重绘在整条刷新链尾，观察窗内采到旧值属合法窗口。两条均以线上实测收敛时间佐证（tools/live_probe_b316.cjs，真实账号受控写入+测后恢复原状）：**280 弹窗于保存点击后 289ms 收敛关闭、事件 1.2s 落库**（PROBE_280_ALL_PASS 15 断言）；**281 角色两方向变更 2.3s/2.0s 内 tag+下拉收敛重绘、终态=普通**（PROBE_281_ALL_PASS 10 断言）。
+- **冒烟**：tools/smoke_b316.cjs（13 断言：源码锚/真实坐标点击落 project_open/键盘 Enter 同路径/打开栏首位置换/门面缺席回落/node_open·interview_open 不回退/零异常）；红控基线=改前快照（dist_b316_pre，git show 0336a34:app/mod-project.js 可复原），T0a/T1c/T2/T3 预期红（T3 字面复现「点击后首位停留旧 node_open」）全程不中断，T4/T5/T6 绿。
 
 ## 附B、我要改 X 看哪里
 
@@ -698,6 +705,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 26. **「弹层验收只看触发按钮宽高」**（批311 补录 · 2026-12-16，候选 BUG-276）：弹层类验收必须看**弹层自身的显隐翻转**（`hidden` / class / computed display）与**层内首个控件可点**；「触发按钮可见可命中」≠「弹层能打开」。案例：M4-F07「建立关联」按钮 96×32 可见、`elementFromPoint` 也命中本体，但点后 `#relationModal` 不浮出。自查：①点击后断言弹层 `hidden` 由 true 翻 false（或 computed display 由 none 转非 none），只验触发按钮宽高一律不算通过；②层内首个控件先过七·20 的四项判据，再按真实坐标点击；③与七·17（层级规范）串联：新浮层 computed z 必须高于其下所有可见层。
 
 27. **「页面已切、数据未切」静默错位**（批311 补录 · 2026-12-16，候选 BUG-277）：页面级切换（模块→节点）要同时校验「树节点数」与「正文 `data-block-id` 归属」，否则会出现标题已切、树已空、正文还留着上一节点内容的错位页——看着像「新页面没数据」，实为渲染残留。案例：M3-F26③ 切模块后 `tree-node=0`、正文残留 `0201`。自查：①切换后断言树节点计数 > 0 且等于目标模块节点数；②断言正文每个区块的 `data-block-id` 都属于当前 `nodeId`；③本条与七·21（切节点时 DOM 区块数 = 数据条数）并跑：七·21 管「节点→区块」层，本条管「模块→节点」层，两层都要有断言。
+28. **「服务端已提交 ≠ 客户端当帧收敛」**（批316 补录 · 2026-12-16，候选 BUG-280/281 核查裁定不属实）：服务端落库（v_events 可见）只证明事务已提交，**响应回程 + 前端成功分支 + 刷新链（extLoad→loadAll→renderAll→render 广播→模块 paint）全部走完之前**，弹窗未关、徽标未换都属合法窗口，不得据此挂「缺关闭/缺重绘」缺陷。自查：①观察「成功后 UI 收敛」必须轮询到收敛或超上限（建议 ≥10s）再判，禁止当帧采样；②判「缺关闭」前先看成功分支 `.then` 首行是否已有 close（mod-b74 applyBookmark 即如此）；③判「缺重绘」先沿 refresh 链确认 render 广播会触发目标 paint（it10 角色徽标即如此，收敛在链尾）。
 
 ## 八、运维与数据一致性教训(批次238 补录 · 2026-12-14;批300 迁回与补录 · 2026-12-15)
 

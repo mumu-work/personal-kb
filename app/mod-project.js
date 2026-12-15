@@ -399,6 +399,17 @@
     loadDetail(id);
   }
 
+  /* BUG-278（批316）：真实点击/键盘打开项目必须经 window.ZF_M6.openDetail 门面——
+     mod-b302 在门面上包装 project_open 发射（fn_event_add）；bind() 直调闭包内私有
+     openDetail 会绕过包装，导致真实点击路径事件不落库、「最近打开」栏不置首位
+     （正控 window.ZF_M6.openDetail() 调用则正常）。门面未就位时回落私有实现，
+     行为与改前等价；门面未被包装时 f === openDetail，调用同样等价。 */
+  function openDetailViaFacade(id) {
+    var f = window.ZF_M6 && window.ZF_M6.openDetail;
+    if (typeof f === 'function') { f(id); return; }
+    openDetail(id);
+  }
+
   function nodeMap() {
     if (Object.keys(M6.nodeNames).length) return Promise.resolve(M6.nodeNames);
     return api().nodes().then(function (rows) {
@@ -1365,7 +1376,7 @@
       var open = t.closest('[data-zf-m6-open]');
       if (open) {
         e.preventDefault(); e.stopPropagation();
-        openDetail(open.getAttribute('data-zf-m6-open'));
+        openDetailViaFacade(open.getAttribute('data-zf-m6-open'));
         return;
       }
       var backdrop = t.classList && t.classList.contains('modal-backdrop') && t.id && t.id.indexOf('zfM6') === 0;
@@ -1378,7 +1389,7 @@
       var t = e.target;
       if (!t || !t.getAttribute) return;
       var open = t.getAttribute('data-zf-m6-open');
-      if (open) { e.preventDefault(); openDetail(open); }
+      if (open) { e.preventDefault(); openDetailViaFacade(open); }
     });
 
     window.addEventListener('popstate', function () { setTimeout(route, 0); });
