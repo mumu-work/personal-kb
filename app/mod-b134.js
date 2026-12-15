@@ -411,6 +411,29 @@
   }
 
   /* ---------- 详情页：在「复盘四卡」后追加「整场复盘总结」一节 ---------- */
+  /* 批323·BUG-284：详情页自身补 ext 重探。根因=extLoad(true) 此前只在编辑弹窗
+     inject() 里触发，重开详情页时 S.ext 恒 null → summaryOf 落本机暂存（空）→
+     空态「未填」常驻且因幂等 key 不变永不重绘。ensureExt 在途去重、失败按
+     EXT_RETRY_MAX 上限退避重试，就绪/终态后回调重绘本节，不循环刷请求。 */
+  var EXT_RETRY_MAX = 3;
+  function ensureExt() {
+    if (S.ext && S.ext.ok !== null) return;   /* 已有定论（含失败终态），不重复探 */
+    if (S.extBusy) return;                    /* 在途 */
+    S.extBusy = extLoad().then(function (ext) {
+      S.extBusy = null;
+      if (!ext.ok) {
+        S.extTries = (S.extTries || 0) + 1;
+        if (S.extTries < EXT_RETRY_MAX) {
+          S.ext = null;                        /* 允许退避后重探 */
+          setTimeout(function () {
+            try { paintDetail(); } catch (e) { console.error('[b134] 详情重绘失败', e); }
+          }, (S.extTries) * 2000);
+          return;
+        }
+      }
+      try { paintDetail(); } catch (e) { console.error('[b134] 详情重绘失败', e); }
+    });
+  }
   function paintDetail() {
     var main = q('#interviewMain');
     if (!main) return;
@@ -419,6 +442,7 @@
     var m = m7();
     var sid = m && m.session && m.session.id;
     if (!sid) return;
+    ensureExt();
     var old = q('[data-b134-summary]', det);
     var got = summaryOf(sid);
     var key = String(sid) + '|' + (got.text ? 'v' : 'e') + '|' + (got.local ? 'L' : 'S') + '|' + got.text;
@@ -556,6 +580,7 @@
     inject: inject,
     paintDetail: paintDetail,
     extLoad: extLoad,
+    ensureExt: ensureExt,
     summaryOf: summaryOf,
     localGet: localGet
   };

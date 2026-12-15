@@ -128,7 +128,7 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - mod-b127｜BUG-200｜题目标签补池+来源条目删除｜面试列表/来源区｜fn_block_delete(#10)
 - mod-b131｜BUG-213｜题目弹窗标签多选+差量落库｜题目弹窗｜fn_interview_tag_*(#14)
 - mod-b133｜BUG-214/215｜首刷假空态重放+场次标签同步｜面试页｜零 SQL
-- mod-b134｜M7-F01｜整场复盘总结(≤4000)+表单标签｜场次弹窗/详情｜fn_interview_session_summary_set(#41)
+- mod-b134｜M7-F01｜整场复盘总结(≤4000)+表单标签｜场次弹窗/详情｜fn_interview_session_summary_set(#41)；BUG-284 详情页重开不渲染=ensureExt 补 ext 重探+退避重试上限3+就绪回调重绘(批323)
 - mod-b134x｜BUG-221/215/234/235｜picker 穿透守卫探针+旧缓存兜底,拦截本体在 core｜M6 弹窗+日期输入｜零 SQL
 - mod-b224｜BUG-224/M6-F09(批135,撞名按缺陷号命名)｜盲区面板「转新节点」:条目行注入按钮(包装 ZF_M6X2.scan+observer),弹窗→createNode→createBlock→projectLinkNode(note 必填)→resolve(库端 assign)｜项目详情页盲区面板｜fn_node_create/fn_block_create/fn_project_link_node(#17)/fn_project_blind_resolve(#31),零新 SQL
 - mod-b139｜BUG-226~229(批139)+路径C/BUG-236(批142)+BUG-237①(批144)｜项目详情:深链接管/回退重放 replayPopDeep/空态清残留/横幅双态去重/下拉滤已删/isTrusted 手势闸｜项目详情页+关联弹窗｜零新 SQL
@@ -162,7 +162,7 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - b121｜｜`ZF_B121 =`｜`function fixIvCount`/`function wrapIvSearch`/`init(`
 - b127｜｜`ZF_B127 =`｜`onCompareClick(`/`function doDelete`/`function fetchAllQuestions`
 - b131｜｜`ZF_B131 =`｜`function inject(`/`function tick(`/`function wrapUpsert(`/`function syncDiff(`/`function loadDict(`/`function blockInner(`｜探针 ZF_B131.state
-- b134｜｜`ZF_B134 =`｜`function inject(`/`function onSaveClick(`/`function paintDetail(`/`function writeAll(`｜探针 ZF_B134.state
+- b134｜｜`ZF_B134 =`｜`function inject(`/`function onSaveClick(`/`function paintDetail(`/`function writeAll(`/`function ensureExt(`｜探针 ZF_B134.state
 - b133｜｜`ZF_B133 =`｜`function needPaint(`/`function fire(`/`function wrapTagApi(`/`function applyTag(`｜探针 ZF_B133.probe()
 - b74｜｜`ZF_BT74`｜`function renderSnapshotList`/`function paint`/`function probeRpc`
 - b75｜｜`ZF_B75 =`｜`function impactOf`/`function paintAll`/`function wrapApi`；批217 增补 `function dedupSortConsecutive(`/`function dedupChangedList(`(排序事件连记显示去重)；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
@@ -809,3 +809,10 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - **冒烟**：tools/smoke_b321.cjs（8 断言：源码锚/主数据态活跃列表 1 行/弹窗两组有效口径+已删项目名不出现/请求 URL 证据/旧缓存回落同口径/BUG-193 闸不变量/零异常）；红控基线=修复前 HEAD（git archive 构造 /tmp/dist_b321_pre），T0a/T2/T3/T4 预期红（T2 字面复现「已关联（2）含已删项目名、未归属（1）」）全程不中断，T0b/T1/T5/T6 绿。
 - **线上全链实测**（tools/live_check_b321.cjs，16 断言全绿 LIVE_CHECK_B321_PASS，2026-12-15）：建夹具项目→关联未归属题→重载开弹窗（已关联（3）含夹具题并标注夹具项目名，与 REST 有效口径逐拍一致）→fn_project_delete 软删（REST 证 invalidated_at 置位）→重载再开弹窗（夹具题回归未归属（3）、已删项目名完全消失、已关联（2））；raw 口径全程对照（4/1）证修复后弹窗不再采用。
 - 新发现（当场补录）：①**fn_project_purge 的 p_confirm 必须逐字传 'PURGE'**（传项目名报「确认参数不正确：p_confirm 必须为 PURGE」）；②**purge 有 30 天保留期闸**——软删未满 30 天报「未满 30 天保留期（删除于 …），暂不能物理清理」，夹具清理的合法终态=软删（应用内删除路径），物理清理由保留期到期后执行；③**raw 口径按题目去重**——夹具题测前已有失效关系时，再新增一条失效关系不改 raw 题目数，EXP2 类断言的期望值必须按「去重后题目集合」推，不能按关系行数推；④mod-m6 的 M6-F02 日期闸 wrapProjectUpsert 拦一切 projectUpsert 调用（含页面内 API 直调）——脚本化建项目必须显式传 start_date/end_date，否则报「开始日期与结束日期均为必填（M6-F02）」。
+
+### 批次323 新增锚（BUG-284 M7-F01 整场总结已入库但详情页重开不渲染 · 2026-12-16）
+
+- BUG-284(一般,批310 QA 补验批C 坐实,TR-947)**根因**：mod-b134.js `function paintDetail(` 只读 `S.ext` 缓存，`extLoad(true)` 仅 `function inject(`（编辑弹窗）路径调用——详情页首开/reload 重开后 `S.ext` 恒 null，`summaryOf` 落本机暂存（空）→ 空态「还没写整场复盘总结」+「未填」徽标常驻且幂等 key 不变永不重绘；保存链路（fn_interview_session_summary_set #41）本身正常，DB 层已持久化（QA 三段证据：保存后 REST v_interview_session_ext.review_summary 回读含标记、同刻编辑弹窗预填正确）。
+- **修法**（mod-b134.js 单文件，零 SQL、index.html 289,862 冻结/app.js 零改动）：`paintDetail()` 内 `if (!sid) return;` 之后调 `function ensureExt(`——`S.ext && S.ext.ok !== null` 已有定论早退、`S.extBusy` 在途去重（防 MO 抖动并发）、失败退避重试上限 `EXT_RETRY_MAX=3`（间隔 `S.extTries*2000`ms，0s/2s/4s 三拍覆盖 ~6s 窗口）、就绪/终态回调主动 `paintDetail()` 重绘（幂等 key 防自激）；`ZF_B134` 导出补 `ensureExt`。
+- 坑：①**探测型「数据就绪后重绘」在有失败终态的缓存上要回答「永久性失败怎么办」**——退避重试必须带上限，否则 PGRST 类永久失败（如 SQL 未执行）无限刷请求；终态失败后自愈链路=编辑弹窗 `extLoad(true)` 强制重探（冒烟 T6b 实证）；②**reload 后 hash 深链（#interviews/<id>）由 app.js zoM7BootHash 直渲详情不走列表路径**——冒烟 openDetail 必须先探详情直渲（`#interviewMain .zf-iv-detail [data-b134-summary]`）再回退列表路径，否则等列表行超时崩；③**冒烟断言「请求次数 ≥1 且 ≤2」防「重探成功但每帧刷请求」**——只断言 ≥1 会漏掉 MO 自激刷请求回归。
+- **冒烟**：tools/smoke_b323.cjs（10 断言：T0a 源码锚/T0b index.html 冻结/T1 首开空态两侧不变量/T2 保存链路 RPC 桩恰 1 条/T3【核心区分】reload 重开渲染已入库全文且无「未填」「本机暂存」徽标/T4 ext 请求 ≥1 且 ≤2/T5 编辑弹窗预填回归/T6a ext 连续失败退避恰 3 次空态诚实/T6b 放开后编辑弹窗自愈/T7 零 JS 异常）；红控基线=修复前 HEAD（git archive 构造 /tmp/dist_b323_pre），T0a/T3/T4/T6a 预期红（T3 字面复现空态+「未填」、T4 请求 0 次、T6a 尝试 0 次）全程不中断，T1/T2/T5/T6b/T7 两侧不变量保持绿。
