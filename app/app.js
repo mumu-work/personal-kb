@@ -11179,6 +11179,7 @@ window.ZF_M7 = {
  ,'b262'                                     /* 批次二六二（M8-F13 增强）：挂载条目「名称+知识说明」两行展示+点击开详情层（#zfB262Detail）不直接跳转、详情内「在新标签页打开」；上传面板注入说明字段（app.js extDoUpload 落库后模块补写 desc 到 IndexedDB meta）；既有记录无说明显「—」优雅降级、内置项同口径；window 捕获相位拦截 [data-ext-open]（先于 document 捕获分发器）。零新 SQL、零服务端写入 */
     ,'b260'                                     /* 批次二六〇：BUG-253 全局搜索「首搜零结果、清空重搜才出」——①window 捕获相位 IME 组词守卫（isComposing 中间态不进 renderCommand/renderSearch，只搜提交后文本）②ZF_API.search 按来源分桶序号（旧词响应迟到吞掉不覆写新词结果；cmd 桶失败改画「搜索失败…请重试」不冒充「没有匹配结果」）③ZF_API.ivSearch 搜索页链按最近请求词比对（search 已换词、ivSearch 迟到响应吞掉），M7/对比选择器透传；零 SQL，index.html 不动 */
     ,'b252'                                     /* 批次二五八：BUG-252 待确认域三症状——①乐观确认（RPC 成功即本地移出 D.pending + 统计减一 + 全量计数按真值重画 + 15s/250ms guard 重贴确认态）②误报 toast 兜底（成功窗口内「标记失败：Maximum call stack…」改写为如实提示）③跳转落点锚定（140/420/900/1600ms 定位目标行、展开折叠分组、scrollIntoView 居中 + amber 高亮 2.4s）；体验层只读，零新 SQL、零服务端写入、index.html 不动 */
+    ,'b272'                                     /* 批次二七二（M8-F13 扩展）：挂载条目自定义命名+大类归属+大类间移动+链接挂载——预置「面试文件/项目文件/学习文件」三大类+兜底「未分类」（虚拟不可删），大类清单与折叠态存 localStorage zf.mountcats.v1（IndexedDB schema 版本不动）；条目归属存 meta.cat（存量读时归未分类=幂等迁移）；面板 #zfExtRows 按大类分组（标题行名称+条目数，可折叠跨刷新记忆，签名幂等防自激）；详情层注入名称/大类编辑（保存即改名/移动）；新增「挂载仓库里的网页链接」区块（url 条目无 blob，打开/删除由本模块接管）；行显示以 IndexedDB 为真值修正 EXT.userRows 陈旧缓存。零新 SQL、零服务端写入 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

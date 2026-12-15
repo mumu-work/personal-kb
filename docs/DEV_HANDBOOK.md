@@ -84,6 +84,7 @@
 - mod-b236｜BUG-214+BUG-216(批236,M4 域收口)｜①枢纽取数节点指示条 #zfB236NodeBar:常驻「当前取数节点:编号 标题」+select 直切(optgroup 按模块、当前项禁用)+「查看该节点」,无当前节点显「总览视角」;五个类型组空但该节点有此类型入边→空态下补「另有 N 条此类型入边,见『被引用』组」(消解 129b 旁证「矛盾组 0 vs 被引用 1」计数自相矛盾)②关联删除入口三处([data-rel-id] 行内+节点页卡片同源注入/「编辑关联说明」弹窗脚 data-zf-b236-edit-del)+ZM.u.openModal 二次确认→fn_relation_delete;陈旧行「关联不存在」按已删收口刷新;it14 同款三通道触发(render/zf:node-open/hashchange+observer 60ms 去抖)幂等注入,barSig 变更才重绘｜关联枢纽页+节点页关联卡片+编辑弹窗｜零新 SQL(fn_relation_delete 已在库)
 - mod-b262｜M8-F13 增强(批262,暮暮 12-14 需求)｜挂载条目「名称+知识说明」两行展示(.zf-ext-desc 无说明显「—」含内置项同口径)+点击 [data-ext-open] 开详情层 #zfB262Detail 不直接跳转、详情内「在新标签页打开」;上传面板注入 #zfExtDescWrap 说明字段(app.js extDoUpload 不感知说明→模块捕获相位 stashDesc 暂存、落库后 attachDesc 轮询按「名称+大小+时间窗」补写 desc 到 IndexedDB meta);window 捕获相位拦截先于 app.js document 捕获分发器(见批次262 锚);既有记录无 desc 优雅降级不报错;chips 悬浮 title、横条/挂载架引导文案同步改「点一下看详情」;详情层可编辑补填说明(内置只读)｜首页挂载横条+资料区挂载架+挂载面板+详情层｜零新 SQL、零服务端写入(只读写浏览器 IndexedDB zf.mounts.v1)
 - mod-b260｜BUG-253(批260,M9 全局搜索竞态)｜①window 捕获相位 IME 组词守卫(b260InstallImeGuard:#commandInput/#mainSearchInput 的 input 事件 isComposing=true 即 stopPropagation,拼音组词中间态 z/zh/zhi 不再逐键触发 document 捕获相位 renderCommand/renderSearch;上屏文本走 compositionend 后的 input(isComposing=false),零行为变化)②ZF_API.search 分桶请求序号守卫(wrapSearchSeq:cmd 弹窗/搜索页/其他三桶各自 seq++,应答时序错乱时旧应答返回 never-settling Promise(不 resolve 不 reject)物理上无法覆盖新结果;cmd 桶最新失败画「搜索失败:…请检查网络后重试」诚实反馈,不再误画「没有匹配结果」)③ZF_API.ivSearch 搜索页链按最近请求词比对(wrapIvChain:reqTerm.page 与应答词不一致→never-settling,旧面试问答命中不再并入新词结果)｜全局搜索(命令面板+搜索页)｜零新 SQL(fn_search/fn_interview_search 已在库)
+- mod-b272｜M8-F13 扩展(批272,用户 12-15 08:43 原话定稿)｜挂载条目自定义命名+大类归属+大类间移动+链接挂载——预置「面试文件/项目文件/学习文件」三类(可自建/重命名/删除)+兜底「未分类」(虚拟不可删);大类清单与折叠态存 localStorage zf.mountcats.v1(**IndexedDB zf.mounts.v1 schema 版本不动**——升版会让旧 app.js/mod-b262 打不开,故大类不进 IDB);条目归属存 meta.cat 字段(存量无 cat 读时归未分类=幂等迁移,不搬数据);#zfExtRows 按大类分组(标题行名称+条目数可折叠,折叠态 localStorage 跨刷新,签名幂等防自激);详情层注入名称+大类编辑区(保存即改名/移动);「挂载仓库里的网页链接」区块(url 条目无 blob,打开/删除本模块接管,#zfB272Open 替换 #zfB262Open);行显示以 IndexedDB 为真值修正 EXT.userRows 陈旧缓存(app.js 闭包缓存,url 条目不渲染、改名后陈旧)|首页挂载面板+详情层|零新 SQL、零服务端写入(纯浏览器 IndexedDB/localStorage)
 
 
 ## 附A、函数定位索引
@@ -185,6 +186,51 @@
 - sb.js·refresh 超时分支｜`if (e && e.code === 'ZF_TIMEOUT') throw e`（唯一）｜平台抖动不销毁本地会话（不踢回锁屏），其余失败维持 saveSession(null)+return false
 - 冒烟｜tests/smoke/bug257.cjs（14 断言+1 BLOCKED 位：常量探针/合成挂死 22s 内 lockError+busy 复位+可重试/慢 10s 504 不误触发/rpc 直测 ZF_TIMEOUT/真实登录回归/零页级异常）；跨域合成响应必须带 ACAO 头并放行 OPTIONS 预检，否则 fetch 拿到 TypeError 而非 504 状态
 
+### 批次272 新增锚（M8-F13 扩展：挂载大类归属+分组+链接挂载 · 2026-12-15）
+
+- mod-b272·大类存储｜`function loadState(` + `function saveState(`（均唯一）｜localStorage 键 `zf.mountcats.v1`，结构 `{v, cats:[{id,name}], collapsed:{}, seeded}`；预置三类 id 固定 `cat-preset-interview/cat-preset-project/cat-preset-study`；「未分类」是虚拟兜底 `__uncat` 不入库不可删；seeded 标记播种幂等（已有键不重播）
+- mod-b272·条目归属｜`function metaUpdate(`（唯一）｜**单 readwrite 事务原子读-改-写**（get→mut→put）——与 b262 attachDesc 补写交错时先 get 后 put 会互相覆盖丢字段，改名/改大类/挂归属/删大类摘除全走此函数；存量无 cat 不搬数据，读时缺省 `__uncat`（迁移幂等，T8 直插 IDB 存量记录冷启动验证）
+- mod-b272·分组渲染｜`function regroup(`（唯一）｜收集 #zfExtRows 现有行 byId（url 行以 meta 真值为准,已删行丢弃）+补建 url 行（`function buildUrlRow(`）→ 按 st.cats 顺序分组+未分类兜底 → 重建 `.zf-b272-group[data-cat]`（ghead 名称+条目数可点折叠,gbody 行容器）→ 签名幂等早退防 MutationObserver 自激（b205 同款）；空大类分组保留展示（0 条）——用户能看到大类存在才能把条目移进去
+- mod-b272·面板注入三件套｜`function injectCatField(`（上传区大类下拉,随 #zfExtNameWrap data-on 同步显隐）+`function injectUrlBlock(`（链接挂载区,urlOk 禁 javascript:/data:/vbscript:）+`function injectCatManager(`（大类管理:新建重名拦截/重命名条目归属同步/删除两次点击 armed 确认+提示 N 条目去向）——全部幂等（存在即跳过）
+- mod-b272·归属补写链｜`function stashCat(` + `function attachCat(`｜与 b262 stashDesc/attachDesc 同构：确认挂载时暂存所选大类,落库后轮询 meta 按「名称+大小+时间窗」命中即 metaUpdate 补写 cat
+- mod-b272·详情层扩展｜`function populateDetail(` + `function saveDetailEdit(`（均唯一）｜populate 在 b262 render 完成后注入 #zfB272EdWrap（名称+大类编辑区,builtin 隐藏）+置换打开钮（url 条目隐藏 #zfB262Open 显 #zfB272Open 直开 URL 非 blob）；saveDetailEdit=metaUpdate 改名+改大类→regroup(true) 面板立即移动
+- mod-b272·url 条目删除｜`function delUrlRow(`（唯一）｜app.js extFind 只认 EXT.userRows 缓存（url 条目不在内,删除静默 no-op）→ 本模块接管：metaDel+blobs 无、行直接摘除+regroup
+- mod-b272·事件相位｜`function onWinClick(`（唯一）｜window 捕获相位与 b262 共存——b262 先注册先触发但只用 stopPropagation（**同节点监听器不受 stopPropagation 阻断,仍按注册序都执行**）,本模块照样收到事件：[data-ext-open] 只记录 lastOpenId 不拦（详情层开层由 b262 做）,自身控件（#zfB272EdSave/#zfB272Open/管理区/链接区）命中才拦
+- mod-b272·**observer 批次早退坑（本批新踩,排错首查）**｜`function onMut(`（唯一）｜body observer(childList+subtree+attributes[hidden]) 同一批次里 b262 render 的 textContent 改写（childList,目标在 #zfB262Detail 内）与 hidden 翻转（attributes）混在一起——**childList 分支一旦 return 就把同批 attributes 记录跳掉,populateDetail 永不触发**（首轮冒烟 T4 假 FAIL 的根因）；修法=全程不早退,needEnhance 打标循环结束后统一 scheduleEnhance；hidden 翻 true（关详情）时复位 populatedFor/lastOpenId,同条目再开重填最新值
+- 冒烟｜tools/smoke_b272.cjs（27 断言：源码锚/面板三件套/上传选类落组/链接挂载落组/详情编辑预填+钮置换+真开新标签/改名+移动落新组/管理器重命名跟随+重名拦截/删除提示去向+条目保/折叠跨刷新+存量迁移字段落位/内置回归/零异常）；红控 SMOKE_DIST=<修复前基线> 25 红（T0a/T0b/T1/T2 字面复现,T3~T9 门控记预期红——基线无模块交互元素不存在）,T0c/T10 绿,全程不中断
+
+### 1. PostgREST 对视图列过滤静默失效——曾因此误删 25 个节点(批124)
+
+**现象:** 对 `v_nodes` 用 `?title=eq.xxx`、`?title=like.*xxx*`、`?title=in.(a,b)` 请求,HTTP 200、无 warnings,但返回体是整个节点表,不是命中行,也不是空集。过滤条件被服务端**静默丢弃**,不是报错。
+
+**证据:** 同一次请求里加 `?limit=1` 仍返回首行(全表首行,不是命中行),说明条件根本没参与执行。批124 QA 遍历删除时按「服务端已筛出」的假设取结果集,把 25 个节点全删;靠 `fn_node_restore` 恢复 21/21,余 4 个无快照/无备份未回。
+
+**纪律:**
+- 列表过滤**一律客户端二次过滤**:拿到全量后按同一条件在 JS 再 `filter` 一遍,并断言 `filtered.length` 与预期命中数一致;服务端过滤只当性能优化,不当正确性保障。
+- 删除、覆盖、批量改写类操作,**执行前先打印命中数与 id 列表**(`hit=N ids=[...]`),与预期逐条对齐后才动手;数目不符立即中止。
+- 删除只走软删除 RPC(`fn_*_delete` 一族),不直接 `DELETE`;需要真删时也是 RPC 内部按 id 精确匹配。
+- 必须在服务端过滤时,改走底层表(不带视图重写)或自己写 RPC 内 `WHERE`,不要指望视图列可下推。
+
+**自查:** 断言返回行数**严格小于**全表行数,否则按「过滤未生效」处理;写测试时对同一查询同时算服务端结果与客户端结果,两者不等即报警(`tests/smoke/` 的搜索断言即用此口径)。
+
+### 2. 「built ≠ 产物完整」部署健康核验(清单已存在,此处只做索引与本次复核)
+
+核验清单在**四、排错手册**的「流水扩窗(b205 族)」§5,标题为 Pages「built」≠产物完整(批205s 事故),4 步照做即可,本章不重复抄写。要点仅一句:**Pages 的 build 状态只代表构建完成,不代表文件已一致传播**;CDN 与缓存期内会拿到旧文件,必须以字节/哈希实测收尾。
+
+本次批238 按该清单复核,结论:本地 6 个关键文件与线上 `content-length` 逐一相等——`app.js` 634,798 B、`mod-b103.js` 28,399 B、`mod-b112.js` 21,412 B、`mod-b127.js` 11,560 B、`mod-b134x.js` 3,059 B、`index.html` 289,862 B。
+
+### 3. 大文件下载会被截断——先看 content-length 再 --retry(批239 实测)
+
+**现象:** 线上 `app.js` 首次 `curl` 下载得到 523,180 B,当次真实长度 632,241 B,少 109,061 B;连接提前关闭时 curl 会返回部分内容,退出码仍可能是 0,肉眼与「文件存在」都发现不了。
+
+**纪律:**
+- 先 `curl -I`(或 `HEAD`)读 `content-length`,再 GET;GET 带 `--fail --retry 3 --retry-all-errors -C -`(断点续传 + 失败重试)。
+- 落盘后立刻比字节数:与刚才读到的 `content-length` 不等即重试,不要拿历史值当基准(仓库 `app.js` 现已 634,798 B,与 523,180/632,241 都不同,文件在批239 之后继续增长)。
+- 要强证据时比 sha256:线上可经 GitHub API `contents/<path>?ref=main` 取 blob sha,或下载后本地 `sha256sum` 与同版本比对;只比字节数只能证明长度一致,不能证明内容一致。
+- 同一坑也适用于 `git clone`/`git fetch` 的半包:见本章姊妹条目外的工程记录——TLS 中断须 `http.version=HTTP/1.1` + `http.postBuffer` 调大后重来,不要在半包上直接 rebase。
+
+**自查:** 交付里凡引用「线上文件 X B」,必须同时写出取数方式(HEAD/GET 响应头或 API 返回)与当次时间;只有本地 `wc -c` 而无线上取数,不算部署核验。
+
 ### 批次274 新增锚（BUG-259 同一条目二次转出后撤回入口消失 · 2026-12-15）
 
 - mod-b76·台账置灰时间轴｜`var undoAt = {}`（renderLedger 内，grep 唯一）｜旧 withdrawn[pid] 连坐判定（批次115）按「pid 全历史是否存在过撤回」置灰——任一 reopen/pending_undo 留痕后该 pid 所有台账行永久灰显禁点，二次转出的撤回入口被 UI 吞掉（服务端 fn_pending_reopen 通道正常，纯前端缺陷）。修法=撤回留痕改记时间戳 undoAt[pid]（取该 pid 全部留痕最大值），行级 `undoAt[pid] > Date.parse(本行 created_at)` 才置灰——只有发生在【本笔转出之后】的撤回才灰显本笔，历史更早的转出不连坐；台账 sig 由 withdrawn 键数改为 undoAt 键:值串（新留痕落库必触发重渲）。验收口径=撤回后再转出，第二笔显示活动撤回入口；点撤回全链（fn_pending_reopen→fn_event_add pending_undo→toast→重渲置灰）与第一笔一致
@@ -193,7 +239,7 @@
 
 ## 附B、我要改 X 看哪里
 
-- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`；面试首刷假空态 b133 `function needPaint(`；面试页 settle 加载占位 b231 `function paint(`；字典面板说明对齐 b104 `function paintDictNote(`；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`；复制子树 b91 `function openCopyModal(`；面试时间时区 app `function m7LocalToUtcIso(`；项目深链接管 b139 `function takeover(`；历史回退深链重放 b139 `function replayPopDeep(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`；导入逐节点策略例外 b86 `function exceptionList(`/`function globalStrategy(`/`function renderStrategyPanel(`/`function applyOverridesToDom(`；备份提醒与计时 b86 `function backupInfo(`/`function ensureBackupBanner(`/`function installBackupWatcher(`/`function dismissBackup(`；流水扩窗 b205 `function loadOlder(`；落地边界历史轨迹 project `function landingHistory(`)；子孙计数(复制/移动预览) b91 `function subtreeCount(`；移动降级闸门 b91 `function moveGate(`/`function applyMoveGate(`；移动失败分型 b91 `function doMove(`；项目日期必填 project `function submitForm(`；快照类型 chips 与空态 b103 `function applyKindFilter(`；快照窗口口径提示 b103 `function renderWinHint(`；存快照模块自动打标/导入后纠偏（**批244 起在数据层**）api `function scopeCtxId(`+`createVersion: function (`（老 api.js 缓存才回落 b103 `function wrapCreateVersion(`）；排序事件连记显示去重 b75 `function dedupSortConsecutive(`/b205 `function universeAll(`；项目/问题关联解除双口径 api `function isProjectLinkMissing(`+`projectLinkRemove: function`（BUG-240，回落 fn_relation_delete）；快照窗口放大取数 api `function versionTombstones(`+`versions: function`（BUG-241，墓碑数→p_limit）；存快照按钮 busy 态 app `function snapBusySet(`+`function zoSaveSnapshot(`（BUG-242，按点击元素批量复位+30s 超时兜底）；挂载条目说明/详情层/点击不直跳 b262 `function onWinClick(`/`function openDetail(`/`function attachDesc(`（挂载列表与上传本体在 app.js 批次十二段，锚 `var EXT_KEY = 'zf.mounts.v1'`）；全局搜索竞态 b260 `function b260InstallImeGuard(`+`function b260SrcOf(`+`function wrapSearchSeq(`+`function wrapIvChain(`（BUG-253，探针 ZF_B260.probe：guardOn/searchWrapped/ivWrapped/seq/reqTermPage）；收件箱台账二次转出置灰口径 b76 `var undoAt =`（BUG-259，renderLedger 内）
+- 导出 b77 `TEMPLATE_VERSION =`；搜索 b77 `function searchQuery(`；快照 b75 `function impactOf(`；标签 tag `function mergedOf(`；关联 it14 `function doCreateRelation(`；待连接 it19 `function probe(`；收件箱 b76 `BLOCK_TYPES =`；资料 b86 `AGING_DAYS =`；项目 project `ZF_M6 = M6;`；面试 b121 `function fixIvCount(`；对比选择器 b127 `function onCompareClick(`；来源条目删除 b127 `function doDelete(`；节点树 b91 `ZF_B91 = {`；区块 it21 `function paintTypeBar`；类型字典 b104 `function fetchDict(`；登录与路由 app `function showLock(`；乐观锁 b94 `function revOf(`；导入 b84 `function rebuildPlan(`；附件存储 it17 `function storageUpload(`；事件流 it18 `function paintFlow(`；来源视图 it20 `function srcSave(`；题目挂标签 b131 `function inject(`；题目标签落库 b131 `function syncDiff(`；整场总结/表单标签 b134 `function inject(`；面试首刷假空态 b133 `function needPaint(`；面试页 settle 加载占位 b231 `function paint(`；字典面板说明对齐 b104 `function paintDictNote(`；场次标签快照 b133 `function applyTag(`；节点来源 it15 `function paintSrcView(`；块历史 it22 `function paintBlockTimes(`；关系置信 it23 `function saveWithDedup(`；日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底；M6 弹窗自身两条关闭路径 project `function pickerSuppress(`；盲区转新节点 b224 `function doConvert(`；复制子树 b91 `function openCopyModal(`；面试时间时区 app `function m7LocalToUtcIso(`；项目深链接管 b139 `function takeover(`；历史回退深链重放 b139 `function replayPopDeep(`；失败空态清残留 b139 `function clearResidue(`；删除态横幅 b139 `function patchBanner(`；关联下拉滤已删 b139 `function filterLinkDropdown(`；导入逐节点策略例外 b86 `function exceptionList(`/`function globalStrategy(`/`function renderStrategyPanel(`/`function applyOverridesToDom(`；备份提醒与计时 b86 `function backupInfo(`/`function ensureBackupBanner(`/`function installBackupWatcher(`/`function dismissBackup(`；流水扩窗 b205 `function loadOlder(`；落地边界历史轨迹 project `function landingHistory(`)；子孙计数(复制/移动预览) b91 `function subtreeCount(`；移动降级闸门 b91 `function moveGate(`/`function applyMoveGate(`；移动失败分型 b91 `function doMove(`；项目日期必填 project `function submitForm(`；快照类型 chips 与空态 b103 `function applyKindFilter(`；快照窗口口径提示 b103 `function renderWinHint(`；存快照模块自动打标/导入后纠偏（**批244 起在数据层**）api `function scopeCtxId(`+`createVersion: function (`（老 api.js 缓存才回落 b103 `function wrapCreateVersion(`）；排序事件连记显示去重 b75 `function dedupSortConsecutive(`/b205 `function universeAll(`；项目/问题关联解除双口径 api `function isProjectLinkMissing(`+`projectLinkRemove: function`（BUG-240，回落 fn_relation_delete）；快照窗口放大取数 api `function versionTombstones(`+`versions: function`（BUG-241，墓碑数→p_limit）；存快照按钮 busy 态 app `function snapBusySet(`+`function zoSaveSnapshot(`（BUG-242，按点击元素批量复位+30s 超时兜底）；挂载条目说明/详情层/点击不直跳 b262 `function onWinClick(`/`function openDetail(`/`function attachDesc(`（挂载列表与上传本体在 app.js 批次十二段，锚 `var EXT_KEY = 'zf.mounts.v1'`）；全局搜索竞态 b260 `function b260InstallImeGuard(`+`function b260SrcOf(`+`function wrapSearchSeq(`+`function wrapIvChain(`（BUG-253，探针 ZF_B260.probe：guardOn/searchWrapped/ivWrapped/seq/reqTermPage）；收件箱台账二次转出置灰口径 b76 `var undoAt =`（BUG-259，renderLedger 内）；挂载大类归属/分组/链接挂载 b272 `function regroup(`/`function populateDetail(`/`function injectUrlBlock(`/`function metaUpdate(`（挂载大类面板+链接挂载,探针 ZF_B272={version,cats,collapsed,state,populate}）
 
 
 
@@ -411,35 +457,3 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 ## 八、运维与数据一致性教训(批次238 补录 · 2026-12-14)
 
 本章三条都来自真实事故或本次实测,不是推演。每条按「现象—证据—纪律—自查」写,照做即可复现结论。
-
-### 1. PostgREST 对视图列过滤静默失效——曾因此误删 25 个节点(批124)
-
-**现象:** 对 `v_nodes` 用 `?title=eq.xxx`、`?title=like.*xxx*`、`?title=in.(a,b)` 请求,HTTP 200、无 warnings,但返回体是整个节点表,不是命中行,也不是空集。过滤条件被服务端**静默丢弃**,不是报错。
-
-**证据:** 同一次请求里加 `?limit=1` 仍返回首行(全表首行,不是命中行),说明条件根本没参与执行。批124 QA 遍历删除时按「服务端已筛出」的假设取结果集,把 25 个节点全删;靠 `fn_node_restore` 恢复 21/21,余 4 个无快照/无备份未回。
-
-**纪律:**
-- 列表过滤**一律客户端二次过滤**:拿到全量后按同一条件在 JS 再 `filter` 一遍,并断言 `filtered.length` 与预期命中数一致;服务端过滤只当性能优化,不当正确性保障。
-- 删除、覆盖、批量改写类操作,**执行前先打印命中数与 id 列表**(`hit=N ids=[...]`),与预期逐条对齐后才动手;数目不符立即中止。
-- 删除只走软删除 RPC(`fn_*_delete` 一族),不直接 `DELETE`;需要真删时也是 RPC 内部按 id 精确匹配。
-- 必须在服务端过滤时,改走底层表(不带视图重写)或自己写 RPC 内 `WHERE`,不要指望视图列可下推。
-
-**自查:** 断言返回行数**严格小于**全表行数,否则按「过滤未生效」处理;写测试时对同一查询同时算服务端结果与客户端结果,两者不等即报警(`tests/smoke/` 的搜索断言即用此口径)。
-
-### 2. 「built ≠ 产物完整」部署健康核验(清单已存在,此处只做索引与本次复核)
-
-核验清单在**四、排错手册**的「流水扩窗(b205 族)」§5,标题为 Pages「built」≠产物完整(批205s 事故),4 步照做即可,本章不重复抄写。要点仅一句:**Pages 的 build 状态只代表构建完成,不代表文件已一致传播**;CDN 与缓存期内会拿到旧文件,必须以字节/哈希实测收尾。
-
-本次批238 按该清单复核,结论:本地 6 个关键文件与线上 `content-length` 逐一相等——`app.js` 634,798 B、`mod-b103.js` 28,399 B、`mod-b112.js` 21,412 B、`mod-b127.js` 11,560 B、`mod-b134x.js` 3,059 B、`index.html` 289,862 B。
-
-### 3. 大文件下载会被截断——先看 content-length 再 --retry(批239 实测)
-
-**现象:** 线上 `app.js` 首次 `curl` 下载得到 523,180 B,当次真实长度 632,241 B,少 109,061 B;连接提前关闭时 curl 会返回部分内容,退出码仍可能是 0,肉眼与「文件存在」都发现不了。
-
-**纪律:**
-- 先 `curl -I`(或 `HEAD`)读 `content-length`,再 GET;GET 带 `--fail --retry 3 --retry-all-errors -C -`(断点续传 + 失败重试)。
-- 落盘后立刻比字节数:与刚才读到的 `content-length` 不等即重试,不要拿历史值当基准(仓库 `app.js` 现已 634,798 B,与 523,180/632,241 都不同,文件在批239 之后继续增长)。
-- 要强证据时比 sha256:线上可经 GitHub API `contents/<path>?ref=main` 取 blob sha,或下载后本地 `sha256sum` 与同版本比对;只比字节数只能证明长度一致,不能证明内容一致。
-- 同一坑也适用于 `git clone`/`git fetch` 的半包:见本章姊妹条目外的工程记录——TLS 中断须 `http.version=HTTP/1.1` + `http.postBuffer` 调大后重来,不要在半包上直接 rebase。
-
-**自查:** 交付里凡引用「线上文件 X B」,必须同时写出取数方式(HEAD/GET 响应头或 API 返回)与当次时间;只有本地 `wc -c` 而无线上取数,不算部署核验。
