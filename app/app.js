@@ -7767,7 +7767,7 @@
       var t = e.target;
       var hit = t && t.closest ? t.closest('[data-route="relations"]') : null;
       if (!hit) return;
-      setTimeout(function () { try { renderRelations(); } catch (er) { console.error(er); } }, 30);
+      setTimeout(function () { try { renderRelations(); } catch (er) { console.error(er); } try { b13Fix(); } catch (er) { console.error(er); } }, 30);
     }, true);
   }
 
