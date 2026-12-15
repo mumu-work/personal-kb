@@ -316,16 +316,28 @@
     API().read('v_events', 'select=*&object_type=eq.pending&order=created_at.desc&limit=80').then(function (rows) {
       rows = (rows && rows.items) || rows || [];
       var keep = [];
-      var withdrawn = {};  /* 批次115：reopen/pending_undo 留痕 = 已撤回，台账行置灰禁点 */
+      /* BUG-259（批次274）：旧口径按「pid 全历史是否存在过撤回」置灰（批次115 连坐判定）——
+         同一条目撤回后再次转出（同 pid 第二笔 pending_convert/pending_material），所有台账行
+         永久灰显禁点，二次转出的撤回入口被 UI 吞掉（服务端 fn_pending_reopen 通道本身正常）。
+         新口径 = 跟随该 pid 每一笔转出事件的时间轴：只有发生在【这一笔转出之后】的
+         reopen/pending_undo 留痕才把这一笔置灰；历史上更早的转出行为不连坐。
+         rows 按 created_at desc 遍历，undoAt[pid] 取该 pid 全部撤回留痕的最大时间戳，
+         行级判定 undoAt[pid] > 本行转出时间 ⇒ 已撤回。 */
+      var undoAt = {};
       rows.forEach(function (r) {
         if (!r) return;
         var act = r.action || '';
-        if (act === 'reopen' || act === 'pending_undo') { withdrawn[r.object_id] = true; return; }
+        if (act === 'reopen' || act === 'pending_undo') {
+          var pid = r.object_id;
+          var wts = Date.parse(r.created_at || '');
+          if (pid && isFinite(wts) && !(undoAt[pid] > wts)) undoAt[pid] = wts;
+          return;
+        }
         if (act !== 'pending_convert' && act !== 'pending_material') return;
         keep.push(r);
       });
       var sig = keep.map(function (r) { return r.id + ':' + r.action + ':' + (r.created_at || ''); }).join('|')
-        + '#' + Object.keys(withdrawn).length;
+        + '#' + Object.keys(undoAt).map(function (k) { return k + ':' + undoAt[k]; }).join(',');
       if (!force && sig === state.ledgerSig) return;
       state.ledgerSig = sig;
       list.innerHTML = '';
@@ -338,7 +350,9 @@
       }
       keep.forEach(function (r) {
         var det = parseDetail(r.detail);
-        var isDone = !!withdrawn[r.object_id];
+        /* BUG-259：isDone 判定改时间轴——只有本笔转出之后的撤回留痕才置灰本笔 */
+        var rowTs = Date.parse(r.created_at || '');
+        var isDone = !!(undoAt[r.object_id] && isFinite(rowTs) && undoAt[r.object_id] > rowTs);
         var row = document.createElement('div');
         row.className = 'zf-b76-lg-row';
         var bd = document.createElement('span');
