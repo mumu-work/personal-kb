@@ -540,6 +540,20 @@
       if (small && small.textContent !== want) small.textContent = want;
     }
   }
+  /* BUG-264（批276）：regroup 短路守卫原仅凭 sig 与 data-b272-grouped 标记判「已分组」跳过重排，
+     但 app.js 的 openExtPanel/extLoad/extDoUpload/extDrop 都会走 extPaint() 把 #zfExtRows.innerHTML
+     整片清空重铺——分组容器被抹掉、行变平铺，而容器自身属性与数据签名未变 → 守卫误判跳过，
+     刷新后首开/关闭再重开面板分组标题行永不重建（冷启动仅 1 内置行两态均复现）。
+     修法：守卫增加 DOM 实况校验——分组标题行在位、且无游离在 .zf-b272-group 之外的平铺行
+     才允许跳过；任一不满足即按未分组重排。 */
+  function domGrouped(box) {
+    if (!box.querySelector('.zf-b272-ghead')) return false;
+    var rows = qa('.zf-ext-row', box);
+    for (var i = 0; i < rows.length; i++) {
+      if (!rows[i].closest('.zf-b272-group')) return false;
+    }
+    return true;
+  }
   function regroup(force) {
     var rowsBox = q('#zfExtRows');
     if (!rowsBox) return;
@@ -575,7 +589,7 @@
           return r.id + ':' + ((rec && rec.name) || '') + ':' + ((rec && rec.cat) || '');
         }).join(',')].join('|');
       }));
-      if (!force && sig === B272.sig && rowsBox.getAttribute('data-b272-grouped') === '1') return;
+      if (!force && sig === B272.sig && rowsBox.getAttribute('data-b272-grouped') === '1' && domGrouped(rowsBox)) return;
       B272.sig = sig;
       rowsBox.innerHTML = '';
       groups.forEach(function (g) {

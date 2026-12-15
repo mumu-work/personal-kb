@@ -13,11 +13,14 @@
    T6【区分·验收3】大类管理：重命名（学习文件→学习资料，条目归属跟随）；重名新建被拦截
    T7【区分·验收3】删除大类：删前提示 N 个条目去向；确认后条目移到「未分类」、条目本身保留
    T8【区分·验收4/5】折叠跨刷新记忆 + 存量无 cat 记录迁移归「未分类」（字段不丢、desc 显「—」）
+   T8d【BUG-264 批276 回归】冷启动重载后首开（多行态）：分组容器在位、无游离平铺行
    T9【回归·验收6】内置条目详情同口径（编辑区隐藏、说明只读「—」）；文件挂载两行结构在分组内仍在
    T10【两侧不变量】全程零 JS 异常
+   T1d/T1e【BUG-264 批276 回归】冷启动首开（1 内置行态）分组标题行在位 + 关闭再重开不丢失
 
    跑法：node tools/smoke_b272.cjs（SMOKE_DIST 默认 .. 即仓库根）；
-       红控 SMOKE_DIST=<修复前基线目录>（git archive 428618c 构造），T1~T9 预期红且全程不中断，T0c/T10 绿。 */
+       红控 SMOKE_DIST=<修复前基线目录>（git archive 构造），T1~T9 预期红且全程不中断，T0c/T10 绿。
+       批276 BUG-264 红控基线 = 修复前 HEAD（9229dfb）：T1d/T1e/T8d 红（gheads=0、flat=1 字面复现），其余全绿。 */
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const puppeteer = require('/opt/nodejs/22/lib/node_modules/@agent-infra/mcp-server-browser/node_modules/puppeteer-core');
 const DIST = process.env.SMOKE_DIST ? path.resolve(__dirname, process.env.SMOKE_DIST) : path.join(__dirname, '..');
@@ -145,6 +148,30 @@ function groupSnap() {
   ok('T1a cat-select-present', t1.catWrap && t1.opts.length === 5, JSON.stringify(t1.opts)); /* 未分类+三预置+新建入口 = 5 */
   ok('T1b cat-select-options', t1.opts.join('|') === '未分类|面试文件|项目文件|学习文件|＋新建大类…', t1.opts.join('|'));
   ok('T1c url-block-and-manager', t1.urlBlock && t1.urlFields && t1.mgr, JSON.stringify({ urlBlock: t1.urlBlock, urlFields: t1.urlFields, mgr: t1.mgr }));
+
+  /* ---- T1d/T1e【BUG-264 批276 回归】冷启动首开分组（1 内置行态） + 关闭再重开不丢失 ---- */
+  /* 冷启动首开时 EXT.ready 常为 false：openExtPanel 的 extPaint 先铺平铺行，extLoad 完成后
+     再 extPaint 二次重铺——两次都会整片抹掉分组容器。修复前守卫仅凭 sig+data-b272-grouped
+     误判「已分组」跳过重排，gheads=0、内置行平铺（QA 线上 2/3 复现）。 */
+  await wait(800); /* 等 extLoad 二次渲染 + observer 重排收敛 */
+  const domStat = () => {
+    const box = document.querySelector('#zfExtRows');
+    if (!box) return { grouped: null, groups: 0, gheads: 0, flat: -1 };
+    return {
+      grouped: box.getAttribute('data-b272-grouped'),
+      groups: box.querySelectorAll('.zf-b272-group').length,
+      gheads: box.querySelectorAll('.zf-b272-ghead').length,
+      flat: Array.from(box.querySelectorAll('.zf-ext-row')).filter(r => !r.closest('.zf-b272-group')).length
+    };
+  };
+  const t1d = await p.evaluate(domStat);
+  ok('T1d cold-first-open-grouped', t1d.grouped === '1' && t1d.groups === 4 && t1d.gheads === 4 && t1d.flat === 0, JSON.stringify(t1d)); /* 3 预置大类（空组保留展示）+ 未分类兜底（内置行）= 4 组 */
+  await p.evaluate(() => { const b = document.querySelector('#zfExtCancel'); if (b) b.click(); });
+  await wait(400);
+  await p.evaluate(() => { const b = document.querySelector('#zfExtOpenPanel'); if (b) b.click(); });
+  await wait(800);
+  const t1e = await p.evaluate(domStat);
+  ok('T1e reopen-grouping-kept', t1e.grouped === '1' && t1e.groups === 4 && t1e.gheads === 4 && t1e.flat === 0, JSON.stringify(t1e)); /* 关闭再重开：extPaint 重铺后必须重建分组（修复前必现丢失） */
 
   /* ---- T2 上传文件挂载选「学习文件」→ 落入对应分组 ---- */
   const fileInput = await p.$('#zfExtFile');
@@ -322,6 +349,17 @@ function groupSnap() {
       return { found: !!hit, desc: em ? em.textContent : null, hasDel: !!(hit && hit.querySelector('[data-ext-del]')) };
     });
     ok('T8c legacy-fields-intact', t8c && t8c.found && t8c.desc === '—' && t8c.hasDel, JSON.stringify(t8c));
+    const t8d = await p.evaluate(() => {
+      const box = document.querySelector('#zfExtRows');
+      if (!box) return { grouped: null, groups: 0, gheads: 0, flat: -1 };
+      return {
+        grouped: box.getAttribute('data-b272-grouped'),
+        groups: box.querySelectorAll('.zf-b272-group').length,
+        gheads: box.querySelectorAll('.zf-b272-ghead').length,
+        flat: Array.from(box.querySelectorAll('.zf-ext-row')).filter(r => !r.closest('.zf-b272-group')).length
+      };
+    });
+    ok('T8d cold-reload-open-no-flat', t8d.grouped === '1' && t8d.groups >= 2 && t8d.gheads >= 2 && t8d.flat === 0, JSON.stringify(t8d)); /* BUG-264：多行挂载条目冷启动首开也须分组（T7 已删 study 类，剩 2 预置类 + 未分类） */
 
     /* ---- T9 内置条目回归：详情同口径（编辑区隐藏、说明只读「—」） ---- */
     await p.evaluate(() => {
@@ -345,7 +383,7 @@ function groupSnap() {
     ok('T9 builtin-detail-same-rule', t9.open && t9.edHidden === true && t9.text === '—' && t9.saveHidden === true, JSON.stringify(t9));
   } else {
     /* 红控基线（无 b272）：交互元素不存在，逐条记预期红（字面复现由 T0a/T0b/T1/T2 承载） */
-    ['T3a url-row-under-interview','T3b url-row-meta','T4a detail-edit-prefilled','T4b url-open-button-swapped','T4c no-new-tab-yet','T4d url-opens-new-tab','T4e tab-url-direct','T5a save-move-ok','T5b moved-to-project-group','T6a manager-lists-cats','T6b rename-follows','T6c dup-name-blocked','T7a delete-warns-destination','T7b cat-deleted-entry-kept','T8a legacy-migrated-to-uncat','T8b collapse-persisted-across-reload','T8c legacy-fields-intact','T9 builtin-detail-same-rule'].forEach(function (n) {
+    ['T3a url-row-under-interview','T3b url-row-meta','T4a detail-edit-prefilled','T4b url-open-button-swapped','T4c no-new-tab-yet','T4d url-opens-new-tab','T4e tab-url-direct','T5a save-move-ok','T5b moved-to-project-group','T6a manager-lists-cats','T6b rename-follows','T6c dup-name-blocked','T7a delete-warns-destination','T7b cat-deleted-entry-kept','T8a legacy-migrated-to-uncat','T8b collapse-persisted-across-reload','T8c legacy-fields-intact','T8d cold-reload-open-no-flat','T9 builtin-detail-same-rule'].forEach(function (n) {
       ok(n, false, '红控基线无 b272 模块（预期红）');
     });
   }
