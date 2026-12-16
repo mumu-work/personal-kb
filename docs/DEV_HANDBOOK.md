@@ -101,6 +101,7 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 | 数据字典 | 云文档 `E1ZgdI3ZmodwWlxMpyUcsS5rnjg` ↔ `docs/DATA_DICTIONARY.md` | 表/字段/函数签名与 SQL 台账 |
 | 三份手册 | `docs/DEV_HANDBOOK.md`、`docs/QA_HANDBOOK.md`、`docs/USER_GUIDE.md` | 定位与排错 / 测试口径 / 给用户讲效果 |
 | 冒烟与探针 | `tests/smoke/`（索引见其 README）、`tests/interactive/`、`tools/` | 门禁冒烟、写入型专项、专项回归、线上只读探针 |
+| 课件静态托管 | `courseware/` | 课件等静态 HTML 托管目录（2026-12-16 起，经「挂载 HTML 页面」流程产物），GitHub Pages 公开可访问（2026-12-16 实测两份课件 HTTP 200、content-length 与仓库字节数一致），不进前端加载链 |
 | Supabase 项目 | `ikpksxfhngikgcnbqger`(只读申请) | 数据与 RLS/RPC |
 
 - 一天怎么排(建议):README 一~五 → 定位你负责的批次行 → 按「附A 锚」读代码 → 改完按第 8 章排错手册自查、按 DEPLOY「五」核验 → 结果写进任务评论(diff 摘要 + 线上核验数字)。
@@ -141,6 +142,8 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 ```
 
 一句总结：**冻结页管壳与路由，app.js 管数据与整轮渲染，模块管补丁，api.js 是唯一数据口，库里读走视图、写走函数。**
+
+- 仓库侧静态托管目录 `courseware/`：课件等静态 HTML 托管目录（2026-12-16 起，经「挂载 HTML 页面」流程产物），由 GitHub Pages 直连公开可访问；它不进上图的加载链、不注册 `ZF_MOD_FILES`，只作为课件落点（入口见 2.4）。
 
 ### 3.2 数据怎么流：两条固定路线
 
