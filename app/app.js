@@ -2513,14 +2513,20 @@
       if (TPL_CACHE && !TPL_CACHE.get(pendPanel)) TPL_CACHE.set(pendPanel, lt.cloneNode(true));
       var host = pendHost.parentNode;
       qa('.full-list-item', host).forEach(function (el) { host.removeChild(el); });
-      D.links.forEach(function (l) {
+      D.links.forEach(function (l, i) {
         var el = lt.cloneNode(true);
         set(el, 'strong', l.target_text);
         set(el, '.full-list-copy p', '目标类型：待连接 · 关联类型：' + (l.type || '上游依赖'));
         set(el, '.full-list-meta small', '说明：' + (l.note || '（无）'));
+        /* BUG-285（批次327）：待连接行的「创建目标/激活关联」由本函数自己挂好可用态
+           （data-zo-create-link / data-zo-activate-link + enabled + 文案）——
+           旧实现在这里强制 disabled + 「待接入」，而唯一恢复者 b13Fix 只在 renderAll 里被调度，
+           于是任何未补跑 b13Fix 的渲染路径（zoRelHookInit 的 30ms 重渲染 / navigate 包装器 /
+           openNodeRaw）都会留下「点不动、点了没反应」的死按钮。
+           行下标 i 与 D.links 同序，zoCreateTarget / zoActivate 按下标取链接，对齐不受影响。 */
         var act = qa('.btn', el);
-        if (act[0]) act[0].disabled = true;
-        if (act[1]) { act[1].textContent = '待接入'; act[1].disabled = true; }
+        if (act[0]) { act[0].disabled = false; act[0].dataset.zoCreateLink = String(i); act[0].textContent = '创建目标'; }
+        if (act[1]) { act[1].disabled = false; act[1].dataset.zoActivateLink = String(i); act[1].textContent = '激活关联'; }
         host.appendChild(el);
       });
     }
