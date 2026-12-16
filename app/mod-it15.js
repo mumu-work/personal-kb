@@ -281,13 +281,28 @@
     return String(extra.tags).split(/[,，;；]/).map(function (s) { return s.trim(); }).filter(Boolean);
   }
 
+  /* 批次三三六（BUG-277 并入观察）：无 data-block-id 的分区（空态/隐藏/首录入态）清掉
+     旧 .zf15-btools——残留行的 data-bid 指向上一节点的区块，按钮命中会把标签/属性写进
+     错误区块（btag/bprop 都按 data-bid 定位）。须独立于 paint 的 pageActive/curNode
+     早退：空模块/离开知识页时 paint 直接返回，nav 切页不重渲，只能趁每次 render 无条件清。 */
+  function pruneStaleBtools() {
+    qa('#page-knowledge .knowledge-block').forEach(function (sec) {
+      if (!sec.getAttribute('data-block-id')) {
+        qa('.zf15-btools', sec).forEach(function (x) { if (x.parentNode) x.parentNode.removeChild(x); });
+      }
+    });
+  }
   function paintBlocks() {
     if (!pageActive()) return;
     var n = curNode(); if (!n) return;
     var byId = {};
     ((ZM.api.D.blocks || {})[n.id] || []).forEach(function (b) { byId[String(b.id)] = b; });
-    qa('#page-knowledge .knowledge-block[data-block-id]').forEach(function (sec) {
+    qa('#page-knowledge .knowledge-block').forEach(function (sec) {
       var bid = sec.getAttribute('data-block-id');
+      /* 批次三三六（BUG-277 并入观察）：无 data-block-id 的分区（空态/隐藏/首录入态）也要
+         清掉旧 .zf15-btools——残留行的 data-bid 指向上一节点的区块，按钮命中会把标签/属性
+         写进错误区块（btag/bprop 都按 data-bid 定位）。 */
+      if (!bid) { qa('.zf15-btools', sec).forEach(function (x) { if (x.parentNode) x.parentNode.removeChild(x); }); return; }
       var head = q('.block-head', sec); if (!head) return;
       var h2 = q('h2', head);
       var b = byId[String(bid)] || {};
@@ -425,6 +440,7 @@
 
   /* ================= 总挂载 ================= */
   function paint() {
+    pruneStaleBtools(); /* 批336：先于一切早退无条件清残留（见函数注释） */
     if (!pageActive()) return;
     var n = curNode(); if (!n) return;
     var btn = q('#editNodeBtn');

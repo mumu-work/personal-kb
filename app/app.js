@@ -930,7 +930,14 @@
         var bar = q('.module-foot .progress span', el); if (bar) bar.style.width = pct(mod.done_count, mod.node_count) + '%';
         set(el, '.module-foot small', zoDoneRatio(mod.done_count, mod.node_count));
         el.dataset.route = 'module'; el.dataset.moduleId = mod.module_id;
-        el.addEventListener('click', function () { current.moduleId = mod.module_id; renderModule(); renderKnowledge(); nav('module'); });
+        el.addEventListener('click', function () {
+          current.moduleId = mod.module_id;
+          /* 批次三三六（BUG-277）：切模块必须同步复位正文节点——旧实现只赋 moduleId，
+             current.nodeId 仍指旧模块节点，renderTree 渲染新模块（无 active）而 renderKnowledge
+             仍渲染旧节点正文，用户会在错误节点上编辑/判定状态。空模块（0 节点）清空走空态。 */
+          zoResetNodeToModule();
+          renderModule(); renderKnowledge(); nav('module');
+        });
         grid.appendChild(el);
       });
     }
@@ -2206,10 +2213,73 @@
       '<div class="block-content editable" id="answerContent"></div>';
     anchor.parentNode.insertBefore(sec, anchor.nextSibling);
   }
+  /* 批次三三六（BUG-277）：切模块时同步复位正文节点——取新模块首节点；空模块清空走空态。
+     renderKnowledge 头部另有模块归属校验兜底（nodeId 残留旧模块节点时回落首节点），双保险。 */
+  function zoResetNodeToModule() {
+    var first = moduleNodes(current.moduleId)[0];
+    current.nodeId = first ? first.id : null;
+  }
+
+  /* 批次三三六（BUG-277）：空模块（0 节点）正文空态——旧实现 `if (!n) return;` 把上一节点
+     的标题/模块名/区块原样留在页面上（旧区块 visible=true、旧标题完整复现）。这里把
+     renderKnowledge 触碰过的全部宿主清一遍：标题五件套、五个固定区块（隐藏并解绑
+     data-block-id，防止旧标识把保存写进旧区块）、自定义区、来源分区、来源资料、复习面板、
+     M7 节点组、待确认行、关联网格。 */
+  function renderKnowledgeEmptyState() {
+    var mod = (D.modules || []).filter(function (m) { return m.module_id === current.moduleId; })[0] || null;
+    var page = q('#page-knowledge');
+    set(page, '#nodeTitle', mod ? ('「' + mod.name + '」暂无节点') : '尚无内容');
+    set(page, '#nodeDesc', mod ? '该模块还没有节点，先建节点再整理。' : '—');
+    set(page, '#nodeModuleName', (mod && mod.name) || '—');
+    set(page, '#nodeModuleIntro', (mod && mod.intro) || '尚未填写模块说明。');
+    var cEl = q('#nodeModuleCount'); if (cEl) cEl.textContent = '0';
+    var dEl = q('#nodeModuleDone'); if (dEl) dEl.textContent = '0%';
+    var bc = q('#page-knowledge .breadcrumb'); if (bc) bc.innerHTML = '';
+    var meta = q('#page-knowledge .node-meta .badge'); if (meta) meta.textContent = '';
+    var srcRow = q('#nodeSourceRow'); if (srcRow) { srcRow.hidden = true; set(srcRow, '#nodeUpdatedAt', ''); }
+    var metaBox = q('#page-knowledge .node-meta');
+    if (metaBox) {
+      qa('.badge.red.conflict', metaBox).forEach(function (x) { x.remove(); });
+      qa('.tag', metaBox).forEach(function (t) { t.remove(); });
+    }
+    var org = q('#organizeStatus'); if (org) org.value = '未整理';
+    var mas = q('.status-select.mastery'); if (mas) mas.value = '未学';
+    renderTree();
+    var pb = q('#nodePrevBtn'), nb = q('#nodeNextBtn');
+    if (pb) { pb.disabled = true; pb.dataset.jumpNode = ''; set(pb, 'span', '← 上一节'); }
+    if (nb) { nb.disabled = true; nb.dataset.jumpNode = ''; set(nb, 'span', '下一节'); }
+    /* 五个固定区块隐藏并解绑旧节点区块标识（fillBlock(null) 的非空态分支即做此事） */
+    fillBlock('#block-original', null, {});
+    fillBlock('#block-understanding', null, {});
+    fillBlock('#block-compare', null, {});
+    fillBlock('#block-case', null, {});
+    fillBlock('#block-answer', null, {});
+    var customHost = q('#block-custom');
+    if (customHost) {
+      qa('#page-knowledge .knowledge-block.custom-extra').forEach(function (x) { x.remove(); });
+      customHost.hidden = true;
+    }
+    try { zoSrcPartitionRender(null); } catch (e) { console.error(e); }
+    var nmHost = q('#zfNodeMaterials .zf-nm-list');
+    if (nmHost) { nmHost.innerHTML = ''; var nmCnt = q('#zfNodeMaterials .zf-nm-count'); if (nmCnt) nmCnt.textContent = '0 条'; }
+    var rvPanel = q('#zfReviewPanel'); if (rvPanel && rvPanel.parentNode) rvPanel.parentNode.removeChild(rvPanel);
+    var m7grp = q('#zoM7NodeGroup'); if (m7grp && m7grp.parentNode) m7grp.parentNode.removeChild(m7grp);
+    qa('#block-pending .question-item, #block-pending .zf-b336-qb').forEach(function (x) { x.remove(); });
+    var pbadge = q('#block-pending .block-head .badge'); if (pbadge) pbadge.textContent = '0 条';
+    var relHost = q('#block-relations');
+    if (relHost) {
+      var oldNote = q('.cycle-note', relHost); if (oldNote) oldNote.remove();
+      var rgrid = q('.relation-grid', relHost); if (rgrid) rgrid.innerHTML = '';
+    }
+  }
+
   function renderKnowledge() {
     var n = nodeById(current.nodeId);
+    /* 批次三三六（BUG-277）：模块归属校验——nodeId 存在但已不属于当前模块（切模块入口
+       残留旧节点）时回落本模块首节点，与入口 zoResetNodeToModule 双保险；空模块走空态。 */
+    if (n && n.module_id !== current.moduleId) n = null;
     if (!n) { var first = moduleNodes(current.moduleId)[0]; if (first) { current.nodeId = first.id; n = first; } }
-    if (!n) return;
+    if (!n) { current.nodeId = null; renderKnowledgeEmptyState(); return; } /* 空态同步清 nodeId：防残留他模块节点 Id 挂在 current 上 */
     current.nodeId = n.id;
     set(q('#page-knowledge'), '#nodeTitle', n.title);
     set(q('#page-knowledge'), '#nodeDesc', n.bookmark_note || '尚未填写');
@@ -2324,6 +2394,41 @@
     try { zoSrcPartitionRender(n.id); } catch (e) { console.error(e); }
     /* BUG-050：单字段类型若历史上已有多条，明示而不是静默隐藏 */
     noteSingleFieldDupes(n);
+    /* 批次三三六（BUG-277 并入观察）：「待确认」类型区块此前不进 DOM——自定义区块过滤表把
+       '待确认' 剔除且无专属分区，导入模板 [待确认] 字段的合法落库区块从未渲染（D.blocks 有、
+       DOM 无）。这里让它们进 #block-pending 分区：只读展示行（class 用独立 zf-b336-qb，
+       不复用 question-item 模板类，避免被下方 pending 渲染当模板/旧行误克隆），计数并入
+       分区徽标。行内不提供确认/删除动作——那是 D.pending 条目的能力，区块走区块编辑链。 */
+    var zoQB36Sec = q('#block-pending');
+    if (zoQB36Sec) {
+      qa('.zf-b336-qb', zoQB36Sec).forEach(function (x) { x.remove(); });
+      var zoQB36s = (D.blocks[n.id] || []).filter(function (b) { return b.type === '待确认'; });
+      /* 行插到分区末尾（模板行被下方 pending 渲染管理，互不干扰） */
+      zoQB36s.forEach(function (b) {
+        var row = document.createElement('div');
+        row.className = 'zf-b336-qb';
+        row.style.cssText = 'display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px dashed var(--border)';
+        var st = document.createElement('strong');
+        st.textContent = (b.title && b.title !== '待确认') ? b.title : '待确认';
+        st.style.cssText = 'display:block';
+        var raw = (b.content == null ? (b.content_masked || '') : String(b.content));
+        var firstLine = raw.split('\n').map(function (s) { return s.trim(); }).filter(Boolean)[0] || '';
+        var sm = document.createElement('small');
+        sm.style.cssText = 'display:block;color:var(--muted)';
+        sm.textContent = (firstLine ? firstLine.slice(0, 160) : '（空区块）') +
+          (b.updated_at ? ' · 更新于 ' + when(b.updated_at) : '') + ' · 区块';
+        var wrap = document.createElement('div');
+        wrap.className = 'question-copy';
+        wrap.appendChild(st); wrap.appendChild(sm);
+        row.appendChild(wrap);
+        zoQB36Sec.appendChild(row);
+      });
+      var zoQB36Badge = q('.block-head .badge', zoQB36Sec);
+      if (zoQB36Badge) {
+        var zoQB36Pend = (D.pending || []).filter(function (p) { return p.nodeId === n.id; });
+        zoQB36Badge.textContent = (zoQB36Pend.length + zoQB36s.length) + ' 条';
+      }
+    }
     var pend = q('#block-pending .question-item');
     if (pend) {
       var items = (D.pending || []).filter(function (p) { return p.nodeId === n.id; });
@@ -2339,7 +2444,8 @@
         host.insertBefore(el, q('#block-relations', host) || null);
       });
       var badge = q('#block-pending .block-head .badge');
-      if (badge) badge.textContent = items.length + ' 条';
+      /* 批次三三六（BUG-277 并入观察）：徽标计数合并「待确认」类型区块（上方 zf-b336-qb 行） */
+      if (badge) badge.textContent = (items.length + (D.blocks[n.id] || []).filter(function (b) { return b.type === '待确认'; }).length) + ' 条';
     }
     /* BUG-029：保存后仍常驻的成环提示——按当前 relations 实时重算，刷新/换页仍在 */
     var relHost = q('#block-relations');
@@ -3200,6 +3306,8 @@
       return;
     }
     current.moduleId = m.module_id;
+    /* 批次三三六（BUG-277）：gotoModule 与模块卡点击同型——切模块同步复位正文节点。 */
+    zoResetNodeToModule();
     renderModule(); renderKnowledge(); nav('module');
   }
   function gotoHit(it) {
@@ -10613,8 +10721,24 @@ function m7Act(act, el) {
   var val = (el && el.dataset) ? (el.dataset.m7Val || '') : '';
   switch (act) {
     case 'open-list': return m7OpenList();
-    case 'open-session': return id ? m7OpenSession(id) : null;
-    case 'open-question': return id ? m7OpenQuestion(id, ZO_M7.session && ZO_M7.session.id) : null;
+    case 'open-session': {
+      /* 批次三三六（BUG-286）：真实点击/键盘经 m7Act 分发打开面试必须走 window.ZF_M7 门面——
+         mod-b302 在门面 openSession/openQuestion 上包装 interview_open 发射（fn_event_add）；
+         此前直调私有 m7OpenSession/m7OpenQuestion 绕过包装，面试库场次行、题目正文段落等
+         真实入口的 interview_open 全不落库（'open-project' 自 BUG-278 批316 起已走同一门面
+         先例）。门面未就位时回落私有实现，行为与改前等价。 */
+      if (!id) return null;
+      var zoS336 = window.ZF_M7 && window.ZF_M7.openSession;
+      if (typeof zoS336 === 'function') { zoS336(id); return null; }
+      return m7OpenSession(id);
+    }
+    case 'open-question': {
+      /* 批次三三六（BUG-286）：同上——题目打开也必须经门面发射 interview_open。 */
+      if (!id) return null;
+      var zoQ336 = window.ZF_M7 && window.ZF_M7.openQuestion;
+      if (typeof zoQ336 === 'function') { zoQ336(id, ZO_M7.session && ZO_M7.session.id); return null; }
+      return m7OpenQuestion(id, ZO_M7.session && ZO_M7.session.id);
+    }
     case 'open-node': return id ? openNode(id) : null;
     case 'open-project': {
       if (!id) return null;

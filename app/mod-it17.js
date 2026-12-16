@@ -404,6 +404,12 @@
         if (!data || data.ok !== true) throw new Error('登记失败：服务端回执异常');
         finishOne(t, null);
         refresh(nodeId, true);
+        /* 批次三三六（BUG-287 / M3-F12）：附件登记成功后同步写入资料库——上传链此前只有
+           storageUpload→fn_attachment_register（全文件 0 处 fn_material*），附件永远不出现在
+           资料库检索面。这里补 fn_material_add（标题=附件名，正文=附件摘要）+
+           fn_material_link（挂到上传所在节点，relation=derived）。同步失败不回滚附件登记、
+           不阻塞上传队列：附件本体已登记可用，缺的资料库行可后补（控制台留痕）。 */
+        syncMaterial(nodeId, t);
       }).catch(function (e) {
         /* 登记失败：尽力清掉已上传对象，不留孤儿，并诚实提示 */
         storageDelete(path).catch(function () {});
@@ -412,6 +418,30 @@
     }).catch(function (e) {
       if (t.aborted) { finishOne(t, null); return; }
       finishOne(t, String((e && e.message) || '上传失败'));
+    });
+  }
+  /* ---------- 批次三三六（BUG-287 / M3-F12）：附件登记成功后同步资料库 ----------
+     fn_material_add（标题=附件名、正文=附件摘要、类型=图片走 image / 其余 other，
+     两值均在资料库既有取值域内）→ fn_material_link（挂上传所在节点，relation=derived，
+     note 注明来源）。自身失败只留控制台痕迹：附件本体已登记，不回滚、不阻塞上传队列。 */
+  function syncMaterial(nodeId, t) {
+    var mime = t.mime || '';
+    var body = '附件 ' + t.name + ' · ' + fmtSize((t.file && t.file.size) || 0) + ' · ' + (mime || '未知类型') +
+      '；由节点附件上传自动同步（附件登记成功后写入资料库）。';
+    Promise.resolve().then(function () {
+      return apiCall('fn_material_add', {
+        p_title: t.name, p_body: body, p_is_sensitive: false,
+        p_type: /^image\//i.test(mime) ? 'image' : 'other'
+      });
+    }).then(function (r) {
+      var mid = (r && (r.id || r.material_id || (r.material && r.material.id))) || '';
+      if (!mid) throw new Error('资料写入未返回资料标识，跳过节点关联');
+      return apiCall('fn_material_link', {
+        p_material: mid, p_node: nodeId, p_relation: 'derived',
+        p_note: '附件同步：' + t.name
+      });
+    }).catch(function (e) {
+      console.warn('[mod-it17] 附件同步资料库失败（附件本体已登记，不回滚）：' + String((e && e.message) || e));
     });
   }
   function finishOne(t, err, silentRemove) {

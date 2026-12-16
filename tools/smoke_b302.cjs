@@ -80,6 +80,10 @@ function pick(view) {
     { module_id: M1, name: '冒烟模块', intro: 'x', node_count: 2, block_count: 0, done_count: 0, sort_index: 1 }];
   if (view === 'v_node_ext') return [{ id: N1, node_role: '普通', rev: 1 }, { id: N2, node_role: '普通', rev: 1 }];
   if (view === 'v_events') return EVENTS.slice(0, 60);
+  if (view === 'v_interview_sessions') return [
+    { id: 's3020000-0000-4000-8000-0000000000s1', title: '冒烟面试场次', happened_at: iso(7200e3), company: '海信', tags: [], deleted_at: null, created_at: iso(7200e3), updated_at: iso(3600e3) }];
+  if (view === 'v_interview_questions') return [
+    { id: 'q3020000-0000-4000-8000-0000000000q1', session_id: 's3020000-0000-4000-8000-0000000000s1', seq: 1, question: '主键映射冲突怎么裁决', deleted_at: null, created_at: iso(7200e3), updated_at: iso(3600e3) }];
   if (view === 'v_projects') return [
     { id: P1, name: '质量数据看板优化', company: '海信', status: 'active', deleted_at: null, archived_at: null, start_date: '2026-12-01', end_date: '2026-12-31', rev: 1, updated_at: iso(3600e3), created_at: iso(7200e3) }];
   return [];
@@ -239,6 +243,104 @@ let fails = 0;
     return { total: items.length, hidden: items.filter(i => i.hidden).length };
   });
   ok('T6 切栏后列表全量重绘、无演示脚本残留隐藏', vis.total > 0 && vis.hidden === 0, JSON.stringify(vis));
+
+  /* ---- T8（批336 · BUG-286）真实分发路径：三处真实入口经 m7Act/mod-project 委托必须落 interview_open ----
+     背景：app.js m7Act case 'open-session'/'open-question' 原直调私有 m7OpenSession/m7OpenQuestion，
+     绕过 mod-b302 门面包装 → 真实点击零 interview_open 落库。本组用真实 puppeteer click 走
+     document 捕获委托链（DELEGATED ['[data-m7-act]'] + mod-project ['[data-zf-m6-act]']），
+     红控基线（修复前）预期 T8a/T8b 红（直调绕门面零发射），T8c 视 mod-project 链路而定。 */
+  const S36 = 's3360000-0000-4000-8000-0000000000s1';
+  const Q36 = 'q3360000-0000-4000-8000-0000000000q1';
+  async function realClick(sel, attr) {
+    /* 可见性前置判据（KM 方法论）：先量 computed display + 高度，再真实点击 */
+    const vis = await page.evaluate((s) => {
+      const el = document.querySelector(s);
+      if (!el) return { found: false };
+      const cs = getComputedStyle(el);
+      return { found: true, display: cs.display, h: el.getBoundingClientRect().height };
+    }, sel);
+    if (!vis.found || vis.display === 'none' || vis.h <= 0) return { vis, clicked: false };
+    await page.click(sel);
+    await wait(700);
+    return { vis, clicked: true };
+  }
+  let t8 = { pre: EVENT_CALLS.filter(c => c.fn === 'fn_event_add').length, emitted: [] };
+
+  /* T8a 入口①：面试库场次行（data-m7-act=open-session） */
+  await page.evaluate((sid) => {
+    const host = document.body;
+    const el = document.createElement('div');
+    el.id = 'zfT8aRow';
+    el.setAttribute('class', 'zf-iv-row');
+    el.setAttribute('data-m7-act', 'open-session');
+    el.setAttribute('data-m7-id', sid);
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.textContent = 'T8a 冒烟场次行'; el.style.cssText = 'position:fixed;top:8px;left:8px;z-index:9999;padding:6px;background:#fff;cursor:pointer';
+    host.appendChild(el);
+  }, S36);
+  let r8a = await realClick('#zfT8aRow');
+  await page.evaluate(() => { const el = document.querySelector('#zfT8aRow'); if (el) el.remove(); }); /* 防与后续注入元素坐标重叠（zf-iv-row 类外边距撑大命中框） */
+  t8.emitted = EVENT_CALLS.filter(c => c.fn === 'fn_event_add' && c.body.p_action === 'interview_open' && c.body.p_id === S36);
+  ok('T8a 入口① 场次行真实点击 → interview_open 落库（经 b302 门面）',
+    r8a.clicked && t8.emitted.length === 1 && t8.emitted[0].body.p_object === 'interview',
+    JSON.stringify({ clicked: r8a.clicked, calls: t8.emitted.map(c => c.body) }));
+
+  /* T8b 入口②：题目正文段落（data-m7-act=open-question） */
+  await page.evaluate((qid) => {
+    const host = document.querySelector('#page-interviews') || document.body;
+    const el = document.createElement('p');
+    el.id = 'zfT8bRow';
+    el.setAttribute('data-m7-act', 'open-question');
+    el.setAttribute('data-m7-id', qid);
+    el.textContent = 'T8b 题目正文段落'; el.style.cssText = 'position:fixed;top:48px;left:8px;z-index:9999;padding:6px;background:#fff;cursor:pointer';
+    host.appendChild(el);
+  }, Q36);
+  await page.evaluate(() => {
+    window.__clickActs = [];
+    document.addEventListener('click', function (e) {
+      const el = e.target && e.target.closest ? e.target.closest('[data-m7-act]') : null;
+      window.__clickActs.push(el ? el.dataset.m7Act : ('none:' + (e.target && (e.target.id || e.target.className || e.target.tagName))));
+    }, true);
+    window.__m7State = () => ({ m7: !!window.ZF_M7, oq: typeof (window.ZF_M7 && window.ZF_M7.openQuestion), spy: window.ZF_M7 && window.ZF_M7.openQuestion === window.__spyFn });
+    window.__spyQ = [];
+    const orig = window.ZF_M7.openQuestion;
+    window.__spyFn = function () { window.__spyQ.push(Array.from(arguments)); return orig.apply(this, arguments); };
+    window.ZF_M7.openQuestion = window.__spyFn;
+    window.ZF_M7.openQuestion.__zfb302 = orig.__zfb302;
+  });
+  let r8b = await realClick('#zfT8bRow');
+  await page.evaluate(() => { const el = document.querySelector('#zfT8bRow'); if (el) el.remove(); });
+  const spyQ = await page.evaluate(() => window.__spyQ || []);
+  const dbgQ = await page.evaluate(() => ({ acts: window.__clickActs, st: window.__m7State() }));
+  t8.emitted = EVENT_CALLS.filter(c => c.fn === 'fn_event_add' && c.body.p_action === 'interview_open' && c.body.p_id === Q36);
+  ok('T8b 入口② 题目段落真实点击 → interview_open 落库（经 b302 门面）',
+    r8b.clicked && t8.emitted.length === 1 && t8.emitted[0].body.p_object === 'interview',
+    JSON.stringify({ clicked: r8b.clicked, spyQ: spyQ, dbg: dbgQ, calls: t8.emitted.map(c => c.body) }));
+
+  /* T8c 入口③：项目详情「被引用的面试问题」链接（data-zf-m6-act=open-question，mod-project 委托链） */
+  await page.evaluate((qid) => {
+    const host = document.body;
+    const el = document.createElement('b');
+    el.id = 'zfT8cRow';
+    el.setAttribute('data-zf-m6-act', 'open-question');
+    el.setAttribute('data-q', qid);
+    el.textContent = 'T8c 被引用的面试问题'; el.style.cssText = 'position:fixed;top:88px;left:8px;z-index:9999;padding:6px;background:#fff;cursor:pointer';
+    host.appendChild(el);
+  }, Q36 + 'b');
+  let r8c = await realClick('#zfT8cRow');
+  await page.evaluate(() => { const el = document.querySelector('#zfT8cRow'); if (el) el.remove(); });
+  t8.emitted = EVENT_CALLS.filter(c => c.fn === 'fn_event_add' && c.body.p_action === 'interview_open' && c.body.p_id === Q36 + 'b');
+  ok('T8c 入口③ 项目详情引用链接真实点击 → interview_open 落库（mod-project → 门面）',
+    r8c.clicked && t8.emitted.length === 1 && t8.emitted[0].body.p_object === 'interview',
+    JSON.stringify({ clicked: r8c.clicked, calls: t8.emitted.map(c => c.body) }));
+
+  /* T8d 分发后门面发射器完好（重绘/导航未破坏委托与包装链） */
+  const wrap8 = await page.evaluate(() => ({
+    m7s: !!(window.ZF_M7 && window.ZF_M7.openSession && window.ZF_M7.openSession.__zfb302),
+    m7q: !!(window.ZF_M7 && window.ZF_M7.openQuestion && window.ZF_M7.openQuestion.__zfb302)
+  }));
+  ok('T8d 三入口分发后门面包装标记仍在位', wrap8.m7s && wrap8.m7q, JSON.stringify(wrap8));
 
   /* ---- T7 两侧不变量 ---- */
   const dash = await page.evaluate(() => ({

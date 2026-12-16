@@ -1461,12 +1461,20 @@
     var M7 = window.ZF_M7;
     if (!M7 || M7.__zfM6Hooked) return;
     if (typeof M7.openQuestion === 'function') {
-      var orig = M7.openQuestion.bind(M7);
+      var preBind = M7.openQuestion;
+      var preBindMarked = preBind && preBind.__zfb302; /* mod-b302 包装标记（bind 副本会丢属性） */
+      var orig = preBind.bind(M7);
       M7.openQuestion = function () {
         var r = orig.apply(null, arguments);
         [0, 300, 900, 2000].forEach(function (t) { setTimeout(function () { try { m6QGroupPaint(); } catch (e) {} }, t); });
         return r;
       };
+      /* 批次三三六（BUG-286）：重赋值后的包装层显式转移 b302 的 __zfb302 标记——本函数整体
+         重赋值会覆盖 mod-b302 在门面上的 interview_open 发射包装，b302 wrapOpeners 靠该标记
+         自愈重包（标记在则跳过重包）。标记转移后链条为 本包装层→(内部已含 b302 发射层)，
+         项目详情「被引用的面试问题」链接走 window.ZF_M7.openQuestion 门面时任何加载时序下
+         发射层都在场。 */
+      if (preBindMarked) M7.openQuestion.__zfb302 = true;
     }
     M7.__zfM6Hooked = true;
     setInterval(function () { try { m6QGroupPaint(); } catch (e) {} }, 1500);
