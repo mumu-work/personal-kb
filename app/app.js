@@ -1636,6 +1636,11 @@
   function openNodeRaw(id) {
     var prev = current.nodeId;
     current.nodeId = id;
+    /* 批336（BUG-277 姊妹项）：跨模块 openNode 必须同步 moduleId——修复后 renderKnowledge
+       有归属校验（n.module_id !== current.moduleId 会回落），openNode 若不跟着换模块，
+       用户明确点开的节点会被回落掉（线上 tests/smoke M3-2 实证）；树也按新模块渲染。 */
+    var no = id ? nodeById(id) : null;
+    if (no && no.module_id && no.module_id !== current.moduleId) current.moduleId = no.module_id;
     renderKnowledge();
     try { renderRelations(); } catch (e) { console.error(e); }
     nav('knowledge');

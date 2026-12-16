@@ -187,6 +187,19 @@ let fails = 0;
   await wait(600);
   s = await state();
   ok('T3b 残留不存在 nodeId → 回落 M_A 首节点', s.nodeId === N_A1 && /批336节点甲/.test(s.nodeTitle), JSON.stringify(s));
+  /* ---- T3c 跨模块 openNode 同步 moduleId（线上 tests/smoke M3-2 实证回归防线）---- */
+  await page.evaluate(() => {
+    const api = window.ZF_MOD.api;
+    api.current.moduleId = 'm336b000-0000-4000-8000-0000000000b1'; /* 停在空模块 M_B */
+    api.current.nodeId = null;
+    api.render();
+  });
+  await wait(400);
+  await page.evaluate((nid) => { window.ZF_MOD.api.openNode(nid); }, N_A1); /* 属 M_A 的节点 */
+  await wait(800);
+  s = await state();
+  ok('T3c 跨模块 openNode → moduleId 同步为 M_A、nodeId=N_A1、树 2 行、标题=节点甲',
+    s.moduleId === M_A && s.nodeId === N_A1 && s.treeRows === 2 && /批336节点甲/.test(s.nodeTitle), JSON.stringify(s));
 
   /* ---- T4 待确认区块进 DOM（D.blocks 有、DOM 此前无）---- */
   await page.evaluate((nid) => { window.ZF_MOD.api.openNode(nid); }, N_A2);
