@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PLM深度指南 | 从创业翻车到研发逆袭</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#1E3A8A',
+                        secondary: '#3B82F6',
+                        accent: '#F59E0B',
+                        success: '#10B981',
+                        warning: '#FBBF24',
+                        danger: '#EF4444',
+                        light: '#F8FAFC',
+                        dark: '#1E293B',
+                        'light-blue': '#DBEAFE',
+                        'light-amber': '#FFFBEB',
+                        'light-green': '#ECFDF5',
+                        'light-purple': '#F5F3FF'
+                    },
+                    fontFamily: {
+                        inter: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .section-title::after {
+                content: '';
+                flex: 1;
+                height: 3px;
+                background: linear-gradient(90deg, var(--light-blue), transparent);
+            }
+        }
+    </style>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            color: var(--text-dark);
+            line-height: 1.8;
+            scroll-behavior: smooth;
+            background-color: #FAFAFA;
+            overflow-x: hidden;
+        }
+
+        :root {
+            --primary-color: #1E3A8A;
+            --secondary-color: #3B82F6;
+            --text-dark: #1E293B;
+            --text-light: #64748B;
+        }
+
+        .slide {
+            min-height: 100vh;
+            padding: 8rem 5% 4rem;
+            max-width: 1400px;
+            margin: 0 auto;
+            position: relative;
+        }
+
+        .nav-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            background: white;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+            z-index: 100;
+            transition: all 0.3s ease;
+        }
+
+        .nav-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1.5rem 5%;
+        }
+
+        .nav-logo {
+            color: var(--primary-color);
+            font-weight: 700;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+        }
+
+        .nav-logo-icon {
+            margin-right: 0.75rem;
+            color: var(--secondary-color);
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 3rem;
+        }
+
+        .nav-link {
+            color: var(--text-light);
+            text-decoration: none;
+            font-weight: 500;
+            position: relative;
+            transition: color 0.3s;
+        }
+
+        .nav-link:hover, .nav-link.active {
+            color: var(--primary-color);
+        }
+
+        .nav-link.active::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            bottom: -4px;
+            width: 100%;
+            height: 2px;
+            background: var(--primary-color);
+        }
+
+        .section-title {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: var(--primary-color);
+            margin-bottom: 3rem;
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+        }
+
+        .story-block {
+            background: var(--light-amber);
+            border-left: 6px solid var(--accent);
+            padding: 2.5rem;
+            margin: 2.5rem 0;
+            border-radius: 0 12px 12px 0;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+
+        .term-card {
+            background: var(--light-blue);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            padding-left: 4.5rem;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(59, 130, 246, 0.1);
+        }
+
+        .term-card::before {
+            content: '💡';
+            position: absolute;
+            left: 1.8rem;
+            top: 1.8rem;
+            font-size: 1.5rem;
+        }
+
+        .feature-list {
+            list-style: none;
+            padding: 0;
+        }
+
+        .feature-list li {
+            margin: 1.5rem 0;
+            padding: 1.5rem;
+            background: white;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(0, 0, 0, 0.05);
+        }
+
+        .feature-list li::before {
+            content: '✓';
+            color: var(--secondary-color);
+            font-weight: bold;
+            font-size: 1.5rem;
+            min-width: 20px;
+        }
+
+        .function-card {
+            background: var(--light-green);
+            border-left: 6px solid var(--success);
+            padding: 2.5rem;
+            margin: 2.5rem 0;
+            border-radius: 0 12px 12px 0;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+
+        .btn-scroll {
+            position: fixed;
+            bottom: 2.5rem;
+            right: 2.5rem;
+            background: var(--primary-color);
+            color: white;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 0.3s;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+        }
+
+        .btn-scroll.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .system-flow {
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+            margin: 2rem 0;
+        }
+
+        .system-node {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 1.25rem;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(59, 130, 246, 0.1);
+        }
+
+        .system-node::before {
+            content: '';
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: var(--secondary-color);
+            flex-shrink: 0;
+        }
+
+        .system-arrow {
+            margin-left: 24px;
+            width: 3px;
+            height: 2.5rem;
+            background: var(--secondary-color);
+            position: relative;
+        }
+
+        .system-arrow::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: -5px;
+            width: 12px;
+            height: 12px;
+            border-bottom: 3px solid var(--secondary-color);
+            border-right: 3px solid var(--secondary-color);
+            transform: rotate(45deg);
+        }
+
+        .grid-card {
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+            transition: all 0.3s ease;
+            border: 1px solid rgba(0, 0, 0, 0.05);
+        }
+
+        .stat-card {
+            padding: 3rem 2rem;
+            border-radius: 16px;
+            text-align: center;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);
+            background: white;
+            border: 1px solid rgba(0, 0, 0, 0.05);
+        }
+
+        .cover-hero {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            min-height: 100vh;
+            padding: 0 5%;
+            position: relative;
+        }
+
+        .btn-hero {
+            margin-top: 3rem;
+            padding: 1.25rem 3rem;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            color: white;
+            border-radius: 50px;
+            display: inline-block;
+            transition: all 0.3s;
+            font-weight: 600;
+            box-shadow: 0 10px 25px -5px rgba(30, 58, 138, 0.3);
+        }
+
+        .author-signature {
+            margin-top: 2rem;
+            font-size: 1.2rem;
+            color: var(--text-light);
+        }
+
+        .export-btn {
+            margin-top: 2rem;
+            padding: 0.75rem 2rem;
+            background: var(--accent);
+            color: white;
+            border-radius: 50px;
+            display: inline-block;
+            transition: all 0.3s;
+            font-weight: 500;
+            box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3);
+            cursor: pointer;
+        }
+
+        .export-btn:hover {
+            background: #E89709;
+            transform: translateY(-2px);
+        }
+
+        @media (max-width: 768px) {
+            .nav-links { display: none; }
+            .section-title { font-size: 1.875rem; }
+            .slide { padding: 6rem 5% 3rem; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <div class="nav-bar">
+        <div class="nav-container">
+            <div class="nav-logo">
+                <i class="fa fa-cubes nav-logo-icon"></i>
+                PLM深度指南
+            </div>
+            <div class="nav-links">
+                <a href="#slide-0" class="nav-link active">封面</a>
+                <a href="#slide-1" class="nav-link">创业翻车记</a>
+                <a href="#slide-2" class="nav-link">问题的本质</a>
+                <a href="#slide-3" class="nav-link">PLM是什么？</a>
+                <a href="#slide-4" class="nav-link">它如何解决问题？</a>
+                <a href="#slide-5" class="nav-link">系统交互</a>
+                <a href="#slide-6" class="nav-link">阿杰的逆袭</a>
+                <a href="#slide-7" class="nav-link">总结</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- 返回顶部按钮 -->
+    <div class="btn-scroll" id="backToTop">
+        <i class="fa fa-arrow-up"></i>
+    </div>
+
+    <!-- 封面 -->
+    <div class="slide" id="slide-0">
+        <div class="cover-hero">
+            <h1 class="section-title">
+                <i class="fa fa-cogs"></i>
+                从「智能烤箱」到PLM
+            </h1>
+            <h2 class="text-2xl text-secondary mb-8">
+                一个创业故事里的研发管理革命
+            </h2>
+            <div class="mt-8 max-w-2xl">
+                <p class="text-gray-600 mb-6 text-lg">你是否遇到过这些问题？</p>
+                <ul class="feature-list">
+                    <li>图纸版本混乱，生产用错旧文件</li>
+                    <li>改一个零件参数，引发上下游连环错</li>
+                    <li>各部门数据孤岛，沟通靠「传纸条」</li>
+                    <li>研发周期长，错过市场窗口期</li>
+                </ul>
+            </div>
+            <a href="#slide-1" class="btn-hero">
+                跟着阿杰的故事，一起理解PLM <i class="fa fa-arrow-right ml-2"></i>
+            </a>
+            <div class="author-signature">工艺装备部-黄圆媛</div>
+            <button class="export-btn" id="exportPdf">
+                <i class="fa fa-download mr-2"></i>导出PDF
+            </button>
+        </div>
+    </div>
+
+    <!-- 创业翻车记 -->
+    <div class="slide" id="slide-1">
+        <h2 class="section-title">第一幕：阿杰的创业翻车</h2>
+        <div class="story-block">
+            <h3 class="text-xl font-semibold mb-4">「智能烤箱」的研发困局</h3>
+            <p>阿杰去年辞职创业，想做一款「手机APP控制+360°均匀加热」的智能烤箱。前3个月顺风顺水，但从第4个月开始，问题像潮水一样涌来：</p>
+            
+            <div class="timeline mt-6">
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-content">
+                        <p><strong>第4个月</strong>：结构工程师用「外壳V5_final_阿杰改」图纸生产，结果和电子工程师的「控制板V3」尺寸对不上，500个外壳报废，损失8万。</p>
+                    </div>
+                </div>
+                
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-content">
+                        <p><strong>第5个月</strong>：测试发现烤箱门高温变形，一查才知道：2个月前工程师改过铰链材料，但没同步更新模具图纸，模具师傅还在用旧参数生产。</p>
+                    </div>
+                </div>
+                
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-content">
+                        <p><strong>第6个月</strong>：供应商说「加热管缺货」，阿杰翻遍电脑找不到备选供应商清单——上一版清单被工程师误删了，临时找新供应商导致交期延迟1个月。</p>
+                    </div>
+                </div>
+            </div>
+            
+            <p class="mt-5 font-semibold text-danger">阿杰在办公室拍桌子：「再这么搞下去，我直接改卖烧饼算了！」</p>
+        </div>
+    </div>
+
+    <!-- 问题的本质 -->
+    <div class="slide" id="slide-2">
+        <h2 class="section-title">第二幕：传统研发的「三宗罪」</h2>
+        <p>阿杰的遭遇不是偶然，而是90%中小制造企业的共同痛点。这些问题背后，是传统研发模式的三大硬伤：</p>
+
+        <div class="term-card">
+            <h4 class="font-semibold mb-3 text-lg">1. 数据孤岛：信息散落在各个「口袋」里</h4>
+            <p>结构工程师的SolidWorks文件在他自己电脑里，电子工程师的Altium原理图存在移动硬盘里，工艺员的Excel表格在共享盘的某个角落——就像把钱分别藏在沙发缝、抽屉、床底下，要用时永远找不到。</p>
+        </div>
+
+        <div class="term-card">
+            <h4 class="font-semibold mb-3 text-lg">2. 版本混乱：「最终版」永远有下一个版本</h4>
+            <p>阿杰电脑里存着「外壳图纸V5_final_阿杰改_王工再改」，生产部可能拿到的是3个月前的「V3测试版」——谁也说不清哪个是「官方版本」，就像群聊里发文件永远有人传错旧版。</p>
+        </div>
+
+        <div class="term-card">
+            <h4 class="font-semibold mb-3 text-lg">3. 变更失控：改一个地方，炸一串问题</h4>
+            <p>工程师改了一个零件参数，没通知模具师傅；模具师傅改了工艺，没告诉采购；采购订错了材料，最终产品出问题——就像接力赛掉棒，环环失控。</p>
+        </div>
+
+        <p class="mt-6 text-gray-600">这些问题导致阿杰的研发周期比计划多了3个月，成本超支40%，差点错过双11的黄金销售期。</p>
+    </div>
+
+    <!-- PLM是什么？ -->
+    <div class="slide" id="slide-3">
+        <h2 class="section-title">第三幕：PLM是来救场的「数字管家」</h2>
+        <p>阿杰的投资人看不下去，推荐了PLM系统。简单来说，PLM就是产品研发的「数字管家」，它能解决三个核心问题：</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
+            <div class="grid-card">
+                <div class="flex items-center mb-4">
+                    <div class="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center text-primary">
+                        <i class="fa fa-database text-xl"></i>
+                    </div>
+                    <h4 class="font-semibold text-primary ml-3 text-lg">管数据</h4>
+                </div>
+                <p class="text-gray-700">把散落在各处的图纸、文档、仿真报告，存在一个「数字保险柜」里，谁需要都能随时取。</p>
+            </div>
+            
+            <div class="grid-card">
+                <div class="flex items-center mb-4">
+                    <div class="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center text-accent">
+                        <i class="fa fa-users text-xl"></i>
+                    </div>
+                    <h4 class="font-semibold text-amber-700 ml-3 text-lg">管协作</h4>
+                </div>
+                <p class="text-gray-700">让结构、电子、工艺工程师像「群聊」一样改设计，改完自动留痕，谁改了什么一目了然。</p>
+            </div>
+            
+            <div class="grid-card">
+                <div class="flex items-center mb-4">
+                    <div class="w-12 h-12 rounded-full bg-success/10 flex items-center justify-center text-success">
+                        <i class="fa fa-shield text-xl"></i>
+                    </div>
+                    <h4 class="font-semibold text-green-700 ml-3 text-lg">管风险</h4>
+                </div>
+                <p class="text-gray-700">改一个地方，自动检查「会不会影响其他环节」，把问题消灭在图纸阶段，避免生产后才发现错误。</p>
+            </div>
+        </div>
+
+        <div class="mt-10">
+            <h3 class="text-xl font-semibold mb-4">用「开烧饼铺」打个比方</h3>
+            <p>PLM的逻辑和开烧饼铺特别像：</p>
+            <ul class="feature-list mt-4">
+                <li>
+                    <div class="flex items-center">
+                        <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary mr-3">
+                            <i class="fa fa-book"></i>
+                        </div>
+                        <span><strong>配方本</strong>：记录面粉/酵母/水的比例（对应PLM的BOM数据）</span>
+                    </div>
+                </li>
+                <li>
+                    <div class="flex items-center">
+                        <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary mr-3">
+                            <i class="fa fa-comments"></i>
+                        </div>
+                        <span><strong>协作群</strong>：揉面师傅说「水加少了」，烤炉师傅说「温度要调高」，老板统一改配方（对应PLM的跨部门协同）</span>
+                    </div>
+                </li>
+                <li>
+                    <div class="flex items-center">
+                        <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary mr-3">
+                            <i class="fa fa-history"></i>
+                        </div>
+                        <span><strong>成长日记</strong>：第1版太硬（记录问题），第2版加蜂蜜（记录变更），第3版顾客好评（记录结果）（对应PLM的全生命周期追溯）</span>
+                    </div>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- 它如何解决问题？（第四幕） -->
+    <div class="slide" id="slide-4">
+        <h2 class="section-title">第四幕：PLM的五大「功能秘籍」</h2>
+        <p>阿杰引入PLM后，研发团队像装了「智能引擎」，具体靠这五大核心功能解决问题：</p>
+
+        <div class="function-card">
+            <h3 class="text-xl font-semibold mb-4">1. 协同设计：研发团队的「在线群聊」</h3>
+            <p>以前，工程师改图纸要发邮件、打电话、当面确认，现在在PLM里就能「面对面」改：</p>
+            <ul class="feature-list mt-4">
+                <li>
+                    <p><strong>实时批注</strong>：结构工程师上传外壳3D模型，电子工程师直接在模型上标「这里要留接口」，标注自动同步到对方电脑——就像在同一张纸上写字。</p>
+                </li>
+                <li>
+                    <p><strong>版本锁死</strong>：改完的图纸自动生成「版本号」（如V2.1），旧版本锁死不能修改，彻底告别「V5_final_再改」——就像群文件的「仅管理员可编辑」功能。</p>
+                </li>
+                <li>
+                    <p><strong>操作留痕</strong>：阿杰能看到「谁改了什么、什么时候改的」，再也不用当「背锅侠」——就像群聊的「消息记录」功能。</p>
+                </li>
+                <li>
+                    <p><strong>权限控制</strong>：生产部只能看最终版图纸，工程师能改草稿版，财务只能查成本数据——就像群聊的「成员分组」功能。</p>
+                </li>
+            </ul>
+            <p class="mt-5 font-semibold">阿杰说：「现在开研发会，再也不用抱着电脑互相传文件，屏幕共享PLM界面就能边改边讨论，效率翻了一倍！」</p>
+        </div>
+
+        <div class="function-card">
+            <h3 class="text-xl font-semibold mb-4">2. BOM管理：产品的「数字身份证」</h3>
+            <p>BOM（物料清单）是PLM的核心，阿杰的烤箱BOM分三种「视图」，解决「改一个零件，炸一串问题」的痛点：</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+                <div class="grid-card">
+                    <h4 class="font-semibold text-amber-700 mb-2">EBOM（设计BOM）</h4>
+                    <p class="text-gray-700">研发部的「设计蓝图」，只写「需要什么」：加热管（功率2000W）、温控器（精度±1℃）</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-blue-700 mb-2">MBOM（制造BOM）</h4>
+                    <p class="text-gray-700">生产部的「制造指南」，加了「怎么做」：加热管（焊接工位3，温度260℃）、外壳（冲压模具号M-007）</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-green-700 mb-2">SBOM（服务BOM）</h4>
+                    <p class="text-gray-700">售后部的「维修手册」，写「坏了怎么办」：加热管（保修期1年，替换件号H-123）</p>
+                </div>
+            </div>
+            <p class="mt-4 font-semibold">最牛的是：改EBOM时，PLM自动检查「这个变更会影响MBOM的焊接工艺吗？会影响SBOM的保修政策吗？」——就像改Excel表格时，自动检查公式关联的单元格。阿杰的工程师说：「现在改设计，系统比我还操心上下游！」</p>
+        </div>
+
+        <div class="function-card">
+            <h3 class="text-xl font-semibold mb-4">3. 变更管理：牵一发而动全身的「智能预警」</h3>
+            <p>在传统研发中，改一个参数可能引发连锁反应，但在PLM里，变更被严格管理：</p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                <div class="grid-card">
+                    <h4 class="font-semibold text-primary mb-2">变更请求（ECR）</h4>
+                    <p class="text-gray-700">工程师想改某个零件？先提交「变更请求」，说明为什么要改、会影响哪些环节，就像在群里发「我要改XX，大家看看会不会影响你们」。</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-primary mb-2">变更评估</h4>
+                    <p class="text-gray-700">PLM自动分析：这个变更会影响BOM的哪些物料？会影响工艺路线吗？需要同步修改模具图纸吗？就像群聊的「@所有人」功能。</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-primary mb-2">变更执行（ECO）</h4>
+                    <p class="text-gray-700">变更获批后，PLM自动更新所有相关文件，生成新版本，并通知「受影响的部门」——就像群聊的「文件更新通知」。</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-primary mb-2">变更追溯</h4>
+                    <p class="text-gray-700">任何时候都能查到「这个零件为什么改成这样？谁批准的？影响了哪些产品？」——就像群聊的「消息历史记录」。</p>
+                </div>
+            </div>
+            <p class="mt-4 font-semibold">阿杰说：「以前改一个零件像拆炸弹，现在PLM帮我把『炸弹引线』都标出来了，还告诉我怎么安全拆除。」</p>
+        </div>
+
+        <div class="function-card">
+            <h3 class="text-xl font-semibold mb-4">4. 文档管理：研发知识的「数字图书馆」</h3>
+            <p>传统研发中，文档像「散落的珍珠」，PLM把它们串成「珍珠项链」：</p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                <div class="grid-card">
+                    <h4 class="font-semibold text-secondary mb-2">集中存储</h4>
+                    <p class="text-gray-700">所有图纸、报告、测试数据都存在一个「数字图书馆」，按项目、类型、时间自动分类——就像图书馆的书架，找文件比翻自己电脑还快。</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-secondary mb-2">版本控制</h4>
+                    <p class="text-gray-700">每次修改自动生成新版本，旧版本封存但可追溯，彻底告别「V5_final_最终版_真的不改了」——就像Google Docs的版本历史。</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-secondary mb-2">权限分级</h4>
+                    <p class="text-gray-700">实习生只能看基础文档，工程师能修改，经理能审批——就像公司文件柜，不同层级有不同钥匙。</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-secondary mb-2">关联检索</h4>
+                    <p class="text-gray-700">搜一个零件号，自动带出相关的图纸、BOM、测试报告、变更记录——就像搜索引擎的「相关推荐」，但更精准。</p>
+                </div>
+            </div>
+            <p class="mt-4 font-semibold">阿杰说：「以前找一份两年前的测试报告要问三个人，现在在PLM里输关键词，3秒就找到了！」</p>
+        </div>
+
+        <div class="function-card">
+            <h3 class="text-xl font-semibold mb-4">5. 项目管理：研发进度的「GPS导航」</h3>
+            <p>传统研发进度像「盲人摸象」，PLM让进度透明得像「开了上帝视角」：</p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                <div class="grid-card">
+                    <h4 class="font-semibold text-success mb-2">甘特图规划</h4>
+                    <p class="text-gray-700">用甘特图规划每个任务的开始/结束时间、负责人、依赖关系——就像旅行的行程表，每天该做什么一目了然。</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-success mb-2">实时跟踪</h4>
+                    <p class="text-gray-700">任务完成率自动更新，延期任务自动标红，关键路径一目了然——就像导航软件的「实时路况」，哪里堵车马上知道。</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-success mb-2">资源平衡</h4>
+                    <p class="text-gray-700">系统自动分析：「王工同时负责3个任务，李工下周有空」，帮项目经理合理分配资源——就像交通调度中心，避免局部拥堵。</p>
+                </div>
+                <div class="grid-card">
+                    <h4 class="font-semibold text-success mb-2">风险预警</h4>
+                    <p class="text-gray-700">根据历史数据预测风险：「这个零件的供应商过去3次都延期」，提前提醒准备备选方案——就像天气预报，暴雨来临前先收衣服。</p>
+                </div>
+            </div>
+            <p class="mt-4 font-semibold">阿杰的项目经理说：「以前每周开进度会像挤牙膏，现在打开PLM，整个项目的进度、问题、风险一目了然，会都不用开了！」</p>
+        </div>
+    </div>
+
+    <!-- 系统交互（第五幕） -->
+    <div class="slide" id="slide-5">
+        <h2 class="section-title">第五幕：PLM与其他系统的「协同作战」</h2>
+        <p>PLM不是孤立的系统，它像「研发大脑」，与其他企业系统协同工作：</p>
+
+        <div class="system-flow mt-8">
+            <div class="system-node">
+                <div></div>
+                <div>
+                    <h4 class="font-semibold text-primary">ERP（企业资源计划）</h4>
+                    <p>PLM把BOM数据「推」给ERP，ERP自动生成采购计划、生产工单——就像研发部写好剧本，生产部照着拍电影。</p>
+                </div>
+            </div>
+            <div class="system-arrow"></div>
+            
+            <div class="system-node">
+                <div></div>
+                <div>
+                    <h4 class="font-semibold text-primary">MES（制造执行系统）</h4>
+                    <p>PLM的工艺路线指导MES安排生产流程，MES反馈的生产数据又更新到PLM——就像导演指导演员演戏，演员的表现又影响剧本修改。</p>
+                </div>
+            </div>
+            <div class="system-arrow"></div>
+            
+            <div class="system-node">
+                <div></div>
+                <div>
+                    <h4 class="font-semibold text-primary">CRM（客户关系管理）</h4>
+                    <p>PLM的产品配置信息同步到CRM，销售给客户介绍时能看到最新设计——就像售楼处的户型图永远和设计师的图纸一致。</p>
+                </div>
+            </div>
+            <div class="system-arrow"></div>
+            
+            <div class="system-node">
+                <div></div>
+                <div>
+                    <h4 class="font-semibold text-primary">SCM（供应链管理）</h4>
+                    <p>PLM的物料清单和规格要求「喂」给SCM，供应商能实时看到最新需求——就像餐厅把菜单直接推给食材供应商。</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 mt-10">
+            <div class="function-card">
+                <h3 class="text-xl font-semibold mb-4">与ERP的集成：从设计到采购的无缝衔接</h3>
+                <p>阿杰的烤箱项目中，PLM与ERP集成后：</p>
+                <ul class="feature-list mt-4">
+                    <li>
+                        <p>工程师在PLM里修改BOM，ERP自动更新物料需求计划（MRP）</p>
+                    </li>
+                    <li>
+                        <p>采购申请自动生成，无需人工录入</p>
+                    </li>
+                    <li>
+                        <p>新零件的规格参数直接同步给供应商</p>
+                    </li>
+                    <li>
+                        <p>成本估算误差从±20%降到±5%以内</p>
+                    </li>
+                </ul>
+            </div>
+            
+            <div class="function-card">
+                <h3 class="text-xl font-semibold mb-4">与MES的集成：让设计落地零偏差</h3>
+                <p>PLM的工艺数据同步到MES后：</p>
+                <ul class="feature-list mt-4">
+                    <li>
+                        <p>生产线上的工人扫码就能看到最新工艺要求</p>
+                    </li>
+                    <li>
+                        <p>设备参数自动调取PLM中的标准值</p>
+                    </li>
+                    <li>
+                        <p>生产异常自动反馈到PLM，研发部实时优化</p>
+                    </li>
+                    <li>
+                        <p>首件调试时间从4小时缩短到1.5小时</p>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- 阿杰的逆袭（第六幕） -->
+    <div class="slide" id="slide-6">
+        <h2 class="section-title">第六幕：阿杰的研发逆袭战</h2>
+        <p>引入PLM半年后，阿杰的智能烤箱项目像开了「加速挂」：</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
+            <div class="stat-card">
+                <h3 class="text-3xl font-bold text-success">40%</h3>
+                <p class="text-gray-600 mt-2">研发周期缩短</p>
+                <p class="text-sm text-gray-500">从8个月→4.8个月，赶上双11黄金期</p>
+            </div>
+            <div class="stat-card">
+                <h3 class="text-3xl font-bold text-primary">95%</h3>
+                <p class="text-gray-600 mt-2">图纸版本正确率</p>
+                <p class="text-sm text-gray-500">再也没出现「用错旧版图纸」的事故</p>
+            </div>
+            <div class="stat-card">
+                <h3 class="text-3xl font-bold text-accent">30%</h3>
+                <p class="text-gray-600 mt-2">研发成本降低</p>
+                <p class="text-sm text-gray-500">报废损失、返工成本大幅减少</p>
+            </div>
+        </div>
+
+        <div class="story-block mt-10" style="background: var(--light-green); border-color: var(--success);">
+            <h3 class="text-xl font-semibold mb-4">阿杰的原话：</h3>
+            <p>「以前改个设计要提心吊胆，现在PLM像有个‘研发保镖’，提前把坑都标出来。上个月我们改了3次加热管参数，居然零返工！现在投资人追着问我要不要扩产，我终于能挺直腰板说‘能！’」</p>
+        </div>
+
+        <div class="mt-12">
+            <h3 class="text-xl font-semibold mb-6">阿杰团队的前后对比</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="grid-card bg-white p-6 border border-gray-100 rounded-lg">
+                    <h4 class="text-lg font-semibold text-danger mb-4"><i class="fa fa-times-circle mr-2"></i> 引入PLM前</h4>
+                    <ul class="space-y-3 text-gray-700">
+                        <li class="flex items-start">
+                            <i class="fa fa-exclamation-circle text-danger mt-1 mr-2"></i>
+                            <span>图纸靠邮件传递，版本混乱</span>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fa fa-exclamation-circle text-danger mt-1 mr-2"></i>
+                            <span>改一个零件，上下游连环出错</span>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fa fa-exclamation-circle text-danger mt-1 mr-2"></i>
+                            <span>跨部门沟通靠开会，效率低下</span>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fa fa-exclamation-circle text-danger mt-1 mr-2"></i>
+                            <span>研发进度全靠催，延期是常态</span>
+                        </li>
+                    </ul>
+                </div>
+                <div class="grid-card bg-white p-6 border border-gray-100 rounded-lg">
+                    <h4 class="text-lg font-semibold text-success mb-4"><i class="fa fa-check-circle mr-2"></i> 引入PLM后</h4>
+                    <ul class="space-y-3 text-gray-700">
+                        <li class="flex items-start">
+                            <i class="fa fa-check text-success mt-1 mr-2"></i>
+                            <span>所有图纸集中管理，版本自动更新</span>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fa fa-check text-success mt-1 mr-2"></i>
+                            <span>变更影响自动分析，问题提前发现</span>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fa fa-check text-success mt-1 mr-2"></i>
+                            <span>跨部门协同在线完成，沟通效率翻倍</span>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fa fa-check text-success mt-1 mr-2"></i>
+                            <span>进度实时跟踪，按时交付成常态</span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 总结（第七幕） -->
+    <div class="slide" id="slide-7">
+        <h2 class="section-title">第七幕：给中小制造企业的「研发指南」</h2>
+        <p>阿杰的故事不是个例，而是无数制造企业的缩影。如果你也遇到「图纸乱、协作慢、变更炸」的问题，记住PLM的三个关键价值：</p>
+
+        <ul class="feature-list mt-6">
+            <li>
+                <div class="flex items-center">
+                    <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary mr-3">
+                        <i class="fa fa-lock"></i>
+                    </div>
+                    <span><strong>数据安全</strong>：所有研发数据「有户口、有档案」，再也不怕丢失或传错</span>
+                </div>
+            </li>
+            <li>
+                <div class="flex items-center">
+                    <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary mr-3">
+                        <i class="fa fa-users"></i>
+                    </div>
+                    <span><strong>协作提效</strong>：跨部门沟通从「传纸条」变「视频群聊」，研发周期直接砍半</span>
+                </div>
+            </li>
+            <li>
+                <div class="flex items-center">
+                    <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary mr-3">
+                        <i class="fa fa-shield"></i>
+                    </div>
+                    <span><strong>风险可控</strong>：改设计前先「排雷」，把问题消灭在图纸阶段，避免生产后返工</span>
+                </div>
+            </li>
+        </ul>
+
+        <div class="mt-12 text-center">
+            <div class="bg-light-purple p-8 rounded-2xl border border-purple-100">
+                <h3 class="text-2xl text-secondary font-semibold mb-4">最后一句话总结：</h3>
+                <p class="text-gray-700 text-lg">「研发不是‘一个人在战斗’，PLM让研发团队从‘各自为战’变成‘集团军作战’——这不是选择题，而是生存题。」</p>
+                <div class="mt-8 pt-6 border-t border-purple-100">
+                    <p class="text-gray-600"><i class="fa fa-lightbulb-o text-accent mr-2"></i> 无论企业大小，PLM都能帮你把研发管理从「凭经验拍脑袋」升级为「用系统管流程」，这是制造业数字化转型的必经之路。</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-16">
+            <h3 class="text-xl font-semibold mb-6">送给研发管理者的「三个行动建议」</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="grid-card bg-white p-6 border border-gray-100 rounded-lg">
+                    <div class="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center text-primary mb-4">
+                        <i class="fa fa-list"></i>
+                    </div>
+                    <h4 class="text-lg font-semibold mb-3">1. 列问题清单</h4>
+                    <p class="text-gray-700">列出研发中最头疼的3个问题（如版本混乱、变更失控），看看PLM能否解决</p>
+                </div>
+                <div class="grid-card bg-white p-6 border border-gray-100 rounded-lg">
+                    <div class="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center text-primary mb-4">
+                        <i class="fa fa-search"></i>
+                    </div>
+                    <h4 class="text-lg font-semibold mb-3">2. 做需求匹配</h4>
+                    <p class="text-gray-700">根据企业规模选PLM：中小企业可选轻量化云平台，大企业可选定制化解决方案</p>
+                </div>
+                <div class="grid-card bg-white p-6 border border-gray-100 rounded-lg">
+                    <div class="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center text-primary mb-4">
+                        <i class="fa fa-rocket"></i>
+                    </div>
+                    <h4 class="text-lg font-semibold mb-3">3. 小范围试点</h4>
+                    <p class="text-gray-700">先在1-2个项目试点，验证效果后再推广，避免「大干快上」导致落地失败</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 滚动监听激活导航和返回顶部按钮
+        window.addEventListener('scroll', () => {
+            const slides = document.querySelectorAll('.slide');
+            const navLinks = document.querySelectorAll('.nav-link');
+            const backToTop = document.getElementById('backToTop');
+
+            slides.forEach((slide, index) => {
+                const rect = slide.getBoundingClientRect();
+                if (rect.top <= window.innerHeight / 2 && rect.bottom >= window.innerHeight / 2) {
+                    navLinks.forEach(link => link.classList.remove('active'));
+                    navLinks[index].classList.add('active');
+                }
+            });
+
+            // 返回顶部按钮显示
+            if (window.scrollY > 300) {
+                backToTop.classList.add('show');
+            } else {
+                backToTop.classList.remove('show');
+            }
+        });
+
+        // 返回顶部功能
+        document.getElementById('backToTop').addEventListener('click', () => {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+
+        // 导出PDF功能
+        document.getElementById('exportPdf').addEventListener('click', () => {
+            html2canvas(document.body).then(canvas => {
+                const imgData = canvas.toDataURL('image/png');
+                const pdf = new jsPDF('p', 'mm', 'a4');
+                const imgWidth = 210;
+                const imgHeight = canvas.height * imgWidth / canvas.width;
+                
+                pdf.addImage(imgData, 'PNG', 0, 0, imgWidth, imgHeight);
+                pdf.save('PLM深度指南.pdf');
+            });
+        });
+    </script>
+</body>
+</html>
