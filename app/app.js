@@ -11340,6 +11340,7 @@ window.ZF_M7 = {
     ,'b302'                                     /* 批次三〇二：M1-F10 最近足迹两栏真实现（最近打开/最近修改，各含节点·项目·面试）+ BUG-180 一并核——chips 克隆替换杀 index.html:1776 演示监听；dashboard 激活时 API.events(60) 新鲜拉取（3s 节流）令「打开后进打开栏首位」成立；修改栏只收 create/update/status 服务端落库事件=「仅保存成功才进」；包装 ZF_M6.openDetail / ZF_M7.openQuestion/openSession 经 fn_event_add 发射 project_open/interview_open（同类同对象去重）；detail.probe 探针行跳过。零新 SQL，index.html 不动 */
     ,'b273'                                     /* 批次三〇八：BUG-273 模块页原始总大纲区「查看原资料」跳转接线——认领 data-toast 占位按钮（摘属性+真 handler），v_material_links(relation='derived') 按模块存活节点反查资料（命中数取众数），回退 batches.created_module_ids→b113 留档资料「导入原稿·批次 <id>」；跳转 nav('inbox')+点 #resourceTabBtn+复位「全部资料」chip，[data-zf-material-open]/[data-reveal-material] 行锚 scrollIntoView 居中+琥珀高亮 2.4s；定位不到诚实 toast 不冒充。零新 SQL，index.html 不动 */
     ,'b274'                                     /* 批次三〇八：BUG-274 节点编辑入口寄生修复——生产库 19 存活节点中 12 无「我的理解」区块（含 12-04 种子，真实可达：UI 新建空白骨架/导入模板无该区块/直接 API），#editNodeBtn 寄生该区块头、无区块时 0×0 恒不可达；在节点操作栏 .node-title-actions（固定区块）注入恒可达入口 #zfB274EditBtn，点击委派 #editNodeBtn 原处理器（单一逻辑源），MutationObserver 同步编辑/保存标签态。零新 SQL，index.html 不动 */
+    ,'m2'                                       /* 批次三四四（CP2 / M2-F03）：节点结构路径口径统一——包装 ZF_API.createNode，调用方未给 path 时按「模块名 / 祖先链(parent_id) / 自身」派生 p_path 落库（只认结构，绝不取用户填的「位置说明」文本）；修前建节点固定传 path:null、线上新节点落库 path=null，M2-F03「路径正确」不成立。零新 SQL、index.html 不动 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

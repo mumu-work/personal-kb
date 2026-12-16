@@ -17,6 +17,7 @@
 | `snapshot_window_tombstone_check.cjs` | M5 快照窗口墓碑回填（`p_limit = n+1+tombstoned`、窗口回满 50、缺 SQL #35 / 401 降级） | 只读（页内 `window.SB.rpc` 临时仿真，结束还原） | 快照删除/墓碑/窗口回填、`fn_version_retention_get` 改动后 | QA 手册 §十二-1、§十四-4（tombstone 计入 `p_limit` 的判据）；缺陷表 BUG-241 | BUG-241 |
 | `snapshot_scope_mock_check.cjs` | M5 快照归属打标（模块页存快照发 `fn_version_scope`、b103 缺席窗口确定性复现、里程碑/自动快照/双重闸零打标） | 只读（全程本机 mock，不碰产库、不打线上站；`B246_NO_B103=1` 支持红绿双控） | 快照归属打标、模块装载链、`app/api.js createVersion` 改动后（可离线跑） | QA 手册 §十二-3、§十四-2；缺陷表 BUG-246（BUG-218 回退）；DEV 手册 缺陷模式第 19 条 | BUG-246 |
 | `login_timeout_fallback_check.cjs` | 登录/请求层超时兜底（18s `ZF_TIMEOUT`、合成挂死 22s 内 lockError+busy 复位、慢 10s 504 不误触发、真实登录回归） | 只读（拦截只在页内 fetch 层；真实登录为既有账号正常会话） | `sb.js` 超时/刷新、登录流程、请求层改动后 | QA 手册 §十二-1；缺陷表 BUG-257 | BUG-257 |
+| `node_create_path_check.cjs` | M2 手动新建节点的结构路径口径（`p_path` 按「模块名 / 祖先链 / 自身」派生落库、「位置说明」文本绝不进 path、编号手填与标题提取等价）+ 批344 六检查点源码锚点可定位性 | 只读（全程本机 mock RPC，不碰产库、不打线上站；`M2_NO_FIX=1` 支持红绿双控） | 建节点链路、`app/mod-m2.js`、`app.js` 注册表改动后（可离线跑） | QA 手册 M2 目录树 / M2-F03；DEV 手册 二·开工自查 模块落点；DATA_DICTIONARY §7 nodes.path 单向口径 | BUG-278 / BUG-102 / BUG-105 / BUG-079 / BUG-087（旁证锚点） |
 
 ## 已移出本目录的写入型脚本
 

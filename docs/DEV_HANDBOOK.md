@@ -882,6 +882,7 @@ RPC 清单(写函数均 security definer):
 
 | 批次 | 锚节（按标题下翻） |
 |-|-|
+| 344 | 批次344 新增锚（M2-F03 建节点结构路径口径派生 · 2026-12-16） |
 | 336 | 批次336 新增锚（BUG-277 切模块不同步 + BUG-286 面试入口绕 b302 门面 + BUG-287 附件不同步资料库 · 2026-12-16） |
 | 327 | 批次327 新增锚（BUG-285 关联枢纽待连接行「创建目标/一键激活」点击无响应 · 2026-12-16） |
 | 323 | 批次323 新增锚（BUG-284 M7-F01 整场总结已入库但详情页重开不渲染 · 2026-12-16） |
@@ -907,6 +908,17 @@ RPC 清单(写函数均 security definer):
 | 258 | 批次258 新增锚（BUG-258 同模板重导入 [关联] 行 400「关联来源节点不存在」 · 2026-12-15） |
 | 244 | 批次244 新增锚（BUG-246 回退修复 · 2026-12-14） |
 | 238 | 近两日新增函数索引（批次238 补录 · 2026-12-14） |
+### 批次344 新增锚（M2-F03 建节点结构路径口径派生 · 2026-12-16）
+
+- mod-m2.js·结构路径派生（**全仓唯一**）｜`function zfM2StructuralPath(`｜口径：`nodes.path` 只承载结构路径 = `模块名 / 祖先「编号 标题」 / 自身「编号 标题」`，取数只认 `parent_id` 祖先链与节点自身 `number`/`title`，**绝不取用户手填的「位置说明」文本**（批次二十四单向口径）。祖先链在缓存里取不到（父节点未随本轮 `loadAll` 进来）时退化为「模块名 / 自身」，仍不掺任何用户文本
+- mod-m2.js·建节点路径注入（**全仓唯一**）｜`function zfM2InstallCreateNodeWrapper(`｜包装 `window.ZF_API.createNode`（`app/api.js:702` 挂 `root.ZF_API = API`，app.js 第 6 行 `var API = window.ZF_API` 同一对象，故包装后 app.js 的 `API.createNode(...)` 调用被拦截——取属性在调用时求值）。调用方未给 `path` 时派生 `p_path` 再落库；门面不可用（`ZF_API` 缺失或非函数）则**不包装、不报错**，建节点退回改前行为（`path` 仍为 null）
+- mod-m2.js·派生入口（**全仓唯一**）｜`function zfM2DeriveCreatePath(`｜入参 `{moduleId,parentId,number,title}` → 返回结构路径串；`moduleId` 缺省时回落到父节点的 `module_id`；探针 `window.ZF_M2.probe()`（version='b344'、wrapperInstalled、moduleCount、nodeCount、sampleStructuralPath、sampleStoredPath）
+- app.js·模块注册｜`ZF_MOD_FILES` 数组内的 `'m2'`（app.js 第 11343 行，紧随 `'b274'` 之后）｜**app.js 本批只加这一行注册**，逻辑全部落在独立 `app/mod-m2.js`；`index.html` 冻结未动（289,862 B / sha256 `d61e0c218591a944f0c37882ae17e48f196366fbee140d579560f9b3f655724f`）
+- **修前事实（批344 线上实测，2026-12-16）**：`app.js:4748` 建节点固定传 `path:null`；`fn_node_create` 收到 `p_path=null` 时服务端**不派生**，实测新节点落库 `path=null`（6/6 抽样全空）→ M2-F03 验收标准「新建后父节点子节点数 +1、**路径正确**」的「路径正确」不成立；`fn_nodes_rebuild_path` 在 36 份前端源码中**无直调点**（字典 §2.3 已记），指望后端补派生落空
+- **本批只做前向修复，不做历史回填**：不回写存量 `path IS NULL` 行——回填会把顶层节点的 `path` 写成「模块名 / 自身」，而 app.js 的面包屑兜底（`else if (n.path) crumbs.push(n.path)`，第 2307 行）与书签路径行（995 / 1214 行）本就会**再拼一次模块名**，出现「模块名 / 模块名 / …」重复（种子节点上已是既有观感问题）；批量回填属产库写操作，需另行授权
+- 冒烟｜`tests/smoke/node_create_path_check.cjs`（14 断言：源码锚可定位 9 项 / 页面加载与包装就位 / 真实坐标点击建节点并断言 `p_path` 字面等于「模块甲 / 1 根节点 / 1.1 中层节点 / 9.9 路径口径夹具」/`p_number`/`p_parent`/`p_title` / 「位置说明」文本不进 `p_path` 且落在 `fn_block_create` 的 `p_content` / 手填编号与标题提取编号等价 / 探针输出 / 零 pageerror 与 console error / index.html 冻结指纹）；红控 `M2_NO_FIX=1`（mod-m2.js 返回 404）→ **5 红**（T1、T2e、T4、T4b、T5），RPC 载荷里 `p_path: null` 字面复现改前事实
+- 教训：**「口径写在字典里」不等于「口径在跑」**——`nodes.path` 的单向口径文档清楚，但真正写 `path` 的那一端（前端建节点时传什么）没人核过；派生责任必须在数据流上定位到「谁在写这个字段」，不能只读文档结论
+
 ### 批次336 新增锚（BUG-277 切模块不同步 + BUG-286 面试入口绕 b302 门面 + BUG-287 附件不同步资料库 · 2026-12-16）
 
 - BUG-277(一般,TR-950)**根因**：app.js 模块卡点击入口（#page-dashboard 模块卡 gotoModule 路径）只赋 `current.moduleId`、不清 `current.nodeId`；姊妹项：`openNodeRaw` 只设 `current.nodeId` 不设 `current.moduleId`——跨模块点开节点树不换模块，且 `renderKnowledge()` 无模块归属校验 → 切模块后树新正文旧（残留他模块节点照渲）；点空模块时树空但正文仍是旧节点。**修法**（app/app.js）：①切模块入口赋 moduleId 后调 `function zoResetNodeToModule(`（grep 唯一）——复位 nodeId 为首节点或 null；②`renderKnowledge()` 头部加归属校验 `n.module_id !== current.moduleId → n=null`、回落首节点、无首节点走 `function renderKnowledgeEmptyState(` 且 `current.nodeId = null`（防残留他模块 Id 挂在 current 上）；③并入观察项：`zoQB36` 待确认区块（D.blocks 有但 DOM 无，`#block-pending` 内 `.zf-b336-qb` 行 + 徽标合并计数）；⑤姊妹项修法：`openNodeRaw` 内 nodeById 后同步 `current.moduleId = no.module_id`（线上 tests/smoke M3-2 实证：归属校验落地后，跨模块 openNode 不换模块会被回落掉、正文不含所点节点标题）；④it15 隐藏小节残留——`function pruneStaleBtools(`（mod-it15.js，grep 唯一）在 `paint()` 最前无条件清无 `data-block-id` 区块内旧 `.zf15-btools`（残留行 data-bid 指向上一节点区块，btag/bprop 会写错节点）。

@@ -169,7 +169,7 @@
 | `fn_node_restore` | p_node uuid | 还原被软删的子树，连带恢复关联 | api（统一封装层） |
 | `fn_node_delete_preview` | p_node uuid | 删除预演：只报数不写库 | —（未见于 36 份前端源码的直调点） |
 | `fn_node_subtree_ids` | p_node uuid, p_include_deleted boolean | 取子树节点 id（可含已删节点） | —（未见于 36 份前端源码的直调点） |
-| `fn_nodes_rebuild_path` | p_module uuid | 按模块重建节点位置路径 | —（未见于 36 份前端源码的直调点） |
+| `fn_nodes_rebuild_path` | p_module uuid | 按模块重建节点位置路径（服务端批量回填用） | —（未见于 36 份前端源码的直调点；**批344 起新节点的 `path` 由前端在创建时派生**，见 §11 注2） |
 | `fn_module_update` | p_module uuid, p_patch jsonb | 改模块字段 | api（统一封装层） |
 | `fn_module_reorder` | p_ids uuid[] | 按给定 id 顺序重排模块 | api（统一封装层） |
 | `fn_module_delete` | p_module uuid | 先失效关联、再归档模块（只归档，返回 alreadyArchived:true）；归档后模块名仍被占用，同名新建会被重名守卫拦下 | app |
@@ -556,7 +556,8 @@
 `content_hash` 只记「最后一次导入写入的片段指纹」；手动保存后旧指纹置失效（`content_hash_prev` / `content_hash_invalidated_at`）并记入 `content_hash_ledger`，下次导入按正文重新对比，**不覆盖手动正文**。撤销导入时跳过 `skipped` 条目，不能反向覆盖手动改过的段落。
 
 **11. 位置说明单向同步。**  
-`nodes.position_note` 由该节点唯一的「位置说明」区块回写，删块即回退；`nodes.path` 只承载结构路径（面包屑），用户写的位置说明绝不落 `path`。这是批次二十四定下的单向口径，两个字段别互相写。
+`nodes.position_note` 由该节点唯一的「位置说明」区块回写，删块即回退；`nodes.path` 只承载结构路径（面包屑），用户写的位置说明绝不落 `path`。这是批次二十四定下的单向口径，两个字段别互相写。  
+**注2（批344 实测订正）**：`path` 的**写入责任在前端、不在后端**——`fn_node_create` 收到 `p_path=null` 时服务端不派生（实测新节点落库 `path=null`，6/6 抽样全空），且 `fn_nodes_rebuild_path` 无前端直调点。故自批344 起，`app/mod-m2.js`（锚 `function zfM2StructuralPath(` / `function zfM2InstallCreateNodeWrapper(`）在建节点时按「模块名 / 祖先链(parent_id) / 自身」派生 `p_path` 再落库，格式与库内既有行一致（`模块名 / 编号 标题 / 编号 标题`，顶层节点也带模块名）。派生只认结构字段，**不取用户填的「位置说明」**。存量 `path IS NULL` 的历史行**本批不回填**（回填会与 app.js 的面包屑兜底/书签路径行叠加出重复模块名，且属产库批量写、需另行授权）。
 
 **12. 敏感区块禁嵌入全文——数据层兜底，不靠前端拦。**  
 `blocks.render_mode` 设 `full` 时，若该区块 `is_sensitive`，数据层直接报错：「敏感区块不提供「嵌入全文」，只可用跳转或嵌入摘要」。前端的置灰只是提示，真正的门在库里。
