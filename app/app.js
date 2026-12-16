@@ -2605,14 +2605,14 @@
           sm6.textContent = String(inbound.length);
         }
       }
-      /* 预留「未连接提及」页签位：MVP 不启用 —— 只占位、不可点、不渲染条目（M4-F13③） */
+      /* 预留「未连接提及」页签位：按验收口径标「即将支持」并禁用 —— 只占位、不可点、不渲染条目（M4-F13③；批345 BUG-291 收口） */
       var tabsHost = q('.subnav', relRoot);
       if (tabsHost && !q('#zfTabUnconnected', relRoot)) {
         /* BUG-105：冻结页的关系页签宿主是 .subnav（不是 .tabs/.tab-nav），旧查找永远落空 → 禁用页签从未渲染 */
         var tabU = document.createElement('button');
         tabU.type = 'button'; tabU.id = 'zfTabUnconnected'; tabU.className = 'subnav-btn';
         tabU.disabled = true; tabU.setAttribute('aria-disabled', 'true'); tabU.setAttribute('data-zf-tab-disabled', '1');
-        tabU.innerHTML = '<span>未连接提及（MVP 不启用）</span>';
+        tabU.innerHTML = '<span>未连接提及（即将支持）</span>';
         tabsHost.appendChild(tabU);
       }
     }
@@ -11339,6 +11339,7 @@ window.ZF_M7 = {
     ,'b272'                                     /* 批次二七二（M8-F13 扩展）：挂载条目自定义命名+大类归属+大类间移动+链接挂载——预置「面试文件/项目文件/学习文件」三大类+兜底「未分类」（虚拟不可删），大类清单与折叠态存 localStorage zf.mountcats.v1（IndexedDB schema 版本不动）；条目归属存 meta.cat（存量读时归未分类=幂等迁移）；面板 #zfExtRows 按大类分组（标题行名称+条目数，可折叠跨刷新记忆，签名幂等防自激）；详情层注入名称/大类编辑（保存即改名/移动）；新增「挂载仓库里的网页链接」区块（url 条目无 blob，打开/删除由本模块接管）；行显示以 IndexedDB 为真值修正 EXT.userRows 陈旧缓存。零新 SQL、零服务端写入 */
     ,'b302'                                     /* 批次三〇二：M1-F10 最近足迹两栏真实现（最近打开/最近修改，各含节点·项目·面试）+ BUG-180 一并核——chips 克隆替换杀 index.html:1776 演示监听；dashboard 激活时 API.events(60) 新鲜拉取（3s 节流）令「打开后进打开栏首位」成立；修改栏只收 create/update/status 服务端落库事件=「仅保存成功才进」；包装 ZF_M6.openDetail / ZF_M7.openQuestion/openSession 经 fn_event_add 发射 project_open/interview_open（同类同对象去重）；detail.probe 探针行跳过。零新 SQL，index.html 不动 */
     ,'b273'                                     /* 批次三〇八：BUG-273 模块页原始总大纲区「查看原资料」跳转接线——认领 data-toast 占位按钮（摘属性+真 handler），v_material_links(relation='derived') 按模块存活节点反查资料（命中数取众数），回退 batches.created_module_ids→b113 留档资料「导入原稿·批次 <id>」；跳转 nav('inbox')+点 #resourceTabBtn+复位「全部资料」chip，[data-zf-material-open]/[data-reveal-material] 行锚 scrollIntoView 居中+琥珀高亮 2.4s；定位不到诚实 toast 不冒充。零新 SQL，index.html 不动 */
+    ,'b290'                                     /* 批次三四五（BUG-290 / M4-F13-①）：跨端建链后被引用组不实时——v_relations 轻量轮询（默认 4s，ZF_B290_MS 可调），签名有差才替换 D.relations 并精准重渲关联域（renderRelations 本体 + 导航计数 + emit('render')）；数据未就绪/上一拍未归自动跳过，页面隐藏不跳过（对端常是后台页签）。零 SQL，index.html 不动 */
     ,'b274'                                     /* 批次三〇八：BUG-274 节点编辑入口寄生修复——生产库 19 存活节点中 12 无「我的理解」区块（含 12-04 种子，真实可达：UI 新建空白骨架/导入模板无该区块/直接 API），#editNodeBtn 寄生该区块头、无区块时 0×0 恒不可达；在节点操作栏 .node-title-actions（固定区块）注入恒可达入口 #zfB274EditBtn，点击委派 #editNodeBtn 原处理器（单一逻辑源），MutationObserver 同步编辑/保存标签态。零新 SQL，index.html 不动 */
     ,'m2'                                       /* 批次三四四（CP2 / M2-F03）：节点结构路径口径统一——包装 ZF_API.createNode，调用方未给 path 时按「模块名 / 祖先链(parent_id) / 自身」派生 p_path 落库（只认结构，绝不取用户填的「位置说明」文本）；修前建节点固定传 path:null、线上新节点落库 path=null，M2-F03「路径正确」不成立。零新 SQL、index.html 不动 */
   ];
@@ -11354,7 +11355,10 @@ window.ZF_M7 = {
     blocksOf: function (id) { return (D.blocks[id] || []); },
     openNode: openNode,
     refresh: function () { return loadAll().then(function () { renderAll(); }); },
-    render: function () { renderAll(); }
+    render: function () { renderAll(); },
+    /* 批345（BUG-290）：关联域精准重渲出口——跨端轮询发现 v_relations 有差时只重算关联区，
+       不走 renderAll（避免打断知识页编辑态等其它页面的进行态） */
+    renderRelations: function () { try { renderRelations(); } catch (e) { console.error(e); } }
   };
   MF.define = function (name, def) {
     MF.modules[name] = def || {};

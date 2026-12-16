@@ -3,7 +3,13 @@
    - 落点：关系页第三枚页签（批次三十一渲染的 #zfTabUnconnected 长期 disabled）→ 本条把它打开；
    - 派生：扫当前节点「非敏感区块」正文，命中其他节点的标题 / 编号 / 标签，且与该节点尚无关联 → 候选；
    - 一键建链走既有 fn_relation_create（跨模块协同）；忽略只记本机（不落库）。
-   限制如实呈现：读数来自 v_blocks 全量（allBlocks 上限 500 条），超出上限时面板顶部明示可能漏项。 */
+   限制如实呈现：读数来自 v_blocks 全量（allBlocks 上限 500 条），超出上限时面板顶部明示可能漏项。
+
+   批345（BUG-291 / M4-F13-③）口径收口：验收口径=「MVP 不显示或标『即将支持』且不可点」，
+   而本模块此前主动把禁用页签打开并可点可扫，与验收冲突。本批按验收收口为默认态：
+   页签保持 disabled、文案标「未连接提及（即将支持）」、不绑点击、不注入候选面板。
+   功能本体一行未删——在加载本模块之前置 window.ZF_IT04_ENABLE = true 即恢复原启用行为
+   （届时是否正式纳入需求由用户拍板，见批345 交付评论）。 */
 (function () {
   'use strict';
   var ZM = window.ZF_MOD;
@@ -12,6 +18,10 @@
   var PANEL_ID = 'zfIt04Panel';
   var BLOCK_LIMIT = 500;
   var TYPE = '跨模块协同';
+
+  /* 批345（BUG-291）：功能开关——默认按验收口径关闭（页签禁用+「即将支持」）；
+     读取发生在每次调用时，加载后补置 flag 再触发任意渲染即可生效，无需重载页面 */
+  function featureOn() { return window.ZF_IT04_ENABLE === true; }
 
   U.style('zfmod-it04-style',
     '#zfIt04Panel .it04-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}' +
@@ -126,6 +136,7 @@
 
   /* 切换到本页签：点自家页签时冻结页的静态监听收不到，这里自己搬 active 与面板可见性 */
   function switchTo() {
+    if (!featureOn()) return; /* 批345：验收口径下页签禁用，切换不生效 */
     var root = document.getElementById('page-relations');
     var tab = document.getElementById('zfTabUnconnected');
     if (root) {
@@ -137,11 +148,23 @@
     paint(ZM.api.current.nodeId);
   }
 
+  /* 批345（BUG-291）：验收口径下的页签终态——保持禁用、标「即将支持」、摘掉 it04 接管痕迹。
+     幂等：冻结页重绘 / 每次 render 都调用本函数，始终收敛到同一状态 */
+  function enforceDisabled(tab) {
+    tab.disabled = true;
+    tab.setAttribute('aria-disabled', 'true');
+    tab.setAttribute('data-zf-tab-disabled', '1');
+    tab.innerHTML = '<span>未连接提及（即将支持）</span>';
+    tab.title = '该能力按验收口径暂缓开放（即将支持）';
+  }
+
   /* 页签：把冻结页渲染出来的 disabled 占位打开，并补一块 data-tab-panel 面板 */
   function ensureTab() {
     var relRoot = document.getElementById('page-relations');
     if (!relRoot) return null;
     var tab = document.getElementById('zfTabUnconnected');
+    /* 批345：验收口径下无论页签是否已渲染都不注入面板（绿侧首轮曾漏：页签未渲染时穿透到面板创建分支） */
+    if (!featureOn()) { if (tab) enforceDisabled(tab); return null; }
     if (tab) {
       if (tab.disabled || tab.getAttribute('data-zf-tab-disabled')) {
         tab.disabled = false;
