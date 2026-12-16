@@ -2,19 +2,64 @@
 
 读者:开发/QA。目标:不翻 app.js 即定位入口与现成调用;字段台账以云文档数据字典(E1ZgdI3ZmodwWlxMpyUcsS5rnjg)为准。
 
-## 〇、使用说明
+**一句话读法**：这份手册回答三件事——系统是怎么搭起来的（3 架构篇）、某个功能落在哪个文件（4 模块清单 + 附B）、出了问题先查哪里（8 排错手册）。字段、函数签名、SQL 台账不在本手册重复，一律以数据字典为准。
 
-- 开工三步:① 读"〇/一/附A"定位;② 查"二/六"拿现成调用;③ 改完按"四"自查
+## 三条阅读路径（按你来干什么选一条）
+
+- **第一次进仓库**：读 2 新人第一天（活从哪来、凭据、本地起服）→ 3 架构篇（10 分钟讲清前端组织与数据流转）→ 4 模块清单（页面×模块对照）。约半天。
+- **领到一批活**：4 模块清单按模块名找到落点 → 附B 按症状/业务动作查锚 → 改完按 8 排错手册自查 → 部署按 DEPLOY 核验。
+- **要动库或加字段**：附B「新增字段端到端 recipe」→ 字典 §一（SQL 台账与版本闸）→ 字典 §三（表与列的现状）。
+
+## 编号对照（本版按 1~10 顺序重排）
+
+其他手册（README / DEPLOY / QA_HANDBOOK）里仍可能用旧编号，按此表换算。
+
+| 旧编号 | 新编号 | 章节 |
+|-|-|-|
+| 〇 | 1 | 使用说明 |
+| 〇· | 2 | 新人第一天 |
+| 五 | 3 | 架构篇（原 7 行扩写为完整一节） |
+| 一 | 4 | 模块清单 |
+| 二 | 5 | 接口手册 |
+| 六 | 6 | 共通函数 |
+| 三 | 7 | 数据字典速查 |
+| 四 | 8 | 排错手册 |
+| 七 | 9 | 工程实践：一次通过率纪律 |
+| 八 | 10 | 运维与数据一致性教训 |
+| 附A / 附B | 附A / 附B | 函数定位索引 / 我要改 X 看哪里（位置不变） |
+| （原散落在附A 与第十章） | 附C | 批次锚索引（新增，批次号倒序） |
+
+## 目录
+
+- [1 使用说明](#1-使用说明)
+- [2 新人第一天](#2-新人第一天)
+- [3 架构篇](#3-架构篇)
+- [4 模块清单](#4-模块清单)
+- [5 接口手册](#5-接口手册)
+- [6 共通函数](#6-共通函数)
+- [7 数据字典速查](#7-数据字典速查)
+- [8 排错手册](#8-排错手册)
+- [9 工程实践：一次通过率纪律](#9-工程实践一次通过率纪律)
+- [10 运维与数据一致性教训](#10-运维与数据一致性教训)
+- [附A 函数定位索引](#附a函数定位索引)
+- [附B 我要改 X 看哪里](#附b我要改-x-看哪里)
+- [附C 批次锚索引](#附c批次锚索引)
+
+## 1. 使用说明
+
+- 开工三步:① 读第 1~4 章定位;② 查第 5~6 章拿现成调用;③ 改完按第 8 章排错手册自查
 - QA 定位:附A「入口」列=页面+控件;附B「我要改 X 看哪里」按症状查锚
 - 手册没覆盖才可直读源码;新发现按一行格式补回对应章节,不新建文件/云文档
 - 「旧行废止」写法（批299 定）:某行结论被更晚批次推翻时,**行内就地改写为新结论**,行尾追加「【原「…」已被批次 NNN 依 #xx / TR-nnn 废止】」;确实无法就地改写的,才保留旧行并在行首加「【已被批次 NNN 废止】→ 见 …」。阅读一律以更晚批次锚与线上探测为准,任何「线上无 xx」的旧行都不得单独当作能力判断依据
-- 开工自查:① 读过对应章节;② 模块落点(新代码进 app/mod-*.js,app.js 只加注册行,index.html 冻结);③ RPC 按签名探(见"四");④ SQL 状态(config.schema_version);⑤ 改前 grep 附A 锚
+- 开工自查:① 读过对应章节;② 模块落点(新代码进 app/mod-*.js,app.js 只加注册行,index.html 冻结);③ RPC 按签名探(见第 8 章排错手册);④ SQL 状态(config.schema_version);⑤ 改前 grep 附A 锚
 
-## 〇·新人第一天（批次300 补写 · 2026-12-15）
+## 2. 新人第一天
+
+（本章批次300 补写 · 2026-12-15；批339 只改章号。）
 
 > 本节只回答四件事:活从哪来、凭据怎么拿、本地怎么跑、资产在哪。每条只给结论与入口,细节按下文对应章节。
 
-### 1. 工作流入口:批次、缺陷与 diff
+### 2.1 工作流入口:批次、缺陷与 diff
 
 - 唯一台账 Base:`JrZVbY6Gla20RssocB3cNVsenSg`,四张表(2026-12-15 实测行数):
   - 需求追踪表 `tblnTU7B3NdBrM9W`(167 行):功能点编号(M1-F01…/A-01…/IT-xx)、范围(MVP/P1/P2/待确认)、实现状态、测试状态、验收状态
@@ -25,14 +70,14 @@
 - diff 在哪看:提交历史既是 diff 也是交付记录。`git log --oneline -20` 看批次序列,前缀统一为 `fix(bugNNN,批NNN)` / `feat(bNNN)` / `test(bNNN)` / `docs(批NNN)` / `chore(bNNN)`;单文件看 `git log -p -- app/mod-xxx.js`;跨批看 `git diff <上一批提交>..HEAD -- app/`。线上与仓库不一致只有一种解释——部署没生效,按 DEPLOY「五、部署后健康核验」四步走。
 - 口径:文档与表冲突以表为准,回写文档并在改动处标日期(例:「12-15 按需求表实数订正」)。
 
-### 2. 凭据与访问
+### 2.2 凭据与访问
 
 - 测试账号/口令:由派单方随批次下发,不写进仓库任何文件,也不进提交信息。
-- Supabase:`ikpksxfhngikgcnbqger`,当前 `schema_version = 4.29`。只读访问向派单方申请(只读连接串或临时只读角色),同样不落仓库;本地不存库密码。
-- SQL:执行者不本地直连库。脚本交派单方在库上执行,是否落地只看 `config.schema_version` 与函数/视图探测(见「三、数据字典速查」),不看回执措辞。
+- Supabase:`ikpksxfhngikgcnbqger`,当前 `schema_version` 见数据字典 §一（本手册不抄值；本批只读探测被 42501 拒，未取线上读数）。只读访问向派单方申请(只读连接串或临时只读角色),同样不落仓库;本地不存库密码。
+- SQL:执行者不本地直连库。脚本交派单方在库上执行,是否落地只看 `config.schema_version` 与函数/视图探测(见第 7 章数据字典速查),不看回执措辞。
 - 读写口径:读走 `v_*` 视图、写走 `fn_*` RPC;测试夹具带自声明前缀并即造即清(QA_HANDBOOK 一·3)。
 
-### 3. 本地环境怎么起
+### 2.3 本地环境怎么起
 
 ```bash
 git clone <仓库地址> && cd personal-kb
@@ -43,9 +88,9 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - 免网单测:`node --test tests/parser.test.cjs`、`node tests/api_versions.test.cjs`
 - 冒烟:`node tests/smoke/smoke.cjs`(需真登录凭据;45 个 check 调用点,干净跑 44 项,全过末行 `SMOKE ALL PASS (N checks)`;读法见 QA_HANDBOOK 十二;目录索引与各脚本「测什么/只读还是写入/何时跑/失败看哪里」见 `tests/smoke/README.md`)
 - 连真库口径:前端只有一条数据口 `app/api.js`(读 `v_*`、写 `fn_*`)。不要改 `app/config.js` 指到自建库来「先跑起来」——所有写操作落在唯一真库,故任何写测试都必须即造即清。
-- 跑不动的常见原因:沙箱出口封锁「携带有效 publishable key 的流量」,症状与绕行见「四、排错手册」环境坑条;先读那条,别反复硬试。
+- 跑不动的常见原因:沙箱出口封锁「携带有效 publishable key 的流量」,症状与绕行见第 8 章排错手册的环境坑条;先读那条,别反复硬试。
 
-### 4. 跨系统资产入口清单
+### 2.4 跨系统资产入口清单
 
 | 资产 | 位置 | 用途 |
 | --- | --- | --- |
@@ -58,19 +103,137 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 | 冒烟与探针 | `tests/smoke/`（索引见其 README）、`tests/interactive/`、`tools/` | 门禁冒烟、写入型专项、专项回归、线上只读探针 |
 | Supabase 项目 | `ikpksxfhngikgcnbqger`(只读申请) | 数据与 RLS/RPC |
 
-- 一天怎么排(建议):README 一~五 → 定位你负责的批次行 → 按「附A 锚」读代码 → 改完按「四」自查、按 DEPLOY「五」核验 → 结果写进任务评论(diff 摘要 + 线上核验数字)。
+- 一天怎么排(建议):README 一~五 → 定位你负责的批次行 → 按「附A 锚」读代码 → 改完按第 8 章排错手册自查、按 DEPLOY「五」核验 → 结果写进任务评论(diff 摘要 + 线上核验数字)。
 
-## 五、架构总览
+## 3. 架构篇
 
-- 形态:GitHub Pages 静态前端+Supabase(Postgres+RLS+RPC);无构建,推送即部署
-- 红线:不直连业务表——读走 v_* 视图,写走 fn_* RPC(security definer);RLS 全开;七张零授权表见"三"
-- 加载:index.html 只引 config/sb/parser/api/app 五 js;app.js 尾 ZF_MOD_FILES 注册 mod-*.js;模块 IIFE 走 ZM.define
-- 目录红线:`app/` 是唯一生效的前端目录(`js/`、`preview/` 为早期五文件结构的遗留副本,index.html 不再引用、线上零生效,勿改勿看);新代码只进 `app/mod-*.js`
-- 数据流:api.js → SB.rpc/SB.table(裸调 rest/auth)→ RPC/视图 → D 缓存 → renderAll 重绘
-- 登录:邮箱验证码/密码(session 存 localStorage zf.session.v1);401 回锁屏
-- 乐观锁:blocks/nodes 带 rev(#20);b94 包装 SB.rpc 注入 p_expect_rev;冲突见"四"
+> 本节原为「五、架构总览」的 7 行电报体，批次339 重写为完整一节。目标：读完能讲清三件事——**前端怎么组织、数据怎么流转、改东西落在哪**。函数级位置去附A，字段与 SQL 契约去数据字典。
 
-## 一、模块清单
+### 3.1 一张图：系统由什么拼起来
+
+```
+浏览器
+├─ index.html（「冻结页」：外壳 + 页面容器 + 内联 script 段）
+│    · 18 个 #page-* 容器（dashboard / module / knowledge / … / lock）
+│    · window.ZF_UI：19 条 routeTitles、navigate（切 .page active + 写 hash）、openModal / toast、popstate 回放
+│    · 页面模板与一部分老逻辑写死在这里，改它风险最高
+│
+├─ 五个基座脚本（index.html 按固定顺序加载，无构建、无打包）
+│    config.js → sb.js → parser.js → api.js → app.js
+│    · config.js  ZF_CONFIG：Supabase 地址 + publishable key
+│    · sb.js      会话与 rest/auth 裸调，暴露 window.SB（18s 超时兜底）
+│    · parser.js  模板解析纯函数（有单测）
+│    · api.js     window.ZF_API：全部 RPC / 视图包装 —— **唯一数据口**
+│    · app.js     D 缓存、loadAll、renderAll、boot、登录门禁、模块加载器
+│
+├─ 模块群（由 app.js 运行时 append，不进 index.html）
+│    注册表 ZF_MOD_FILES 共 55 条 → 对应 55 个 app/mod-*.js（仓库实有 56 个，多出的是未注册的 mod-project.js）
+│    · mod-core 最先加载，提供公共能力 ZM.u（样式注入、弹层、picker 守卫等）
+│    · 其余 mod-itNN（IT 功能点）、mod-bNNN（修缺陷带号）、mod-m6x / mod-tag …
+│    · 例外：mod-project.js 不在注册表里，由 app.js 末尾单独 append
+│
+└─ 数据口 app/api.js ──( SB.rpc / REST )──▶ Supabase 项目 ikpksxfhngikgcnbqger
+      ├─ PostgREST：v_* 视图（只读出口；anon 全拒）
+      ├─ RPC：fn_* 函数（security definer，写入口）
+      └─ Storage：桶 node-attachments（附件）
+            ↓
+      Postgres：业务表（表数、列数一律以字典 §三 为准）+ config 键值表
+```
+
+一句总结：**冻结页管壳与路由，app.js 管数据与整轮渲染，模块管补丁，api.js 是唯一数据口，库里读走视图、写走函数。**
+
+### 3.2 数据怎么流：两条固定路线
+
+- **读**：页面要数据 → `api.js` 调 `v_*` 视图 / `fn_*` 读函数 → 结果写进 `D` 缓存 → `renderAll()` 整轮重画 → 尾部广播 `render`，模块补装饰。
+- **写**：用户点击 → 模块处理器（或 app.js 的 DELEGATED 委派表）→ `api.js` 调 `fn_*` → 库端函数改表 → 前端 `loadAll()` 重载 → `renderAll()`。
+- **不变式**：前端不直连业务表，也不手改 DOM 当数据源。任何「页面看起来改了但库没变」都是渲染层与 `D` 脱节，按 8 排错手册查。
+
+`loadAll()` 一次并行拉 11 份数据（modules / nodes / allBlocks / relations / pending / materials / events(40) / stats / versions / batches / links），另外两份（资料计数、待修复清单）失败只记错不拖垮主装载；`renderAll()` 依次跑 14 个 renderX 与若干 zo* 收尾函数。
+
+### 3.3 一次操作的端到端：点「存进度快照」
+
+一行一步，全部可在源码里逐行对上：
+
+1. 用户点按钮 `[data-save-snapshot]`（app.js 的 DELEGATED 委派表接管，先于冻结页的 `data-toast` 假提示）。
+2. `zoSaveSnapshot(el)`：先看 `zoBusy.snap` 互斥，再 `snapBusySet(el, true)` 把按钮置忙（按本次点击元素批量置/复位，外加 30s 写超时兜底）。
+3. `API.createVersion('进度快照', false)`（app/api.js）。
+4. api.js 内 `call('fn_create_version', {p_kind:'manual', p_label:'进度快照', p_milestone:false})`。
+5. sb.js 发 `POST /rest/v1/rpc/fn_create_version`（带会话 token）。
+6. 库端 `fn_create_version`（security definer）：`fn_snapshot_payload()` 组装全库快照 → `insert into versions(kind,label,is_milestone,payload,bytes)` → 顺手更新 `config.last_version_at` → 返回 `jsonb {id, bytes, createdAt}`。
+7. 回到前端：若当前在模块页，再调 `fn_version_scope` 给这份快照打模块归属（`scopeCtxId` 双闸，打标失败不阻断创建）。
+8. `loadAll()` 重载 → `renderAll()` 重画（快照页由 `renderSnapshots` 重铺，尾部 `emit('render')` 让 mod-b103 补装饰与窗口口径提示）→ busy 复位，toast 报版本 id。
+
+看懂这一条，其它写操作都是同一个骨架：**点击 → 处理器 → api.js → fn_* → loadAll → renderAll**。
+
+### 3.4 模块生命周期：一个 mod 从注册到上屏
+
+理解模块代码的钥匙，就这七步：
+
+1. 在 `app/app.js` 的 `ZF_MOD_FILES` 里加一行（只有名字、注释、末尾逗号）。
+2. `loadMods()` 一次性 append 全部脚本，`s.async=false` 让「下载并行、执行按注册顺序」——顺序即执行顺序。
+3. 每个 `mod-*.js` 是独立 IIFE，先取 `window.ZF_MOD`（模块内通常写作 `ZM`），再调 `ZM.define('名字', {init: function(){…}})`。
+4. `define` 当场执行 `init(ZF.api)`（**第二参必须是带 init 的对象；写成工厂函数会静默不执行**）。
+5. `init` 里做的三件事：取公共能力 `ZM.u` / 用 `ZM.api` 读 `D` 与调 `openNode` / 用 `ZM.on('render', paint)` 或 `document.addEventListener('zf:node-open', …)` 或 MutationObserver 挂重绘（共 33 个模块用 Observer）。
+6. 全部脚本到齐后 `MF.ready = true` 并 `emit('ready')`、`emit('render')`；超 30s 未到齐给页顶「模块加载缓慢」横幅（不自动重载）。
+7. 此后每次整轮渲染，`renderAll()` 末尾都 `emit('render')`，所有钩子按注册顺序跑一遍 —— 模块只挂钩子，不改宿主渲染函数。
+
+> 注册红线与落点判定：见附B「新增模块 / 新功能 recipe」。`ZF_MOD_FILES` 只许「名字 + 注释 + 末尾一个逗号」，不许写函数、不许条件插入；包装类模块要排在前面（如 b271 守卫必须首位），否则时序全乱。
+
+### 3.5 术语表（10 词，每个一句大白话）
+
+| 术语 | 一句大白话 |
+|-|-|
+| `v_*` | 视图：库里的「只读整理版表」。前端能读的几乎都是它，原始表不直接暴露。 |
+| `fn_*` | 库端函数（RPC）：所有写操作的正门，参数名以 api.js 源码为准。 |
+| security definer | 函数用创建者权限跑，不走调用者权限——所以登录用户能借函数改零授权表，但改不了别的。 |
+| RLS | 行级权限：表上「谁能看哪些行」的开关。本项目业务表 RLS 全开、anon 零权限。 |
+| 冻结页 | `index.html`：外壳、页面模板、路由与登录门禁的内联段都在里面，原则上不再改。 |
+| `ZM.define` | 模块注册入口：`ZM.define(name, {init: fn})`，注册即执行 init。 |
+| `D` 缓存 | app.js 里的全局数据对象（D.nodes / D.blocks / D.events…），页面所有显示都从它出。 |
+| `loadAll` → `renderAll` | 一对孪生动词：前者把库数据灌进 `D`，后者按 `D` 重画每一页并广播 `render`。 |
+| `p_expect_rev` | 乐观锁参数：写区块/节点时带上「我看到的版本号」，不一致就报冲突而不是静默覆盖（由 mod-b94 统一注入）。 |
+| 探针（probe） | 只读自检：`window.ZF_Bxxx.probe()` 之类，用来判断「库里到底有没有这个函数/列」，缺 SQL 时前端据此降级而不是假装成功。 |
+
+### 3.6 改东西落在哪（一级判断）
+
+| 你要改的 | 落在哪 | 顺手要做 |
+|-|-|-|
+| 文案、颜色、页面结构 | 冻结页 `index.html`（慎改）或对应 `mod-*.js` 的样式注入 | 先 grep 是否已有模块接管该控件 |
+| 某个页面的功能细节 | 建/改 `app/mod-*.js`，在 `ZF_MOD_FILES` 加一行 | 附B 新模块 recipe + 附A 加锚 |
+| 数据结构（加字段/加表） | SQL 补丁 + 字典登记 + api.js 包装 | 附B「新增字段 recipe」，版本闸只看 `config.schema_version` |
+| 公共能力（弹层、picker、样式工具） | `app/mod-core.js`（`ZM.u`） | 别在业务模块里复制一份 |
+| 库端逻辑（函数、视图、授权） | Supabase SQL 补丁，交派单方执行 | 字典 §一 记账，执行后看 `config.schema_version` |
+
+## 4. 模块清单
+
+### 4.1 页面 × 模块对照（先看这张，再看逐模块清单）
+
+**口径**：页面清单来自 `index.html` 实测的 18 个 `#page-*` 容器（旧说法「16 页面」已过时；路由表 `routeTitles` 另有 19 条，其中 `app` 没有对应容器，属遗留项）。「谁渲染」列是 app.js `renderAll()` 里实际调到的基座渲染函数；「主要补丁模块」列按各模块的入口描述归纳（多数模块以控件选择器而非 `#page-*` 接管页面，本列**不保证穷尽**，也未逐模块跑线上验证）——跨页模块（`core` / `b94` / `b271`）与只挂 hook 的模块不一定出现在某一行；动手前先 `grep` 该页控件的选择器，确认实际接管者。
+
+| 页面（`#page-*`） | 谁渲染 | 主要补丁模块 | 你在这里常做的事 |
+|-|-|-|-|
+| `dashboard` 知识总览 | `renderDashboard` | b302 最近足迹 / b86 备份提醒 / b252 待确认 / it05 ±1 图谱窄条 / it22 区块痕迹 / it18 事件流 | 看全局、点最近打开、存快照入口 |
+| `module` 模块首页 | `renderModule` | b95 工具栏上下文 / b75 结构变动预演 / b273 查看原资料 / b103 快照打标 / it18 | 模块总大纲、改名/归档预演 |
+| `knowledge` 节点详情 | `renderKnowledge` | b91 子树与合并 / b274 编辑入口 / b127 对比 / b77 高亮 / it02 问答对 / it03 引用三态 / it10 节点角色 / it11 出处段锚 / it12 自测 / it15 信息组 / it16 信息栏 / it20 来源 / it21 属性 / it22 表格 / it23 关联 | 读节点、改区块、挂资料 |
+| `relations` 双向关联枢纽 | `renderRelations` | b236 取数节点指示条 / b84 镜像 / it04 建链 / it13 热度榜 / it19 待连接删除 / it23 失效与可信度 / it16 | 修失效关联、建链 |
+| `pending` 待确认清单 | `renderPending` | b75 事件流水 / b76 撤回 / b252 乐观确认 / m6x 盲区 / it20 | 处理待确认、标记来处 |
+| `snapshots` 状态与快照 | `renderSnapshots` | b103 快照治理 / b256 加载占位 / b205 流水扩窗 / b75 页签 / it18 | 存/删快照、看流水 |
+| `inbox` 收件箱与资料 | `renderInbox` | b76 收件箱三出口 / b86 老化分流 / b113 逐段处置 / b252 / b273 | 资料入库、拆目录 |
+| `import` 导入中心 | `renderBatches` | b84 导入确认与镜像 / b86 逐节点策略 / b75 / b76 / b74 空态模板 / b113 | 导入模板、撤销批次 |
+| `interviews` 面试复盘 | M7 段（app.js）+ 模块 | b231 settle 占位 / b133 首刷假空态 / b121 搜索计数 / b139 深链 / b302 足迹 / b112 | 场次、题目、复盘总结 |
+| `question-detail` 面试问题详情 | M7 段 | b127 对比 / b131 题目标签 / b134 场次总结 | 单题查看与标签 |
+| `projects` 项目案例 | mod-project.js（独立加载） | mod-project / m6x 盲区卡片 / b302 / it18 | 项目列表、筛选 |
+| `project-detail` 项目完整档案 | mod-project.js | mod-project / m6 自定义字段与日期闸 / m6x 产出物 / b224 盲区转新节点 / b139 深链 / b134x picker 守卫 | 项目档案、关联、产出物 |
+| `search` 全库搜索 | app.js 搜索段（命令面板同源） | b77 高亮定位 / b260 竞态守卫 / b121 面试链 / tag 标签库 | 全局找东西 |
+| `data` 导出与数据安全 | `renderData` | b84 完整备份 / b77 模板版本 / b86 备份提醒 | 导出、备份、脱敏 |
+| `recycle` 回收站 | `renderRecycle` | 无专属模块（删除入口在 it22 / b91，恢复走 api.js） | 还原节点、清空 |
+| `version` 版本只读回看 | 冻结页静态 + 模块注入 | 无专属模块（读 `fn_version_view`，回滚 `fn_version_rollback`） | 看某版快照内容 |
+| `resource-detail` 原始资料详情 | 模块注入 | b76 / b86 / b272 挂载详情 / b113 | 资料原文、挂载 |
+| `lock` 访问口令校验 | 冻结页登录段 + `showLock` | b112 锁屏卡残留 | 登录、忘记密码 |
+
+> 这张表的用法：**要改某个页面上的东西，先在这一行找到「主要补丁模块」，再回 4.2 看该模块的「管什么｜入口｜读写」。** 同一控件被多个模块接管时，以更晚批次的那个为准（批次号越大越晚）。
+
+### 4.2 逐模块清单
 
 格式:文件｜管什么｜入口｜读写。★=带 p_expect_rev;函数级位置见附A
 
@@ -80,7 +243,7 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - sb.js｜会话与 rest/auth 裸调,暴露 window.SB;request() 18s AbortController 超时兜底(BUG-257 批265:超时抛 code='ZF_TIMEOUT'/status=0/unconfirmed=true「未收到服务响应…结果未确认」,opts.timeout 可按调用覆盖,头像上传 60s;refresh 遇 ZF_TIMEOUT 不清会话直接上抛)
 - parser.js｜模板解析纯函数 root.TemplateParser(单测 tests/parser.test.cjs)
 - api.js｜window.ZF_API:全部 RPC/视图包装,唯一数据口;versions() 窗口按墓碑数放大取数(BUG-241 批242:tombstoned→p_limit=n+1+t 再 slice(0,n),retention 取不到退 n+1 兜底)
-- app.js｜16 页面路由+renderAll/boot/loadAll/showLock/openNode+toast/nav/when+命令面板;快照按钮 busy 态 `snapBusySet`(按本次点击元素批量置/复位 + 30s 写超时兜底, BUG-242 批244);逐函数见附A
+- app.js｜18 个页面容器/19 条路由+renderAll/boot/loadAll/showLock/openNode+toast/nav/when+命令面板;快照按钮 busy 态 `snapBusySet`(按本次点击元素批量置/复位 + 30s 写超时兜底, BUG-242 批244);逐函数见附A
 - app.js·M7 段｜面试库+弹窗+节点页项目组｜interviews 路由｜fn_interview_*
 - app.js·QA452 段｜导出脱敏(maskedBlocks)｜data 页导出｜fn_export
 
@@ -89,7 +252,7 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - mod-b271｜BUG-271(批292)｜openNode 慢网就绪守卫:boot 的 await 链(schema→loadAll)未走完的有会话窗口(慢网 4-6s)内,页面已可交互但 D.active/D.modulesActive 尚未赋值——app.js var D 字面量补 `active: [], modulesActive: []` 两键从 t=0 兜住 TypeError(renderKnowledge→moduleNodes 对 undefined 取 .filter);本模块再包一层:就绪判据=D.modules/D.nodes 均非空数组(D.blocks 恒对象不作判据),未就绪时包装 ZM.api.openNode 排队、document 捕获相位拦截 .tree-node/.directory-row/[data-jump-node]/[data-rel-open]/[data-zf-bookmark-open]/[data-zf-rv-node-open]/.command-result 入口点击(可取 id 者排队、命令面板结果仅截停提示)+「仍在加载」toast,就绪后 render 广播/500ms 轮询(上限~60s 如实放弃)自动重放开节点;就绪后零干预(guarded 计数冻结、包装直通)｜全站 openNode 入口/命令面板/慢网刷新+立即点节点｜零 SQL(注册表首位,先于 b231 执行以覆盖启动窗)
 - mod-b231｜BUG-231｜面试页 settle 期加载态(占位块 .zf-b231-loading,M7 真实落笔即让位,隐藏冻结假空态)｜interviews 深链/首刷｜零 SQL(注册表第二位,批292 前为首位)
 - mod-b256｜BUG-250/251(批256)｜快照页加载期空态口径:boot() await 链未走完的启动空窗内 #page-snapshots 加 zfb256-loading——#snapshotList 注入「正在加载快照…」(#zfB256Note)+其余子元素隐藏、b103 chips/窗口提示整排隐藏换「快照加载中…」(#zfB256BarHint)、分布数字/进度条隐藏换「加载中…」(#zfB256DistHint);就绪判据同 b205 baseLoaded(D.stats!=null,兜底真实卡片在场),就绪即摘类让位、真·空库恢复原生「尚无快照」;纯加类/占位不动 b103 逻辑(与 BUG-247 同拍重算不叠加)｜快照页首屏/整页 reload｜零 SQL(注册表第三位,紧随 b231/b271);批281 追加 BUG-256 缓速出口——占位注入时刻起计时(state.paintedAt,摘除/让位即清零、重注入重新起表),1s 心跳超 SLOW_MS(默认 10000,window.ZF_B256_SLOW_MS 可 hook)后 #zfB256Note 副文案换「网络较慢或服务暂不可用,可稍后刷新重试」(主文案不变);挂起≠失败:只提示不重载,loadAll 整体失败仍走 boot().catch 锁屏(失败不谎称空库边界不动)
-- mod-core｜公共层 ZM.u(见"六")+picker 挂起守卫+遮罩穿透拦截(b138 前移,探针 U.pickerBackdropGuard)+U.openModal 开窗即按在场可见浮层最大 z+1 内联提层(批246/BUG-245,后开压先开;无更高层保持基线 z:80)
+- mod-core｜公共层 ZM.u(见第 6 章共通函数)+picker 挂起守卫+遮罩穿透拦截(b138 前移,探针 U.pickerBackdropGuard)+U.openModal 开窗即按在场可见浮层最大 z+1 内联提层(批246/BUG-245,后开压先开;无更高层保持基线 z:80)
 - mod-tag｜M3-F20/F22｜标签改名/合并/计数筛选｜标签库｜fn_tag_*
 - mod-it04｜IT-04｜未连接提及一键建链｜关系页第三页签｜fn_relation_create
 - mod-it05｜IT-05/06｜±1 跳图谱浮层｜首页窄条+节点页关联区｜读 v_relations/v_nodes
@@ -118,11 +281,11 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - mod-b86｜M8/M9｜资料拆目录/老化分流/逐节点策略(F13)/备份提醒(F22)｜首页+资料+导入+数据页｜fn_material_link/fn_stats/fn_backup_full/fn_apply_import
 - mod-m6｜M6-F02/F11｜日期必填兜底包装(原生闸在 project submitForm)/自定义字段｜项目详情页｜fn_project_field_*(#29 探测)
 - mod-m6x｜M6-F07/F09/F10+114｜产出物/盲区面板｜项目详情页｜deliverable_*/blind_*(探测降级)
-- mod-b91｜M2/M3+BUG-206/232/233/262/263/266/267｜拖拽/复制子树(full 默认)/拆分/合并过户+移动降级同构(moveGate,见"四")+合并弹窗占位 selected/方向摘要(BUG-262)与冲突锚定源·不关窗保选择(BUG-263,见批次275 锚)｜模块页节点树｜fn_node_move★/copy★/merge★(#32)+fn_block_relocate
+- mod-b91｜M2/M3+BUG-206/232/233/262/263/266/267｜拖拽/复制子树(full 默认)/拆分/合并过户+移动降级同构(moveGate,见第 8 章排错手册)+合并弹窗占位 selected/方向摘要(BUG-262)与冲突锚定源·不关窗保选择(BUG-263,见批次275 锚)｜模块页节点树｜fn_node_move★/copy★/merge★(#32)+fn_block_relocate
 - mod-b91·写库闸门三态｜probe=null/true/false;缺 SQL 演示+置灰+横幅;探针 ZF_B91.state(改态必须 publishState)
 - mod-b94｜IT-09/IT-07+BUG-266①｜SB.rpc 乐观锁注入+冲突提示;标签层级树｜标签库"层级"｜fn_tag_parent_set(#33 探测)
 - mod-b104｜M9-F36｜渲染同源/改名不改存储值/locked 禁删｜区块栏+关联弹窗｜fn_type_*(#36,缺 SQL 回退 it21)
-- mod-project｜M6｜项目库主体(fmtLocalDay 见"四"BUG-225;M6-F04 历史轨迹=landingHistory 批133;BUG-238 日期必填原生闸=submitForm;BUG-240 关联解除双口径=api.js projectLinkRemove 回落;BUG-244 问题页关联分区口径=wrapIvRelations 分流时留存 qNodeRels、m6QGroupPaint 同拍修 M7 标题计数(节点+项目)与空态文案(批250);BUG-278 真实点击不落 project_open=bind() 点击/键盘两路改经 openDetailViaFacade 走 window.ZF_M6.openDetail 门面(批316);BUG-275 反推入口主数据态不可达+数据源口径相反=filterBarHtml 工具栏常驻 data-zf-m6-act=reverse 入口、openReverse 改 api.js projectReverseQuestions {orphan,linked} 两组渲染(批313);BUG-283 反推口径=api.js 两处反推查询补 invalidated_at=is.null,失效关系不再挤占未归属组/不再标注已删项目名(批321))｜projects/project-detail 路由｜fn_project_*+v_projects/v_events
+- mod-project｜M6｜项目库主体(fmtLocalDay 见第 8 章 BUG-225;M6-F04 历史轨迹=landingHistory 批133;BUG-238 日期必填原生闸=submitForm;BUG-240 关联解除双口径=api.js projectLinkRemove 回落;BUG-244 问题页关联分区口径=wrapIvRelations 分流时留存 qNodeRels、m6QGroupPaint 同拍修 M7 标题计数(节点+项目)与空态文案(批250);BUG-278 真实点击不落 project_open=bind() 点击/键盘两路改经 openDetailViaFacade 走 window.ZF_M6.openDetail 门面(批316);BUG-275 反推入口主数据态不可达+数据源口径相反=filterBarHtml 工具栏常驻 data-zf-m6-act=reverse 入口、openReverse 改 api.js projectReverseQuestions {orphan,linked} 两组渲染(批313);BUG-283 反推口径=api.js 两处反推查询补 invalidated_at=is.null,失效关系不再挤占未归属组/不再标注已删项目名(批321))｜projects/project-detail 路由｜fn_project_*+v_projects/v_events
 - mod-b113｜M9-F30｜AI 整理稿痕迹+原稿留档+批次反查｜导入后处理｜fn_apply_import/fn_material_add/fn_search
 - mod-b121｜M7-F08/BUG-156｜面试搜索计数修正(ivSearch 包装)+重绘守卫｜面试页｜零 SQL
 - mod-b127｜BUG-200｜题目标签补池+来源条目删除｜面试列表/来源区｜fn_block_delete(#10)
@@ -142,354 +305,12 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 - mod-b273｜BUG-273(批308)｜模块页原始总大纲区「查看原资料」跳转接线——认领 index.html:1042 data-toast 占位按钮(摘属性+真 handler,data-zf-b273 幂等);来源解析=当前模块存活节点→v_material_links(relation='derived')反查资料(命中数取众数),回退 batches.created_module_ids(先 D.batches 缓存后 REST)→b113 留档资料「导入原稿·批次 <batch_id>」标题前缀匹配;跳转 nav('inbox')+点 #resourceTabBtn+复位「全部资料」chip(属性未注入按文案兜底),[data-zf-material-open]/[data-reveal-material] 行锚 scrollIntoView 居中+琥珀高亮 2.4s;定位不到诚实 toast(已跳转资料库+原因),绝不弹旧占位「待接入」|模块页原始总大纲区|零新 SQL、index.html 不动
 - mod-b274｜BUG-274(批308)｜节点编辑入口寄生修复——#editNodeBtn 寄生「我的理解」区块头(index.html:1086),节点无该区块时 fillBlock 隐藏宿主、按钮 0×0 恒不可达;产库评估(2026-12-15):19 存活节点 12 无该区块(8 零区块,含 12-04 种子),真实可达=UI 新建空白骨架(app.js `if (skel === 'blank') return afterPos;`)/导入模板无该区块行/直接 API;修法=节点操作栏 .node-title-actions(固定区块 index.html:1071)注入恒可达入口 #zfB274EditBtn,点击委派 #editNodeBtn 原处理器(单一逻辑源,不复制编辑/保存逻辑),MutationObserver(class+childList) 同步 editing 态文案(编辑节点/保存理解);b95 隐藏区块→空态救援不动,两路互不依赖|知识页节点操作栏|零新 SQL、index.html 不动
 
-
-## 附A、函数定位索引
-
-用法:锚=文件内唯一命中特征行(不写行号);列序=入口｜对外暴露｜关键内部函数;先查附B
-
-### app.js 内部(16 页面路由 + 核心段)
-
-- api.js｜`root.ZF_API = API`｜`function list(`/`function versionTombstones(`(BUG-241 墓碑探针,fn_version_retention_get.tombstoned,并发合并不跨批缓存)/`versions: function`(BUG-239+241 窗口取数: n+1+t 后 slice)/`projectLinkRemove: function`(BUG-240 双口径)
-- app.js｜16 路由渲染锚 `function renderDashboard`/`function renderModule(`/`function renderTree`/`function renderKnowledge`/`function renderSnapshots`/`function renderSearch`/`function renderData`/`function renderGaps`(另 8 个同构 renderXxx:ModuleEmptyState/Relations/Repairs/Pending/Inbox/Recycle/ImportConflicts/Batches);总绘 `function renderAll`;启动 `async function boot`;全量 `async function loadAll`;锁屏 `function showLock`;节点 `function openNode(`;toast/nav/when;D 缓存 `var D = { modules`;注册表 `var ZF_MOD_FILES`;命令面板 `function renderCommand`;批234 增补 `Array.isArray(iv.items)`(面试问答合并分支判定);批244 增补 `function snapBusySet(`/`function zoSaveSnapshot(`(BUG-242 快照按钮 busy 态按本次点击元素批量复位、成功/失败/超时四分支必复位);批284 增补 `function bootNavKeepModals(`(BUG-261 启动窗内 boot 收尾导航快照/恢复在场可见 .modal-backdrop,命令面板不被连带关闭);批292 增补 var D 字面量两空键(BUG-271,锚 `var D = { modules` 行内 grep `modulesActive: []`)+ZO 回收站渲染调用点改 `API.blockTrashList(`(BUG-272,app.js 内 grep 唯一命中)
-
-### 各 mod 模块
-
-- b271｜｜`window.ZF_B271 =`｜`function ready(`/`function queueOpen(`/`function tryReplay(`/`function armPoll(`(500ms 轮询,120 tick 上限)+捕获层 `WITH_ID =`(openNode DOM 入口选择器表)+包装 `A().openNode = function`(grep `__zfB271Wrapped`)；探针 ZF_B271.probe()={ready,queued,guarded,blocked,replayed,dropped,polls,activeIsArray,modulesActiveIsArray,apiWrapped}
-- b103｜｜`ZF_B103 =`｜`function paintRule`/`function paint(`/`function openDelete`；批217 增补 `function kindOf(`(存量 mislabel 显示归一)/`function kindLabel(`/`function applyKindFilter(`(五 chips+空态)/`function renderWinHint(`(窗口口径)/`function moduleCtxId(`(页面激活双重闸)/`function wrapCreateVersion(`(导入后 p_kind 纠偏+模块页链 fn_version_scope)；批250 增补 `function doDelete(`(BUG-247 摘卡同拍 applyKindFilter()+`state.rule.active` 乐观 -1)/`function afterWrite(`(删除/清理成功后的整刷+refreshRule 链)
-- b104｜｜`ZF_TD36 =`｜`function fetchDict`/`function paintBlockType`/`function probe`；批230 增补 `function paintDictNote(`(BUG-199 面板说明对齐服务端字典读数)/`function watchNote(`(zoDict 重绘后自动回正)
-- b112｜｜`ZF_B112 =`｜`function openMatDel`/`function storageDelete`/`function probeMat`；批234 增补 `function bindRealNavDetector`/`function zfNavChanged`/`function zfCloseBackdrops`
-- b113｜｜`ZF_B113 =`｜`function renderPanel`/`function schedulePaint`/`function paintSummary`
-- b121｜｜`ZF_B121 =`｜`function fixIvCount`/`function wrapIvSearch`/`init(`
-- b127｜｜`ZF_B127 =`｜`onCompareClick(`/`function doDelete`/`function fetchAllQuestions`
-- b131｜｜`ZF_B131 =`｜`function inject(`/`function tick(`/`function wrapUpsert(`/`function syncDiff(`/`function loadDict(`/`function blockInner(`｜探针 ZF_B131.state
-- b134｜｜`ZF_B134 =`｜`function inject(`/`function onSaveClick(`/`function paintDetail(`/`function writeAll(`/`function ensureExt(`｜探针 ZF_B134.state
-- b133｜｜`ZF_B133 =`｜`function needPaint(`/`function fire(`/`function wrapTagApi(`/`function applyTag(`｜探针 ZF_B133.probe()
-- b74｜｜`ZF_BT74`｜`function renderSnapshotList`/`function paint`/`function probeRpc`
-- b75｜｜`ZF_B75 =`｜`function impactOf`/`function paintAll`/`function wrapApi`；批217 增补 `function dedupSortConsecutive(`/`function dedupChangedList(`(排序事件连记显示去重)；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
-- b76｜｜`ZF_BT76`｜`BLOCK_TYPES =`/`function renderLedger`/`function doRawSave`；批274 增补 `var undoAt =`（BUG-259 时间轴置灰，renderLedger 内）/行级 `isDone =`（`undoAt[r.object_id] > rowTs` 判定）
-- b77｜｜`ZF_BT77 =`｜`function searchQuery`/`TEMPLATE_VERSION =`/`function initSearchHighlight`
-- b84｜｜`ZF_B84 =`｜`function rebuildPlan`/`function doImportWrite`/`function onConfirmImport`
-- b86｜｜`ZF_B86_INFO`/`ZF_B86_APPLY_PLAN_OVERRIDES`｜`AGING_DAYS =`/`BACKUP_DAYS =`/`function globalStrategy`/`function exceptionMap`/`function backupInfo`/`function installBackupWatcher`
-- b91｜｜`ZF_B91 =`｜`function openMoveConfirm`/`function doSplit`/`function subtreeCount`(BUG-232 滤软删)/`function moveGate`/`function applyMoveGate`(BUG-233 降级同构)/`function doMove`(失败三支)；业务动作别名:移动节点→`function openMoveConfirm(`/`function doMove(`(降级同构 `function moveGate(`)、拆分节点→`function doSplit(`
-- b91·复制子树｜`function openCopyModal(`｜`function copyGate(`/`function doCopy(`/`function publishState(`/`function isAuthErr(`/`function isMissingRpc(`｜探针 ZF_B91.state
-- b91·合并弹窗｜`function mergeTargetOptions(`/`function paintMergeSummary(`｜`function doMerge(`(内 grep `BUG-263`/`zfConflict`)、`S.mergeKeep`(grep `mergeKeep: null`)｜BUG-262 占位 selected+disabled/方向摘要 #zfB91MergeSummary;BUG-263 冲突两路(rev-conflict 错误路+resolve 路)不关窗、保留选择复选；业务动作别名:合并节点→`function mergeTargetOptions(`/`function doMerge(`
-- b94｜｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`；业务动作别名:版本冲突「该内容已被另一处修改」→`function revOf`;回收站恢复走 api.js `fn_node_restore`(BUG-268 未进 `var REV_TABLE =`,见批278)
-- b95｜｜`ZF_B95 =`｜`syncCheck =`/`function curMod`/`function pageModuleTitle`
-- b231｜｜`window.ZF_B231 =`｜`function paint(`(settle 占位)/`function realContent(`(剔除自身占位后判落笔)/`function tryPaint(`｜探针 ZF_B231.probe()
-- b256｜｜`window.ZF_B256 =`｜`var ON =`('zfb256-loading')/`function ready(`(就绪判据 D.stats!=null+真实卡片兜底)/`function update(`(加类+三占位)/`function tryUpdate(`/占位节点 id zfB256Note/zfB256BarHint/zfB256DistHint｜批281 追加锚:`var SLOW_MS`/`NOTE_SLOW`(缓速副文案)/`setInterval(function () {` 内 `state.paintedAt`(1s 心跳计时判据)｜探针 ZF_B256.probe() 回 on/ready/painted/cleared/slowShown/paintedAt/slowAt 与三占位计算样式
-- core｜｜`U.pickerArmed =`/`U.pickerSuppressClick =`/`U.pickerBackdropGuard =`｜`function q(`/`function qa`/`function one`;picker 守卫 `var PICKER = { armedAt`/`releaseOnClick = true;`;遮罩拦截监听锚 `U.pickerBackdropGuard = true;` 上方 addEventListener
-- b134x｜｜`ZF_B134X =`｜兼容兜底捕获守卫(锚 `function install(`)｜探针 ZF_B134X.guardOn/delegated(b138 起拦截在 core,delegated=true)
-- b224｜｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
-- b139｜｜`window.ZF_B139 = {`｜`function takeover(`/`function replayPopDeep(`/`function clearResidue(`/`function patchBanner(`/`function filterLinkDropdown(`/`function onGesture(`(isTrusted 闸)｜探针计数 B228.deduped/POP.fired/TK.untrusted
-- b205｜｜`window.ZF_B205 = {`｜`function loadOlder(`(keyset翻页)/`function fullList(`(统一仓库)/`function probe(`｜竞态三件套 `function baseReady(`/`function atEnd(`/initCount;205s 增补 `function baseLoaded(`/`function ensureStyle(`；批217 增补 `function universeAll(`/`function dedupSortConsecutive(`(去重后统一仓库,fillBar totalOverride)；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
-- b236｜｜`window.ZF_B236 = {`｜`function paintNodeBar(`/`function buildNodeOptions(`/`function patchEmptyGroupHints(`(空组入边提示)/`function confirmDelete(`/`function injectDeleteButtons(`/`function inboundByGroup(`｜`function onSwitchNode(`(select 直切)/`function ensureNodeBar(`;GROUP_OF 分组映射从 app.js 闭包写死复制、it14 `editing` 闭包量靠 [data-zf-rel-edit] 点击捕获(lastEditRelId)
-- it02｜｜-｜`function renderList`/`opener`/`function openEditor`
-- it03｜｜-｜`function renderEmbeds`/`function paintSelects`/`function blocksOf`
-- it04｜｜-｜`function render`/`function paint`/`function ensureTab`
-- it05｜｜-｜`function openGraph`/`function ensureHomeStrip`/`function ensureNodeEntry`
-- it10｜｜-｜`paint(`/`function curNode`/`init: function ()`
-- it11｜｜-｜`paint(`/`function blocksOfNode`/`function isSourceBlock`
-- it12｜｜-｜`function paint`/`function repaint`/`function openQuiz`
-- it13｜｜-｜`function ensure`/`function setOn`/`function isOn`
-- it14｜｜`ZF_REL52`｜`function doCreateRelation`/`function finishSave`/`saveRelation(`
-- it15｜｜-｜`function paintSrcView`/`function srcSave`/`paint(`
-- it16｜｜-｜`function paintRel`/`function paintTag`/`function paint(`
-- it17｜｜`ZF_AT17`｜`function storageUpload`/`function paintAll`/`function downloadRow`
-- it18｜`'it18'`｜`ZF_EV = ZF_EV`｜`function paintFlow`/`function paintFeed`/`function ensureBar`；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
-- it19｜｜`ZF_LK19`｜`function probe`/`function confirmDelete`/`function paintHint`
-- it20｜｜`ZF_SRC20`｜`function srcSave`/`function paintBlocks`/`function openSrcModal`
-- it21｜｜`ZF_BT21`｜`function paintTypeBar`/`function saveUserTypes`/`function openDictModal`
-- it22｜｜`ZF_BT22`｜`function paintBlockTimes`/`function paintHistory`/`function openDel`
-- it23｜｜`ZF_RL23 =`｜`saveWithDedup`/`function renderFilterBar`/`function probeExtraKeys`/`function refreshSqlOnlyNotes`（批318）
-- m6｜`'m6'`｜`ZF_M6X = M6X`｜`function renderRows`/`function paintFields`/`function probeFields`
-- m6x｜｜`ZF_M6X2 = M6X2`｜`function loadDeliverables`/`function blindDbLoad`/`function probeDeliv`
-- project｜`ZF_M6 = M6`｜`ZF_M6 = {`｜`function paintStats`/`function paintRows`/`function loadList`/`function landingHistory(`(M6-F04 v_events 轨迹拉取,失败返 null)/`function landingRowText(`(旧档→新档,null→未标注)/`function submitForm(`(BUG-238 原生两日期必填闸+（必填）标签)/`function wrapIvRelations(`(BUG-244 分流项目/节点行,同步留存 M6.qRels/qNodeRels)/`function m6QGroupPaint(`(BUG-244 M7 分区标题计数=节点+项目、空态口径同拍修正,置于 #zfM6QGroup 幂等早退之前)
-- tag｜｜`ZF_LK80`｜`function mergedOf`/`function paint`/`function saveDef`
-
-### 近两日新增函数索引（批次238 补录 · 2026-12-14）
-
-只列既有附A 未覆盖或描述不全的锚；已在各模块行覆盖的（b103 `function kindOf(`/`function kindLabel(`/`function applyKindFilter(`/`function renderWinHint(`/`function moduleCtxId(`/`function wrapCreateVersion(`，b75/b205 `function dedupSortConsecutive(`/`function universeAll(`，b112 `function bindRealNavDetector(`，app.js `Array.isArray(iv.items)`）不重复叙述，锚名照旧可用。三处同名函数（`dedupSortConsecutive` 在 mod-b75/mod-b205/mod-it18 各一处）必须带文件限定再 grep。
-
-- b103·窗口阈值｜`var WIN_CAP = 50`｜满窗判据 `loaded >= WIN_CAP || (!modFiltered && act > loaded)`，与 api.js `versions: function` 的默认 p_limit=50 同源；改窗口条数须两处同步
-- b112·导航接管｜`function wrapNavigate()`｜包装 window.ZF_UI.navigate（导航即 U.closeAll()）；裸 navigate（index.html 冻结页 [data-route] 委托与 popstate 不走此包装）→ 由下一条兜底
-- b112·真实导航侦测（批234/BUG-208）｜`function bindRealNavDetector()`｜双层：层1 捕获阶段 [data-route] 点击后 setTimeout 比对 page/hash；层2 `.page` 的 active 翻转观察（覆盖 popstate/hashchange/地址栏跳转）；命中即 `function zfCloseBackdrops()` 清零 .zfmod-backdrop，两层共用 `function zfNavChanged()` 判变更
-- b127·删除失败三档文案（批129/BUG-212）｜`function errText(`（mod-b127.js 内唯一）｜PGRST202/PGRST205/404→「删除接口未就绪（依赖 SQL 未执行），本次未删除任何内容」；42501/401/403→「没有删除权限或登录已失效，请重新登录后再试」；其余→「删除失败：<msg>（条目仍在）」。落点是弹窗内持久错误区 `function showErr(` / `.zf-b127-err`（role=alert，重试开始或关闭弹窗才消失），toast 只是 2.9s 瞬态副稿
-- b134x·弹窗遮罩守卫（批134/136/138）｜`function install()`（mod-b134x.js 内唯一；探针 `window.ZF_B134X = { version:`）｜picker 挂起期命中 `.modal-backdrop`/`.zfmod-backdrop` 即 stopPropagation+preventDefault；批138 起拦截监听随 mod-core 装载（`U.pickerBackdropGuard`），本模块 `delegated=true` 只上报探针，旧 core 组合才站内兜底安装
-- b75/b205·排序事件去重（批234/BUG-194）｜`function dedupSortConsecutive(events)`（按文件限定 mod-b75.js / mod-b205.js / mod-it18.js）｜按 object_id 维护锚点 lastKept：同对象 ±10s 且 changed 仅 sortIndex 时丢弃当前行，不再要求相邻；b205 `function universeAll()` 返回去重后的统一仓库，全部视图计数/操作条按 probe.uniCount
-- app.js·面试问答合并分支（批234/BUG-061）｜`Array.isArray(iv.items)`（判 RPC 返回 jsonb 对象而非数组）+ `var snip = qitem.snippet`（摘要取 snippet，RPC 无 answer 字段）｜命中并入 groups.others，映射 type='面试问题'、route='interview-question'、field='面试问答'
-
-
-### 批次244 新增锚（BUG-246 回退修复 · 2026-12-14）
-
-- api.js·存快照归属判定（**唯一，全仓只此一处**）｜`function scopeCtxId(`｜双重闸：`ZF_MOD.api.current.moduleId` 非空（对象引用取实时值）**且** `#page-module` / `#page-knowledge` 处于 `.active`。`current.moduleId` 离开模块页后滞留（只有 renderModuleEmptyState / signOut 置空），单看 moduleId 必误标非模块页 → T7b 反向用例即此闸
-- api.js·写侧归属与类型纠偏｜`createVersion: function (label, milestone)`（api.js 的 API 对象成员，唯一定义处）｜`label==='自动快照（导入后）'` → `p_kind:'auto'`；`auto || milestone` 直接返回（不打标）；否则 `fn_create_version` 落库后按 `scopeCtxId()` 链 `fn_version_scope({p_version: 返回体 id, p_module})`，**打标失败静默不阻断创建**（`then(ok, ok)` 双分支都回 r）
-- api.js·就绪标记｜`API.createVersion.__zfScope = 1`｜置在 `root.ZF_API = API;` 之前；mod-b103 以此判定「打标已内建」→ 跳过包装并置 `__zfb103`，避免同一快照被 `fn_version_scope` 打两次
-
-
-### 批次262 新增锚（M8-F13 挂载条目说明与详情层 · 2026-12-14）
-
-- mod-b262·点击拦截（**相位铁律**）｜`function onWinClick(`｜注册在 **window 捕获相位**——app.js 的 click 分发器在 document 捕获相位（`}, true)` 收尾的 addEventListener，批次十二段附近）且对 #zfExt* 容器 stopPropagation；同为 document 捕获则后注册者永远收不到事件，**必须上移一层到 window**。命中 `[data-ext-open]` 即 stopPropagation 阻断直跳、改开详情层；命中 `#zfExtDo` 只暂存说明不拦（真实落库仍走 app.js extDoUpload）
-- mod-b262·说明补写链｜`function stashDesc(` + `function attachDesc(`｜确认挂载点击时暂存「说明+名称+大小+时间窗」，落库后每 200ms 轮询 IndexedDB meta（键 `zf.mounts.v1` / store `meta`）按「名称 normName 归一 + size + at ≥ t-2s 且 desc 为空」命中即 put 回写，最多 25 次（~5s）；未命中兜底放弃——记录仍在、仅说明未写上，详情层可补填
-- mod-b262·详情层｜`function openDetail(` / `function openInTab(` / `function saveDesc(`（均 mod-b262.js 内唯一）｜详情层 DOM #zfB262Detail/#zfB262Backdrop（z-index 148/149，压挂载面板 141）；用户挂载走 blobGet→objectURL 新标签（先同步 window.open 再异步取 Blob，防非用户手势弹窗拦截，与 app.js extOpenRow 同口径）；内置项 builtinRec 只读「—」、保存钮隐藏
-- mod-b262·chips 悬浮 title（BUG-260）｜`var t = d ? d : '点开看详情';`（enhanceRows 内 chips 循环，mod-b262.js 唯一命中）｜悬浮 title 给说明全文：旧版 >60 字截断加「…」（QA 批263 实证 67 字 hover 仅 61 字符）→ 去截断给全文；说明上限 200 字（#zfExtDesc maxlength）原生 tooltip 可承载；列表 .zf-ext-desc 单行省略 CSS（nowrap/ellipsis）**不变**——列表展示层设计，只改 hover title
-- mod-b262·列表两行增强｜`function enhanceRows(` + `function relTarget(`｜observer 只对挂载四容器（#zfExtRows/#zfExtChips/#zfExtShelfList/面板族）的 childList 变动做 60ms 去抖增强，自身注入（.zf-ext-desc/#zfExtDescWrap）不算外来变动防自激循环；行 id 取行内 `[data-ext-open]` 属性（行本身不挂 id）
-- 冒烟｜tools/smoke_b262.cjs（23 断言：源码锚/文案/说明字段显隐/两行/详情非直跳零新标签/详情内开新标签/无说明「—」/内置同口径/BUG-260 悬浮 title 全文（67 字不截断+17 字不变+详情 67/67+行高与单行省略 CSS 不变）/清理对账/零异常）；红控 SMOKE_DIST=<修复前基线> 12 红字面复现「点条目直接新标签打开」
-
-
-### 批次265 新增锚（BUG-257 请求层超时兜底 · 2026-12-14）
-
-- sb.js·超时常量｜`var REQUEST_TIMEOUT_MS = 18000`（唯一）｜全请求默认 18s；改超时只动这一行，探针 `S.TIMEOUT_MS` 同步暴露给冒烟断言 15~20s 区间
-- sb.js·超时错误工厂｜`function timeoutError(`（唯一）｜产出 code='ZF_TIMEOUT'/status=0/unconfirmed=true，文案只说「未收到服务响应…结果未确认」不暗示成败；写路径调用方按 `e.code==='ZF_TIMEOUT'` 分支给「结果未确认」口径（已落地：b127 errText、app.js 区块删除 catch）
-- sb.js·request 超时段｜`var ctl = (typeof AbortController`（唯一）｜AbortController+setTimeout 覆盖「连接挂起」与「响应头已回但 body 停摆」；abort 后 catch 里以 `timedOut || e.name==='AbortError'` 归一为 ZF_TIMEOUT；timer 在 finally 必清
-- sb.js·refresh 超时分支｜`if (e && e.code === 'ZF_TIMEOUT') throw e`（唯一）｜平台抖动不销毁本地会话（不踢回锁屏），其余失败维持 saveSession(null)+return false
-- 冒烟｜tests/smoke/login_timeout_fallback_check.cjs（原 bug257.cjs；14 断言+1 BLOCKED 位：常量探针/合成挂死 22s 内 lockError+busy 复位+可重试/慢 10s 504 不误触发/rpc 直测 ZF_TIMEOUT/真实登录回归/零页级异常）；跨域合成响应必须带 ACAO 头并放行 OPTIONS 预检，否则 fetch 拿到 TypeError 而非 504 状态
-
-### 批次272 新增锚（M8-F13 扩展：挂载大类归属+分组+链接挂载 · 2026-12-15）
-
-- mod-b272·大类存储｜`function loadState(` + `function saveState(`（均唯一）｜localStorage 键 `zf.mountcats.v1`，结构 `{v, cats:[{id,name}], collapsed:{}, seeded}`；预置三类 id 固定 `cat-preset-interview/cat-preset-project/cat-preset-study`；「未分类」是虚拟兜底 `__uncat` 不入库不可删；seeded 标记播种幂等（已有键不重播）
-- mod-b272·条目归属｜`function metaUpdate(`（唯一）｜**单 readwrite 事务原子读-改-写**（get→mut→put）——与 b262 attachDesc 补写交错时先 get 后 put 会互相覆盖丢字段，改名/改大类/挂归属/删大类摘除全走此函数；存量无 cat 不搬数据，读时缺省 `__uncat`（迁移幂等，T8 直插 IDB 存量记录冷启动验证）
-- mod-b272·分组渲染｜`function regroup(`（唯一）｜收集 #zfExtRows 现有行 byId（url 行以 meta 真值为准,已删行丢弃）+补建 url 行（`function buildUrlRow(`）→ 按 st.cats 顺序分组+未分类兜底 → 重建 `.zf-b272-group[data-cat]`（ghead 名称+条目数可点折叠,gbody 行容器）→ 签名幂等早退防 MutationObserver 自激（b205 同款,但见 BUG-264：早退守卫必须含 DOM 实况校验 `function domGrouped(`——ghead 在位且无游离平铺行才允许跳过,app.js extPaint 整片重铺抹组后 sig/标记不变会造成坏守卫误判）；空大类分组保留展示（0 条）——用户能看到大类存在才能把条目移进去
-- mod-b272·面板注入三件套｜`function injectCatField(`（上传区大类下拉,随 #zfExtNameWrap data-on 同步显隐）+`function injectUrlBlock(`（链接挂载区,urlOk 禁 javascript:/data:/vbscript:）+`function injectCatManager(`（大类管理:新建重名拦截/重命名条目归属同步/删除两次点击 armed 确认+提示 N 条目去向）——全部幂等（存在即跳过）
-- mod-b272·归属补写链｜`function stashCat(` + `function attachCat(`｜与 b262 stashDesc/attachDesc 同构：确认挂载时暂存所选大类,落库后轮询 meta 按「名称+大小+时间窗」命中即 metaUpdate 补写 cat
-- mod-b272·详情层扩展｜`function populateDetail(` + `function saveDetailEdit(`（均唯一）｜populate 在 b262 render 完成后注入 #zfB272EdWrap（名称+大类编辑区,builtin 隐藏）+置换打开钮（url 条目隐藏 #zfB262Open 显 #zfB272Open 直开 URL 非 blob）；saveDetailEdit=metaUpdate 改名+改大类→regroup(true) 面板立即移动
-- mod-b272·url 条目删除｜`function delUrlRow(`（唯一）｜app.js extFind 只认 EXT.userRows 缓存（url 条目不在内,删除静默 no-op）→ 本模块接管：metaDel+blobs 无、行直接摘除+regroup
-- mod-b272·事件相位｜`function onWinClick(`（唯一）｜window 捕获相位与 b262 共存——b262 先注册先触发但只用 stopPropagation（**同节点监听器不受 stopPropagation 阻断,仍按注册序都执行**）,本模块照样收到事件：[data-ext-open] 只记录 lastOpenId 不拦（详情层开层由 b262 做）,自身控件（#zfB272EdSave/#zfB272Open/管理区/链接区）命中才拦
-- mod-b272·**observer 批次早退坑（本批新踩,排错首查）**｜`function onMut(`（唯一）｜body observer(childList+subtree+attributes[hidden]) 同一批次里 b262 render 的 textContent 改写（childList,目标在 #zfB262Detail 内）与 hidden 翻转（attributes）混在一起——**childList 分支一旦 return 就把同批 attributes 记录跳掉,populateDetail 永不触发**（首轮冒烟 T4 假 FAIL 的根因）；修法=全程不早退,needEnhance 打标循环结束后统一 scheduleEnhance；hidden 翻 true（关详情）时复位 populatedFor/lastOpenId,同条目再开重填最新值
-- 冒烟｜tools/smoke_b272.cjs（30 断言：源码锚/面板三件套/上传选类落组/链接挂载落组/详情编辑预填+钮置换+真开新标签/改名+移动落新组/管理器重命名跟随+重名拦截/删除提示去向+条目保/折叠跨刷新+存量迁移字段落位/内置回归/冷启动首开分组 T1d/关闭再重开保组 T1e/重载冷启动多行态 T8d/零异常）；红控双基线：批272 修复前基线 25 红（T0a/T0b/T1/T2 字面复现,T3~T9 门控记预期红）、**批276 BUG-264 基线（git archive 9229dfb）T1d/T1e 两轮均红**——字面复现 `{"grouped":"1","groups":0,"gheads":0,"flat":1}`（容器标记在位而分组容器实际不存在）;T8d 基线上自愈绿（T8 流程数据变更换 sig 绕过坏守卫,与 QA 线上「3 次首开 2 次复现」间歇吻合,红控结论由 T1d/T1e 承载）,全程不中断
-- mod-b302·栏分类｜`function classify(`（唯一）｜打开栏=OPEN_ACTIONS（node_open/project_open/interview_open→节点/项目/面试）；修改栏=MODIFY_ACTIONS（create/update/status/node_status）且 objKind 归并命中（node/nodes/block/blocks→节点、project→项目、interview→面试）；`function skipRow(` detail.probe===true 恒跳过（批302 开发探针在产库留 2 条 nil-UUID project_open/interview_open，已披露）
-- mod-b302·列表与 chips 接管｜`function paint(` + `function chipsEnsure(`（均唯一）｜paint 全量重绘 #page-dashboard .activity-list（模板=首个 .activity-item 克隆，空态如实文案）；chipsEnsure 克隆替换 [data-footprint] 杀 index.html:1776 演示监听（原脚本仅切类+隐藏第 3 条），data-zfB302='1' 幂等；**MF.api.D 是数据对象不是函数**（批205 坑本轮复踩：`A.D().events` 必 TypeError，正确 `A.D.events`）
-- mod-b302·新鲜拉取与激活观察｜`function refresh(` + `function observeDash(`（均唯一）｜API.events(60)、3s 节流、仅 dashboard 在场才 paint；observeDash=MutationObserver 盯 #page-dashboard attributes[class]——**index.html navigate() 只切 page 类不触发 renderAll**，进 dashboard 的重绘/拉新必须靠 class 翻转捕获（render 钩 + 1.2s 首轮定时兜底）
-- mod-b302·打开发射｜`function emitOpen(` + `function wrapOpeners(`（均唯一）｜fn_event_add p_object='project'/'interview'（**对象白名单批302 探针实证：project/interview 接受落库、'nodes' 直写被服务端静默跳过**——节点打开只能走 fn_node_open，api.js nodeOpen 自带 PGRST202 回退）；包装 try/finally 保证发射必达；lastEmit 按类型末次去重；**wrapOpeners 不设总闸、逐目标按 __zfb302 标记自愈重包**——mod-project.js 经 app.js 尾部注入器 `s.src="app/mod-project.js"` 在各模块之后执行（init 时刻 ZF_M6 不存在属预期），且其 hookM7() 整体重赋值 ZF_M7.openQuestion 不保留任何标记，必须在每次 render/激活时重包
-- 冒烟｜tools/smoke_b302.cjs（20 断言：源码锚/chips 重绑+探针/打开栏首行+零修改类+三类齐/修改栏排除 open·reveal·delete+状态旧→新+三类齐/验收①新打开进首位/探针行跳过/三入口包装+project_open·interview_open 发射+去重/演示脚本失效/零异常）；红控基线 git archive 02b6272（修复前）15 红全程不中断——T1c/T2a 字面复现旧单栏混合 `["打开节点…","更新节点…","项目变更…",…]`、T6 字面复现演示脚本 `{"total":5,"hidden":1}`、T5 三入口无包装零发射
-- mod-b273·按钮认领与解析｜`function findBtn(`（唯一）＋`function resolveByLinks(`（唯一）＋`function resolveByBatch(`（唯一）｜findBtn 幂等认领（data-zf-b273=1，MutationObserver childList+subtree 防 innerHTML 重建丢失）；resolveByLinks 取众数资料 id；resolveByBatch 先 D.batches 缓存（**D 是数据对象不是函数**，批205/302 同坑勿再踩）后 REST，created_module_ids 数组用 Array.isArray 判
-- mod-b273·跳转定位｜`function locate(`（唯一）｜nav('inbox')→80ms→#resourceTabBtn→120ms→全部资料 chip→120ms→行锚定位；链式 setTimeout 与 b252 zoNmGoto 先例同构；高亮=outline 2px #f59e0b + boxShadow 4px rgba(245,158,11,.25)，HL_MS=2400 后复原
-- mod-b274·注入与态同步｜`function inject(`（唯一）＋`function syncLabel(`（唯一）｜宿主 #page-knowledge .node-title-actions；编辑态判据=#editNodeBtn classList 含 editing（app.js ACTIONS[#editNodeBtn] toggle 的同一键，勿用文案判——保存分支文案由 span 改写）；MutationObserver attributeFilter 只盯 class 翻转，childList 变化才 ensure()，防自激循环
-- 冒烟｜tools/smoke_b308.cjs（16 断言：T0 源码锚+index.html 冻结；T1 认领/可见性前置/真实点击→收件箱激活+resourceView 可见+行定位琥珀高亮+toast 如实；T2 无来源兜底仍跳转+诚实 toast；T3 零区块节点操作栏入口存在/盒模型/命中自身/点击进编辑态 contentEditable+文案同步/再点退出；T4 render 后幂等唯一；T5 零 JS 异常）；红控基线 git archive 72372f9 前态（修复前）13 红全程不中断——T1c 字面复现 hash 停 #module 零跳转、T3a 字面复现入口不存在，T0d/T1b/T5 两侧绿
-
-### 批次274 新增锚（BUG-259 同一条目二次转出后撤回入口消失 · 2026-12-15）
-
-- mod-b76·台账置灰时间轴｜`var undoAt = {}`（renderLedger 内，grep 唯一）｜旧 withdrawn[pid] 连坐判定（批次115）按「pid 全历史是否存在过撤回」置灰——任一 reopen/pending_undo 留痕后该 pid 所有台账行永久灰显禁点，二次转出的撤回入口被 UI 吞掉（服务端 fn_pending_reopen 通道正常，纯前端缺陷）。修法=撤回留痕改记时间戳 undoAt[pid]（取该 pid 全部留痕最大值），行级 `undoAt[pid] > Date.parse(本行 created_at)` 才置灰——只有发生在【本笔转出之后】的撤回才灰显本笔，历史更早的转出不连坐；台账 sig 由 withdrawn 键数改为 undoAt 键:值串（新留痕落库必触发重渲）。验收口径=撤回后再转出，第二笔显示活动撤回入口；点撤回全链（fn_pending_reopen→fn_event_add pending_undo→toast→重渲置灰）与第一笔一致
-- 冒烟｜tools/smoke_b259.cjs（16 断言：源码锚/index 冻结/验收1 二次转出第二笔活动+第一笔灰/验收2 点撤回全链/验收3 单笔未撤回不变量/验收4 三笔夹两撤回仅最新可撤回/活动按钮总数=3/零异常）；红控 SMOKE_DIST=<修复前基线> 8 红字面复现「badge 已撤回+btnDisabled=true」连坐置灰
-- 教训：**「按历史事件集合判当前态」的 UI 判定，凡对象可复转出/复处理后，必须问一句「这笔动作之后有没有发生过反向动作」——按时间轴判，不能按存在性判**；存在性判定的连坐缺陷在「二次操作」场景必然复发（同族先例：b205 baseReady 窗口就绪、b231 占位剔除）
-
-### 批次275 新增锚（BUG-262 合并弹窗下拉误选 + BUG-263 冲突文案主体错位/丢选择 · 2026-12-15）
-
-- mod-b91·合并弹窗占位｜`function mergeTargetOptions(`｜BUG-262 根因=占位 `<option value="" disabled>` 无 selected——浏览器自动选中首个未禁用项（selectedIndex=1），`doMerge` 的 `!target` 空值守卫 UI 不可达，不改选即误并进列表首项（批254 首程已实发）。修法=占位 `selected disabled`（默认 selectedIndex=0 空 value，守卫可达；**勿去掉 selected**）；`S.mergeKeep` 有记忆时恢复复选（选项仍在列表内才恢复，grep `mergeKeep: null`）
-- mod-b91·方向摘要｜`function paintMergeSummary(`/#zfB91MergeSummary｜确认前可见「源 → 保留方」，随下拉 change 实时重绘（openMergeModal 内 addEventListener）；未选时明示「未选保留方，直接确认会被拦截」
-- mod-b91·冲突分支｜`function doMerge(`（grep `BUG-263`/`zfConflict`）｜**两路都修**：①生产主路=mod-b94 中央包装把 `{conflict:true,currentRev}` 转为 rev-conflict 错误抛出（`e.zfConflict`）→ 走 doMerge 错误分支，旧版 `Uclose+丢选择+文案「该内容已被另一处修改」主体含糊`；②resolve 路防御分支同理。修法=弹窗不关、`S.mergeKeep` 记忆选择（重开复选）、按钮复位、文案主体=「被合并方已被他人修改」；rev 显式改从源取（`A().nodeById(ctx.src)`，生产 v_nodes 无 rev 列实际由 b94 从 v_node_ext 注入源 rev）
-- 数据字典补录：**fn_node_merge 的 p_expect_rev 比对/进位锚定 p_source（被合并方）**——2026-12-15 线上只读探针实锤（源 rev26/保留方 rev12 提交 expect 999999 → `{conflict:true,currentRev:26}`，探针零写入复验 rev 与 deleted_at 未变；批254 误并事故后源 rev=5、保留方恒 0 佐证）。冲突文案主体勿写「保留方」（保留方全程零写入）
-- 冒烟｜tools/smoke_b275.cjs（15 断言：源码锚/index 冻结/验收1 默认空态+空值守卫零写入/验收3 摘要实时/验收2 正常合并 RPC 五参+定位保留方/验收4 冲突不关窗保选择+重开复选/冲突后重试 p_expect_rev=4 通过/验收5 源不在候选+零异常）；红控 SMOKE_DIST=/tmp/dist_b275_pre（git archive 7c5da9d）9 红字面复现（selectedIndex=1 直接误并、冲突关窗丢选择、文案主体错）
-- 教训：**「冲突主体」类文案必须按服务端实际锚定对象写，不能按前端直觉写**——探针一次（p_expect_rev=999999 看 currentRev 归属）即可实锤锚定谁；同族排查法适用于所有 ★ 带乐观锁的 RPC
-
-### 批次276 新增锚（BUG-264 挂载面板冷启动首开分组标题行不渲染 · 2026-12-15）
-
-- mod-b272·分组守卫 DOM 实况校验｜`function domGrouped(`（grep 唯一，regroup 短路守卫内联调用）｜根因=regroup 早退守卫仅凭 `sig===B272.sig && data-b272-grouped=='1'` 判「已分组」跳过重排，但 app.js 的 extPaint（`rows.innerHTML=''`+append 整片重铺，openExtPanel/extLoad/extDoUpload/extDrop 全走它）会把 #zfExtRows 内分组容器抹掉、行变平铺，而容器自身属性与数据签名未变→守卫误判跳过，刷新后首开/关闭重开面板分组标题行永不重建。冷启动时序=boot extInit→extPaint#1（EXT.ready=false 仅内置）→b272 regroup 建组定 sig→openExtPanel→extPaint#2（抹组平铺）→extLoad 完成→extPaint#3→MO 触发 regroup(false) 被 sig 坏守卫短路。修法=守卫追加 domGrouped(rowsBox)：`.zf-b272-ghead` 在位**且**所有 `.zf-ext-row` 都在 `.zf-b272-group` 内（无游离平铺行）才允许跳过；任一不满足按未分组重排。修复后 O(行数) closest 检查开销可忽略；regroup 自身重排完 ghead 在位+全行包裹→domGrouped 为 true，sig 一致时仍正常早退，防自激语义不变
-- 冒烟红控｜基线=git archive 9229dfb（修复前）→ T1d/T1e 两轮均红（字面 `{"grouped":"1","groups":0,"gheads":0,"flat":1}`）；T8d 基线上自愈（数据变更换 sig 绕过坏守卫）——**间歇性缺陷的红控断言必须选「数据未变的冷启动路径」承载**，走操作流程的断言会被 sig 变化自愈掉而漏红
-- 教训：**「sig 一致即早退」的幂等守卫，早退条件必须包含「早退所跳过的 DOM 结构确实还在」**——app.js 整片重绘抹结构不动 sig/标记，是这类守卫的系统性盲区；修 DOM 结构渲染的模块，冒烟必须查「冷启动首开」（boot→open 面板全链，数据零变更）而不是只查操作路径
-
-### 批次281 新增锚（BUG-256 快照占位缓速出口 + BUG-265 模块加载器挂起兜底 · 2026-12-15）
-
-- BUG-256(建议级,建议单)快照页加载占位无失败出口:弱网/服务故障「正在加载快照…」常驻 38s+ 无变化,用户无法区分「还在加载」与「加载卡死」。修法(app/mod-b256.js 纯展示层,零 SQL):**计时起点=占位注入时刻**(state.paintedAt 于 update() 注入占位分支落值;让位/摘除分支清零;重注入即重新起表——若计时起点取「页面 load」会在占位尚未注入时空耗阈值),init() 1s setInterval 心跳比对 `Date.now()-state.paintedAt >= SLOW_MS`(挂起期无渲染/DOM 变化可借触发,**必须自持计时而非借 MutationObserver**)→ #zfB256Note 副文案换 `NOTE_SLOW`(「网络较慢或服务暂不可用,可稍后刷新重试」,主文案「正在加载快照…」不动),slowShown 置位防重复改写;阈值默认 10000(8~12s 区间中值),`window.ZF_B256_SLOW_MS` hook 供冒烟提前取证;probe 增 slowShown/paintedAt/slowAt。**边界保持:挂起≠失败只提示不重载;loadAll 整体失败仍走 boot().catch→showLock() 锁屏(#lockError),失败不谎称空库路径零改动(BUG-256 修复不触碰收敛路径,数据到位即照旧摘占位)**
-- BUG-265(轻微)模块加载器对脚本下载挂起无超时兜底:真挂起则 MF.ready 永不置位、页面零提示(loadingEl=0)、守卫类模块(mod-b260)延迟挂载不生效。根因=app.js loadMods 对每个模块只挂 onload/onerror,**挂起=两者都不触发的完成缺口,计数器无任何观测**。修法(app/app.js loadMods,零 SQL):`pend` 字典记在途脚本(append 前置位,fin() 到齐分支 `delete pend[name]`),全部脚本 append 后 setTimeout 30s(默认,`window.ZF_MOD_SLOW_MS` hook)检查 `done < total` → console.error 挂起计数+挂起清单(pend 残留名,「未知」兜底)+页顶横幅 #zfModSlowBanner(position:fixed;top:0;z-index:200;文案「页面模块加载缓慢(N/M 个模块未就绪),建议刷新重试;当前仍在继续等待」)+× 按钮手动关闭;**到齐自动撤横幅**(fin() 到齐分支 dropSlowBanner);挂起≠失败:超时前零干预不误杀正常慢加载,提示后继续等待不自动重载
-- 冒烟红控｜`tools/smoke_b281.cjs`(本地桩;13 断言 5 场景:T0a/T0a2 app.js 源码锚+默认 30s/T0b mod-b256 锚+缓速文案+默认 10s/T0c index.html 冻结;场景一 ZF_B256_SLOW_MS=3000+fn_version_list 延迟 6000ms→T1 缓速副文案换装 slowShown=1/T2 数据到位收敛卡片 3 占位摘除;场景二无 hook+延迟 4000ms→T3 窗口中段副文案原文/T4 slowShown=0;场景三 ZF_MOD_SLOW_MS=3000+HOLD 扣 app/mod-b112.js 请求不响应→T5 横幅可见+MF.ready=false+console「脚本下载疑似挂起」含 b112/T6 releaseHold 恢复后 ready=true 横幅自动撤;场景四×按钮真实坐标点击→T7 横幅撤且 ready 仍 false;场景五正常→T8 ready=true 全程无横幅/T9 零非预期 JS 异常);红控基线 git archive 0c56dd7(修复前)7 红——T0a/T0a2/T0b 源码锚缺失+T1 slowOn=false 字面复现「占位无失败出口」+T4 基线无 slowShown 字段+T5/T7 横幅不存在字面复现「挂起零提示」,全程不中断;T0c/T2/T3/T6/T8/T9 两侧绿属预期(T6 绿=旧版无兜底、挂起期无横幅、恢复后照旧置位)
-- 坑:①冒烟多场景共用一个 http 桩,**前场景的 HOLD 扣请求状态必须显式清空(HOLD=null)再进「正常零提示」场景**,否则挂起外泄→正常场景 30s 后假横幅(T8 首轮实红即此);②同 URL goto 只改 hash 不重载(批272 教训沿用)——场景页 goto 一律带 `?ts=Date.now()`;③挂起目标选 ZF_MOD_FILES 序位靠后的 b112,先序模块(b256/b103)照常装载,快照占位逻辑可独立取证;④阈值 hook 一律 `Number(window.X)>0` 守卫,防 undefined 落 NaN
-
-### 批次292 新增锚（BUG-271 openNode 慢网就绪守卫 + BUG-272 blockTrash 命名误导 · 2026-12-15）
-
-- BUG-271(一般)慢网刷新后立即打开节点抛 TypeError: Cannot read properties of undefined (reading 'filter'):根因=**var D 字面量不含 active/modulesActive,两键只在 loadAll() 内赋值**——有会话时 start() 不落锁(页面可交互),boot 的 await 链(schema→loadAll)在慢网要走数秒,窗口内经命令面板(API.search 服务端返回,不等 loadAll)或任一 openNode 入口点节点,renderKnowledge 首行 moduleNodes() 即 `D.active.filter` 对 undefined 取 .filter。QA 归因「模块脚本未下载完成」是相关性非因果——真窗口是**数据未就绪**(模块脚本只是同窗伴影)。修法双层:①字面量补两空键(t=0 即不可能抛,模块脚本未到达的残余窗口也兜住);②mod-b271(ZF_MOD_FILES 首位)就绪守卫(判据/拦截/排队/重放见模块行)。**教训:凡「字面量只初始化部分键、loadAll 内再补」的数据缓存,首屏消费链(渲染函数)拿到的就是形状残缺对象——字面量必须与消费方解构形状对齐**(同 b205 baseLoaded「窗口就绪了吗」教训家族)
-- BUG-272(建议)ZF_API.blockTrash 命名误导:实为 `read('v_block_trash','select=*&order=trashed_at.desc&limit=50')` 只读回收站列表(参数被忽略),真实删除是 blockDelete()→fn_block_delete(软删入回收站)——QA 自动化按名调用致删不掉。修法=改名 `blockTrashList: function`+旧名保留 `@deprecated` 别名(同一实现,防既有脚本/文档引用断裂),仓库内引用点(仅 app.js zoBlockTrashRender 一处实调)同步更新
-- 冒烟红控｜`tools/smoke_b292.cjs`(本地桩,15 断言:v_nodes 全量拉取延迟 WIN_DELAY(默认 5000)拉开加载窗——schema 探测(select=id&limit=1)立即回、全量(select=*)才延迟;T0a-T0e 源码锚;场景A 命令面板搜「夹具」真实点击 .command-result→T1 无 filter TypeError+nodeId 未动/T2 降级 toast+blocked≥1;场景B T3 ZM.api.openNode 不抛入队;场景C T4 合成 .tree-node[data-node-id] 真实点击截停入队/T5 数据到位自动重放 nodeId=n2+replayed≥1+queued 清空;场景D T6/T7 就绪后包装与真实树点击直通(guarded 冻结,探针缺失容忍=两侧不变量);场景E T8/T9 BUG-272 双函数等价+各 1 次 v_block_trash 只读 GET+零 fn_block_delete;T10 零 JS 异常);红控基线 git archive b3a46085(修复前)→/tmp/dist_b292_pre 12 红全程不中断——T1 字面复现 `pageerror:Cannot read properties of undefined (reading 'filter')`+T3 evaluate 路同字面+T8/T9 blockTrashList undefined+T10 复现错误必然红(基线记录缺陷,属预期),T0d/T6/T7 两侧绿
-
-### 批次278 新增锚（BUG-266 节点复制双断点 P0 + BUG-267 材料删除签名不一致 P2 · 2026-12-15）
-
-- mod-b94·rev 注入表｜`var REV_TABLE =`（grep `BUG-266①`）｜**fn_node_copy 必须不在本表**：真实签名 5 参（p_node/p_target_parent/p_mode/p_renames/p_dry_run），函数体内无 p_expect_rev。旧版把 copy 与 move/merge 并列 → 有 rev 缓存的节点被注入第 6 参 → PostgREST 命名参数找不到匹配签名回 404 PGRST202，预检与写库全链断；而空参探测走 5 参仍回 400 P0001（函数在）→ 旧判据 `S.probe.copy = !isMissingRpc(e)` 判就绪，闸门打开＝**假就绪**。修后只 move/merge 注入（两者确有 p_expect_rev）
-- mod-b91·错误码reader｜`function dbCodeOf(`/`function isBizReject(`/`function isInternalDbErr(`/`function isSignatureMismatch(`｜`app/sb.js` 的 request **只挂 err.status 与 err.body**、不挂 err.code → SQLSTATE 必须从 `e.body.code` 读（`dbCodeOf` 兼容 body 为字符串/对象两种情况）。四类判定互斥：P0001 业务拒绝=就绪；PGRST202 且 error 文本含 p_expect_rev=签名不匹配；PGRST202/404=缺 SQL；400/409/500 且非业务拒绝=**数据层内部错误**（21000 safeupdate 属此类）
-- mod-b91·三态闸门扩展｜`S.probeWhy = {move:null, copy:null, merge:null}`（`function publishState(` 一并暴露）｜取值 ready/missing/signature/db/unknown —— 「缺 SQL」与「内部错误」「签名不匹配」必须可区分，否则把 21000 误报成「SQL 尚未执行」，运维会重复跑错脚本
-- mod-b91·实测复探（探测即实测）｜`function liveCopyProbe(`（`openCopyModal` 尾部调用）+ `function copyGate(`/`function closeCopyGate(`/`function openCopyGate(`/`function applyCopyGate(`｜开弹窗不再用「空参探针」判就绪，而是拿**真实源节点**打一次 `p_dry_run=true`：成功才开门并渲染计划、失败按 copyErrWhy 关闸。这样「函数存在」永不再被当成「写路径可用」。安全网：`function doCopy(` 开头 `S.probe.copy === false` 直接 toast 关闸原因并 return（按钮已置灰，此处防「双击透传/脚本强点」）
-- mod-b91·关闸文案分化｜`function copyErrWhy(`/`function copyErrPlanText(`/`copyGate().reasonText`｜db→「数据层内部错误：… 400 21000 『DELETE requires a WHERE clause』… 需执行 SQL #46」；signature→「多传 p_expect_rev，刷新页面载入修复版」；missing→「SQL #32 未执行」；unknown→「重新探测」
-- mod-b112·材料删除二参｜`function probeMat(`/`function doMatDel(`（grep `p_confirm`）｜fn_material_delete 真实签名 (p_material, p_confirm)：旧探针/旧调用只传 p_material → 稳定 404 PGRST202 → 探针恒降级、「删除」永久置灰。修后探针 `{p_material:null, p_confirm:''}`（回 200 `already:true` 即就绪），删除带 `p_confirm = 逐字资料名`（服务端二次确认闸门，不许传空/ID）
-- SQL #46（**已于 2026-12-15 13:09 由总调度直连生产库执行，schema 4.27→4.28；重写后 def_bytes=7306，执行后回读 `schema_version=4.28`、函数体内无 WHERE 的 DELETE 0 处、真实节点 `p_dry_run=true` 由 400 翻为计划 JSON `{"mode":"full","dryRun":true,"nodeCount":6,"blockCount":7}`；BUG-266 已关闭 TR-914**）｜`fn_node_copy` 函数体内 `delete from _zf30_copy_map;` 补 `where true`（Supabase safeupdate 拦截无 WHERE 的 DELETE：400 21000「DELETE requires a WHERE clause」）｜做法=**pg_get_functiondef 取线上原定义原文 → regexp_replace 只改那一句 DELETE → execute 回去**，不手抄函数体（线上定义 REST 读不到，手抄必漂移）；原定义备份到 `config.sql46_fn_node_copy_backup`（含 definition 原文，回滚 execute 回去+版本退回 4.27）；§0 守卫 4.27、§2 后置静态校验（无 WHERE DELETE 必须 0 处）、fail-closed 找不到模式即 raise；schema **4.27 → 4.28**，前置 #45（BUG-258，2026-12-15 08:47 生产库已执行、4.26→4.27 已记账）
-- 观察项 **OBS-234**（复制预检三态口径，2026-12-15 产库只读实测）：① **五参全 null**（`{p_node:null,p_target_parent:null,p_mode:'full',p_renames:null,p_dry_run:true}`）→ **400 P0001「p_node 必填」** = 函数在（**不是** 404）；**注意 `{}` 空对象 ≠ 空参探针**——PostgREST 按「无参数调用」匹配失败回 404 PGRST202，会把「函数在」误判成「缺 SQL」；② 真实节点 `p_dry_run=true` → 执行 SQL #46 前必为 **400 21000**（关闸态），执行后应为 200 计划 JSON；③ 6 参（带 p_expect_rev）→ 404 PGRST202。**「404 假开门」是旧前端误判源**，线上复验务必按 ①②③ 三条分别打，不要用 404/200 二元判
-- 观察项 **OBS-235**（材料删除签名口径，同日实测）：`fn_material_delete` 二参 (p_material, p_confirm)；一参调用 → 404 PGRST202；二参 null/空串 → **200 `{already:true}`**（探针可用）；正式删除 p_confirm 必须逐字等于资料标题，否则 400 P0001
-- 冒烟｜tools/smoke_b278.cjs（20 断言：源码锚/index 冻结/app 注册/开窗实测 dry_run 出计划/闸门真就绪非假就绪/请求体真 5 参/写库成功 toast/21000 下关闸为 db 且横幅不含「尚未执行」/双击透传零写库/重探仍 db/修复后复开+复制成功闭环/材料二参探针+按钮不置灰+确认名逐字+删除成功/move 仍注入 rev/零 JS 异常）；红控 `SMOKE_DIST=/tmp/dist_b278_pre`（`git archive 9229dfb`）实测 **15 红**（T0a/T1a/T1b/T1c/T2a/T2b/T3a/T3b/T3c/T4a/T5a/T5b/T6a/T6c/T6d），两侧皆绿=T0b/T0c/T6b/T7a/T7b
-- 教训：**「RPC 能调用」≠「写路径可用」**——凡是「空参数探测 P0001 即判就绪」的闸门，都必须再拿真实参数干跑一次（dry_run）才允许开门；且错误分类必须把「函数不存在/签名不匹配/内部执行失败」三态分开，否则运维按错文案跑错脚本（本条同时是 BUG-266 的根因与修法）
-
-### 批次294 补充锚与缺陷模式（KM 增量 · 2026-12-15）
-
-- `blockTrashList`｜`api.js`（grep `blockTrashList`）｜**回收站只读列表**接口（`read('v_block_trash','select=*&order=trashed_at.desc&limit=50')`，传参被忽略）；真实删除是 `blockDelete()` → `fn_block_delete`（软删入回收站）。`blockTrash` 保留为 `@deprecated` 别名、指向同一实现（防既有脚本/文档引用断裂），仓库内唯一实调点 `app.js` 的 `zoBlockTrashRender` 已改用新名。写自动化时「取列表」用它、「执行删除」用 blockDelete，两者不可混
-- `fn_material_delete` v2｜SQL #47（4.28→4.29，2026-12-15 15:5x 生产库已执行，TR-916；见批287 交付评论）｜v1→v2 差异：① **链接守卫**——存在任一 `material_links` 关联即 400 P0001「请先解除全部关联」，材料不动；② **确认串闸**——`p_confirm` 必须逐字等于资料名，否则 400 P0001「确认串与资料名不一致」；③ 不存在/已删 id → `{deleted:false, already:true}` 幂等；④ 正常删除 → `deleted:true` + material_id。**二参签名不变、前端零改动**；二参空探（`{p_material:null,p_confirm:''}`）仍 200 且带 `already:true`，前端 `probeMat` 以此作删除按钮激活条件。批291 端到端复验 6/6 PASS（TR-917）
-- 缺陷模式①·慢网就绪判据（BUG-271 家族）｜判据取 `D.modules` / `D.nodes` **是否为非空数组**（`Array.isArray(x) && x.length > 0`）；**`D.blocks` 是对象、恒不为数组，拿它当「数据已就绪」判据永远为假 → 守卫空转**。同族教训：字面量必须与消费方解构形状对齐（见本手册批292 BUG-271 行）
-- 缺陷模式②·函数名探错假象（BUG-270 / BUG-267 家族）｜批量探测「某函数在不在」时写错函数名（批286 探 `fn_material_del` / `fn_material_purge` / `fn_material_trash`）→ 全部 404 PGRST202 → 得出「库内无此函数」的假结论；实际 `fn_material_delete` 一直在库（SQL #39），真缺口只是两道守卫。判据要求：函数名逐个对齐数据字典 RPC 清单，**同名函数的参数名/参数个数写错会制造同样的 404**
-- 教训：**404 是「函数名 × 参数组合」的结论，不是「功能存在性」结论**——凡据 404 判缺件，先回数据字典核对函数名与签名再下结论（先例已核实：TR-900（批273，2026-12-15，记录 `reczz28lg0AWoLd3`）CP7 实测 `fn_material_delete` 实已部署、404 系探测参数名失配假象）
-
-### 批次284 新增锚（BUG-261 启动窗内命令面板被状态刷新连带自动隐藏 · 2026-12-15）
-
-- app.js·启动窗面板驻留｜`function bootNavKeepModals(`（紧贴 `async function boot(` 前）｜**根因**（线上只读探针 tools/live_probe_b284.cjs hidden setter 拦截坐实）：登录完成后 loadAll/模块链未稳的启动窗内，用户 Ctrl+K 打开 #commandModal，boot() 收尾的程序化 `nav('dashboard')`/深链回放走冻结页 `navigate()`（index.html:1393，其内部 `closeModals()` 对 `.modal-backdrop` 一刀切），把面板连带 hidden——瞬现即收；启动稳定后无此问题（窗外无程序化导航）。**修法**：boot 内全部导航点（M7 深链失败回放 `nav('interviews')`、`nav('dashboard')`+`nav(bootDeep)` 合并一次）经 `bootNavKeepModals(fn)`——导航前快照在场可见 `.modal-backdrop`、导航后原样恢复 `hidden=false` 并把焦点还原给快照时 activeElement（有 id 才还原）；面板打开态由 MutationObserver 自动重渲 renderCommand，无残留。**窗外零变化**：不改冻结页、不动 closeModals 本体、不碰 BUG-250/251 占位契约与 BUG-256/265 失败出口
-- 冒烟｜tools/smoke_b284.cjs（13 断言：源码锚/index 冻结/启动窗内 Ctrl+K 开面板出搜索结果后 boot nav 前后 6s 采样 hidden 恒 false/焦点还原 #commandInput/启动窗外 Esc 关+CtrlK 再开+驻留 3s+关键词搜索渲染+点结果关面板/BUG-250/251 快照占位与收敛契约/零 JS 异常）；红控 `SMOKE_DIST=/tmp/dist_b284_pre`（`git archive dde41eb`）实测 **3 红**（T0a/T1b/T2，T1b 字面复现 nav 后 hidden=true、30 次采样时间轴全 1、焦点丢失），两侧皆绿=T0b/T1a/T3~T10
-- 教训：**启动窗内的「当前态」UI 判定同样要按时间轴**——程序化导航/状态刷新一刀切 closeModals 时，必须先回答「这个面板是不是用户在收敛完成前主动打开的」；凡启动链收尾有自动导航的页面，给「用户先于数据到达交互」留快照-恢复通道（同族先例：BUG-250/251 空窗、BUG-205 baseReady 首行守卫，复用 BUG-259「时间轴判态、不按全历史存在性判」思想）
-
-### 批次258 新增锚（BUG-258 同模板重导入 [关联] 行 400「关联来源节点不存在」 · 2026-12-15）
-
-- SQL 侧·导入 update 分支补登 tmp 映射｜`supabase/schema.sql` 内 `fn_apply_import` 的 `v_tmp_map := v_tmp_map || jsonb_build_object(coalesce(r_node->>'tmp',''), v_node::text);`（**`schema.sql:425`；update 分支自 `:377` 起，425 在 `else`=create 分支；同形状的模块段登记在 `:372`，故 grep 必须带 `r_node` 才唯一**，update 分支（`if coalesce(r_node->>'mode','create') = 'update'` 之后）全段没有登记动作）｜**根因**=tmp 是导入计划里跨段寻址的唯一键：模块段建 `v_tmp_map[moduleTmp]`、节点段建 `v_tmp_map[nodeTmp]`、关联段再按 `fromTmp` / `toTmp` 反查。同模板二次导入时节点行变成 `mode='update'` + `targetId`，旧版 update 分支既不复用既有节点 id 也不回登映射 → 关联段 `(v_tmp_map->>(r_rel->>'fromTmp'))::uuid` 拿到 NULL → 线上版本抛 `P0001 关联来源节点不存在：<NULL>`（**注意：这句 raise 不在仓库版函数体里，产库版本已相对 repo 漂移；repo 侧只能靠「`v_tmp_map` 注册位置」判读，不要以为 repo 搜不到 raise 就没有这个守卫**）。**修法（SQL #45，批258）**=update 分支拿 `targetId` 回登 `v_tmp_map[tmp] = targetId`，让关联段能反查既有节点；**「来源为 NULL / 不存在」仍按 P0001 拦下**，不降级成待连接（否则真错会被静默吞成一条 `pending_links`）
-- 复验口径｜重导入同一模板 → 200 `updated:N`（不是 400）；重放 update 1 行、关联 1 行落**真实既有节点 id**（不是新建占位）；撤销后与基线逐文件比对（批268 实测 59/59 字节一致）、冒烟 113 项 EXIT=0
-- 教训：**「同模板二次导入」是导入链的独立路径，首次导入全绿不代表它可用**——首次全走 create 分支，update 分支的 tmp 解析与 id 复用根本不在同一条代码路径上；凡导入计划新增 `mode` / 新段落，都必须回答「这个分支要不要登记 tmp 映射、能不能反查既有实体」
-
-### 批次269 新增锚（BUG-269 模块加载慢判定阈值校准 · 决策=暂缓 · 2026-12-15）
-
-- app.js·慢加载阈值｜`loadMods` 内 `var SLOW_MS = (Number(window.ZF_MOD_SLOW_MS) > 0) ? Number(window.ZF_MOD_SLOW_MS) : 30000;`（**与 mod-b256 内 `var SLOW_MS` 同名，grep 必须带文件限定，否则两处混命**）｜口径=模块加载器（`loadMods`）在全部脚本 append 后 30s 仍未到齐，即 `console.error('[mod] 脚本下载疑似挂起：…')` + 页顶 `#zfModSlowBanner`（BUG-265 兜底）；QA 冷启动实测整轮模块加载 25.2s / 38.9s，后者越过 30s → **非挂起也会报「疑似挂起」并弹横幅**
-- **技术决策：暂缓改默认值**（本轮不改代码）｜调高阈值会削弱真挂起的发现速度，且 30s 与冷启动 readyMs 波动上限的余量关系目前只有两点样本、没有分布；当前只保留 `window.ZF_MOD_SLOW_MS` hook 给冒烟提前取证，生产默认值维持 30000。复评条件=拿到 ≥10 轮冷启动 readyMs 分布（看 P95 再定值），届时再决定「调默认值」还是「按 `navigator.connection.effectiveType` 分档」
-- 观察项｜横幅计数是**注入时刻快照**（曾出现「49/51」而实际 done=4），不是实时进度——拿横幅做断言只判「有没有」，不判「差几个」
-- 相邻｜BUG-268（`fn_node_restore` 未进 b94 `REV_TABLE`，回收站恢复后再删会误报「已被他人修改」，轻微/新建）：锚沿用批次278 的 `var REV_TABLE =`，本批不改代码
-
-### 批次302 新增锚（M1-F10 最近足迹两栏补做 + BUG-180 一并核 · 2026-12-15）
-
-- **v_events 列口径（批302 全量探针实证）**：仅 action/created_at/detail/id/object_id/object_type/old_status 七列——**无 source_page、无 detail_json 独立列**；事件来源页只可能藏在 detail.route（node_open 有 route:'knowledge'）。BUG-110 描述的「source_page 列不存在」仍然属实（库侧未加列）；「每对象 200 条滚动淘汰」未实现（mod-b75.js 头注释明示「SQL 侧缺口：本批只报告不起草」）
-- **fn_event_add 对象白名单（探针实证）**：p_object='project'/'interview' 接受落库（v_events object_type 原样存 project/interview）；p_object='nodes' 直写被服务端**静默跳过**（200 但不落行，函数注释 "external_trigger_on_nodes"）——节点打开事件唯一入口是 fn_node_open（api.js `nodeOpen: function` 自带 PGRST202 回退）
-- **v_node_ext 只有三列**：id/node_role/rev——**没有 title**（IT-10 探测勿 select title，42703）
-- **统计视图真名是 v_module_stats**（api.js `modules: function`），v_modules 不存在（PGRST205）
-- **index.html navigate() 只切 page 类不触发 renderAll**（`function navigate(route)` 仅 classList.toggle + pushState）——任何「进某页要重绘/拉新」的模块必须 MutationObserver 盯目标页 attributes[class] 或绑 hashchange，不能只挂 ZM.on('render')
-- **mod-project.js 加载时序**：app.js 尾部注入器 `s.src="app/mod-project.js"` 在 ZF_MOD_FILES 全部模块之后执行——模块 init 时刻 window.ZF_M6 不存在属预期；且 mod-project.js `function hookM7(` 会整体重赋值 window.ZF_M7.openQuestion（不保留任何包装标记）——包装 ZF_M6/ZF_M7 入口的模块必须「每次 render/激活按标记自愈重包」，不能设一次性已包装总闸
-- **fn_relation_extra_keys('矛盾待裁决') 线上已含 verdict/verdict_at**（BUG-197 SQL #27 库侧实证，8 键全：conflict/a_value/b_value/deadline/confidence/meta/verdict/verdict_at）；mod-it23 探测到白名单即自动激活裁决两键
-- **v_events 无 order 参数时返回序不定**（探针分布统计务必带 order=created_at.desc，否则拿到的不是最新窗口）
-
-### 批次316 新增锚（BUG-278 真实点击项目行不落 project_open + BUG-280/281 候选核查 · 2026-12-16）
-
-- **BUG-278 根因与修法**：mod-project.js `function bind()` 的 document 捕获监听（点击 + keydown 两路）直调闭包内私有 `openDetail`，绕过 mod-b302 装在 `window.ZF_M6.openDetail` 上的 project_open 发射包装——真实点击项目行跳转正常但事件不落库、「最近打开」不置首位；正控 `window.ZF_M6.openDetail()` 则正常。修法=新增 `function openDetailViaFacade(`（mod-project.js 内唯一，grep 锚 `openDetailViaFacade`）：经 `window.ZF_M6.openDetail` 门面调用、门面未就位回落私有实现；bind() 点击/keydown 两路改调之。**route()（popstate/hashchange 深链）仍调私有 openDetail 不发射**——历史遍历不记「打开」，属既有语义未改；b142 replayPopDeep 走门面本就发射。
-- **教训（门面包装绕路自检）**：凡「模块 A 在 window 门面上包装发射/拦截、模块 B 持有同函数闭包内私有引用」的组合，B 的事件入口必须经门面调用——闭包内直调私有实现会静默绕过包装。自查：grep 包装目标函数名在 B 文件内的全部调用点，区分「定义门面导出」与「事件入口调用」两类，入口类必须走 `window.<facade>`。
-- **BUG-280/281 核查结论（候选观察→不属实，建议关闭）**：两条同为「服务端已提交 ≠ 客户端当帧收敛」的观察窗口径问题。①BUG-280 书签弹窗：mod-b74 `applyBookmark` 成功分支 `.then` **首行即 `U.close('zf22BookmarkModal')`**（toast/refresh 之前），关闭随 RPC 响应微任务同步发生——QA 经 v_events 看到服务端落库时响应尚在回程，当帧采样弹窗未关属合法窗口。②BUG-281 角色徽标：it10 change 成功 → toast → `ZM.api.refresh()`（b112 包装：先 extLoad(true) 重拉 v_node_ext → loadAll 11 路 → renderAll → ZM emit('render') → it10 paint 重绘徽标/下拉）——重绘在整条刷新链尾，观察窗内采到旧值属合法窗口。两条均以线上实测收敛时间佐证（tools/live_probe_b316.cjs，真实账号受控写入+测后恢复原状）：**280 弹窗于保存点击后 289ms 收敛关闭、事件 1.2s 落库**（PROBE_280_ALL_PASS 15 断言）；**281 角色两方向变更 2.3s/2.0s 内 tag+下拉收敛重绘、终态=普通**（PROBE_281_ALL_PASS 10 断言）。
-- **冒烟**：tools/smoke_b316.cjs（13 断言：源码锚/真实坐标点击落 project_open/键盘 Enter 同路径/打开栏首位置换/门面缺席回落/node_open·interview_open 不回退/零异常）；红控基线=改前快照（dist_b316_pre，git show 0336a34:app/mod-project.js 可复原），T0a/T1c/T2/T3 预期红（T3 字面复现「点击后首位停留旧 node_open」）全程不中断，T4/T5/T6 绿。
-
-### 批次307 新增锚（BUG-110 重开两项：events.source_page 列 + 打开事件每对象 200 条滚动淘汰 · 2026-12-16）
-
-- **SQL #48 草稿（4.29→4.30，交付总调度执行，未自执行）**：§1 `events add column source_page text`；§2 存量回填 `coalesce(detail.source_page, detail.route)`（回填不了保持 NULL 不造数，PGlite 实测回填 2 类、edit/status_change 跳过）；§3 BEFORE INSERT 触发器 `fn_events_source_page_fill`（NEW.source_page→detail.source_page→detail.route 优先级兜底，**不改 fn_event_add/fn_node_open 签名**，覆盖含直插的全部写入路径）；§4 AFTER INSERT 触发器 `fn_events_prune_open`——仅 node_open/project_open/interview_open 按 (object_type, object_id, action) 分组 `row_number() over (order by created_at desc, id desc)` 保留最新 `config.event_retention` 条（jsonb 读取 trim(both '"')、缺省/异常兜底 200），`object_id is not distinct from` 兜 NULL 分组，部分索引 `idx_events_open_obj`；§5 批302 probe 垃圾 DELETE（detail->>'probe'='true'，首跑期望 2 行/幂等重入期望 0 行，链库实证确为 2 行 project_open+interview_open 于 nil UUID）；§6 v_events DROP+CREATE——**原 7 列逐位保持、source_page 追加第 8 列**（列序链库实证 id,object_type,object_id,action,detail,created_at,old_status），DROP 前有依赖即报错整事务回滚（天然守卫不 cascade），旧定义/属主/reloptions/grants 备份进 `config.sql48_report`，重建后 `grant select to authenticated`、security_invoker 按备份条件恢复；§7 自检（打开类 201→200 且最旧 seq=2、source_page 填充、非打开类 201 零淘汰、v_events 出列+授权、夹具清理=401 行归零）；§8 schema_version→4.30 + sql48_report 记账。版本闸 v2 白名单只接受 4.29/4.30。
-- **前端配套（mod-b302.js `function emitOpen(`，本批唯一前端改动）**：detail 显式携带 `source_page`（与 route 同值 projects/interviews）——SQL 未执行时无害（detail 内多一键），执行后触发器以 detail.source_page 优先回填列；node_open 链路（api.js `nodeOpen:`→fn_node_open，detail.route='knowledge'）由服务端触发器覆盖，前端零改动。
-- **链库前置探测（2026-12-16 只读实证）**：`select=source_page`→400 42703（列不存在铁证）；v_events 7 列无 source_page；fn_stats.schemaVersion='4.29'；probe 垃圾经 v_events 实查=2 行；config 表对 authenticated 42501 不可直读（schema_version 探针走 fn_stats，event_retention 由 SQL 函数内读取带 200 兜底）。
-- **自测证据**：PGlite（WASM PG）产库同构 scratch 24/24 PASS（红控补丁前 201 条零淘汰+无 source_page 列；补丁后 201→200 最旧 seq=2、object_id=NULL 分组同样淘汰、event_retention=5 即时生效、幂等重入 probe=0、版本闸拦 4.28 整体回滚）——脚本 tools/ 不入库，随批307 交付评论存档；smoke_b302 扩展 T5e（detail.source_page 断言）修复版 21/21×2，红控 HEAD 旧版 T5e 独红（字面 detail 无 source_page）全程不中断。
-
-- **v_events detail 三键剥离纪律（总调度批307 执行侧纠偏补记，必守）**：`v_events` 的 `detail` 列**必须**保持旧定义的三键剥离子查询 `((coalesce(e.detail,'{}'::jsonb)-'content')-'body')-'answer' as detail`，**不得直取 `e.detail`**——authenticated 直查 v_events 会带出 content/body/answer 正文大字段。批307 #48 草稿曾漏带（草稿 §6 直取 `e.detail`），总调度执行时回读比对 view_backup_before 发现并当场 `create or replace` 恢复（8 列不变、grants/owner 随 replace 保留），补记 `config.sql48_report.view_detail_strip_fix`。**后续任何重建 v_events 的 SQL 都必须带这个子查询；重建前把 `pg_get_viewdef` 的列表达式逐位比对，不能只看列名清单**。
-
-## 附B、我要改 X 看哪里
-
-附B 词条一条一行（批299 拆分自原 4,349 字符单行；文本内容未改，只换行）。按「症状」查锚；业务动作说法查本章末「业务动作 → 锚（别名索引）」:
-
-- 导出 b77 `TEMPLATE_VERSION =`
-- 搜索 b77 `function searchQuery(`
-- 快照 b75 `function impactOf(`
-- 标签 tag `function mergedOf(`
-- 关联 it14 `function doCreateRelation(`
-- 待连接 it19 `function probe(`
-- 收件箱 b76 `BLOCK_TYPES =`
-- 资料 b86 `AGING_DAYS =`
-- 项目 project `ZF_M6 = M6;`
-- 面试 b121 `function fixIvCount(`
-- 对比选择器 b127 `function onCompareClick(`
-- 来源条目删除 b127 `function doDelete(`
-- 节点树 b91 `ZF_B91 = {`
-- 区块 it21 `function paintTypeBar`
-- 类型字典 b104 `function fetchDict(`
-- 登录与路由 app `function showLock(`
-- 乐观锁 b94 `function revOf(`
-- 导入 b84 `function rebuildPlan(`
-- 附件存储 it17 `function storageUpload(`
-- 事件流 it18 `function paintFlow(`
-- 来源视图 it20 `function srcSave(`
-- 题目挂标签 b131 `function inject(`
-- 题目标签落库 b131 `function syncDiff(`
-- 整场总结/表单标签 b134 `function inject(`
-- 面试首刷假空态 b133 `function needPaint(`
-- 面试页 settle 加载占位 b231 `function paint(`
-- 字典面板说明对齐 b104 `function paintDictNote(`
-- 场次标签快照 b133 `function applyTag(`
-- 节点来源 it15 `function paintSrcView(`
-- 块历史 it22 `function paintBlockTimes(`
-- 关系置信 it23 `function saveWithDedup(`
-- 日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底
-- M6 弹窗自身两条关闭路径 project `function pickerSuppress(`
-- 盲区转新节点 b224 `function doConvert(`
-- 复制子树 b91 `function openCopyModal(`、复制闸门/实测复探 b91 `function liveCopyProbe(`/`function copyGate(`/`function dbCodeOf(`/`function isInternalDbErr(`（BUG-266,探针 ZF_B91.state.probe+probeWhy）、材料删除二参/逐字确认 b112 `function probeMat(`/`function doMatDel(`（BUG-267,grep `p_confirm`）
-- 面试时间时区 app `function m7LocalToUtcIso(`
-- 项目深链接管 b139 `function takeover(`
-- 历史回退深链重放 b139 `function replayPopDeep(`
-- 失败空态清残留 b139 `function clearResidue(`
-- 删除态横幅 b139 `function patchBanner(`
-- 关联下拉滤已删 b139 `function filterLinkDropdown(`
-- 导入逐节点策略例外 b86 `function exceptionList(`/`function globalStrategy(`/`function renderStrategyPanel(`/`function applyOverridesToDom(`
-- 备份提醒与计时 b86 `function backupInfo(`/`function ensureBackupBanner(`/`function installBackupWatcher(`/`function dismissBackup(`
-- 流水扩窗 b205 `function loadOlder(`
-- 落地边界历史轨迹 project `function landingHistory(`)
-- 子孙计数(复制/移动预览) b91 `function subtreeCount(`
-- 移动降级闸门 b91 `function moveGate(`/`function applyMoveGate(`
-- 移动失败分型 b91 `function doMove(`
-- 项目日期必填 project `function submitForm(`
-- 快照类型 chips 与空态 b103 `function applyKindFilter(`
-- 快照窗口口径提示 b103 `function renderWinHint(`
-- 存快照模块自动打标/导入后纠偏（**批244 起在数据层**）api `function scopeCtxId(`+`createVersion: function (`（老 api.js 缓存才回落 b103 `function wrapCreateVersion(`）
-- 排序事件连记显示去重 b75 `function dedupSortConsecutive(`/b205 `function universeAll(`
-- 项目/问题关联解除双口径 api `function isProjectLinkMissing(`+`projectLinkRemove: function`（BUG-240，回落 fn_relation_delete）
-- 快照窗口放大取数 api `function versionTombstones(`+`versions: function`（BUG-241，墓碑数→p_limit）
-- 存快照按钮 busy 态 app `function snapBusySet(`+`function zoSaveSnapshot(`（BUG-242，按点击元素批量复位+30s 超时兜底）
-- 挂载条目说明/详情层/点击不直跳 b262 `function onWinClick(`/`function openDetail(`/`function attachDesc(`（挂载列表与上传本体在 app.js 批次十二段，锚 `var EXT_KEY = 'zf.mounts.v1'`）
-- 全局搜索竞态 b260 `function b260InstallImeGuard(`+`function b260SrcOf(`+`function wrapSearchSeq(`+`function wrapIvChain(`（BUG-253，探针 ZF_B260.probe：guardOn/searchWrapped/ivWrapped/seq/reqTermPage）
-- 收件箱台账二次转出置灰口径 b76 `var undoAt =`（BUG-259，renderLedger 内）
-- 挂载大类归属/分组/链接挂载 b272 `function regroup(`/`function populateDetail(`/`function injectUrlBlock(`/`function metaUpdate(`/`function domGrouped(`（挂载大类面板+链接挂载+分组守卫 DOM 实况校验,探针 ZF_B272={version,cats,collapsed,state,populate}）
-- 合并弹窗占位/方向摘要/冲突保选择 b91 `function mergeTargetOptions(`/`function paintMergeSummary(`（BUG-262/263,doMerge 内 grep zfConflict,S.mergeKeep grep `mergeKeep: null`）
-- 快照加载缓速出口 b256 `var SLOW_MS`（BUG-256，1s 心跳按 paintedAt 计时换 NOTE_SLOW 副文案，hook ZF_B256_SLOW_MS）
-- 模块加载器挂起兜底 app `loadMods` 内 grep `zfModSlowBanner`（BUG-265，pend 字典+30s 超时横幅+到齐自动撤，hook ZF_MOD_SLOW_MS）
-- 启动窗命令面板驻留 app `function bootNavKeepModals(`（BUG-261，boot 内导航快照/恢复在场可见 .modal-backdrop+焦点还原，窗外零变化）
-- 同模板重导入 tmp 映射 schema `fn_apply_import` 内 grep `v_tmp_map := v_tmp_map || jsonb_build_object(coalesce(r_node->>'tmp',''), v_node::text);`（BUG-258，该行只在 create 分支，update 分支须用 targetId 回登，SQL #45 已执行·4.27）
-- 模块加载慢阈值 app `loadMods` 内 `var SLOW_MS =`（BUG-269，默认 30000、hook ZF_MOD_SLOW_MS，决策暂缓不改默认值）
-- openNode 慢网就绪守卫 b271 `function queueOpen(`/`function ready(`（BUG-271，包装 ZM.api.openNode+捕获层排队+就绪自动重放，探针 ZF_B271.probe()）
-- 回收站列表只读接口 api `blockTrashList: function`（BUG-272，旧名 blockTrash 为 @deprecated 别名，删除走 blockDelete→fn_block_delete）
-
-### 业务动作 → 锚（别名索引，批299 补）
-
-上面的词条按「症状 / UI 名词」写；新人常按业务动作问（「怎么合并节点」「回收站怎么恢复」），用这张表反查。左=用户嘴里的说法，右=源码里唯一命中行（查法见附A 用法）。
-
-- 节点移动 / 移动节点 / 移动弹窗 → b91 `function openMoveConfirm(` · `function doMove(`；降级同构 `function moveGate(`
-- 节点合并 / 合并节点 / 合并弹窗 → b91 `function mergeTargetOptions(` · `function doMerge(`（冲突保选择 grep `zfConflict` / `mergeKeep: null`）
-- 节点拆分 / 拆出子节点 → b91 `function doSplit(`
-- 节点复制 / 复制子树 → b91 `function openCopyModal(` · `function doCopy(`（`fn_node_copy` 5 参、无 `p_expect_rev`，见批278）
-- 节点删除 / 挪进回收站 → api.js `trashNode:`（`fn_node_trash` 级联软删）· it22 `function openDel(`
-- 区块删除 / 删段落进回收站 → api.js `blockDelete:`（`fn_block_delete` 软删，SQL #10）
-- 回收站恢复 / 还原节点 → api.js `fn_node_restore`（BUG-268：没进 b94 `var REV_TABLE =`，恢复路径不注 `p_expect_rev`，见批278 锚）
-- 版本冲突 / 「该内容已被另一处修改」→ b94 `function revOf(`，纪律见「四·`p_expect_rev`」
-- 资料删除 / 删资料 → b112 `function openMatDel(` · `function probeMat(`（#47 二参空探 200 即点亮删除键）
-- 存进度快照 / 打快照 → app.js `function zoSaveSnapshot(`
-- 删进度快照 → b103 `function openDelete` · `function doDelete(`
-- 备份 / 备份过期提醒 → b86 `function backupInfo(` · `function installBackupWatcher(`
-- 导入预检 / 导入方案 → b84 `function rebuildPlan(`
-- 导入撤销 / 撤回导入 → b76 `var undoAt =`
-- 挂载大类 / 挂载分组 → b272 `function metaUpdate(` · `function regroup(` · `function domGrouped(`
-- 面试复盘详情 → b262 `function openDetail(`
-- 标签合并 → tag `function mergedOf(`
-- 模板导入导出 → b77 `TEMPLATE_VERSION =`
-- 表单保存被拦 / 日期必填 → b134 `function onSaveClick(`
-
-### 新增字段端到端 recipe（批299 补）
-
-第 0 步先判「落库还是落本地」——判错方向，第 1~7 步全白做；示例 B 就是落本地的反例。
-
-1. **定落点**：要跨端 / 多人共享、要查询统计、要进备份 → 落库（新表或加列，带 CHECK / RLS / 视图 / 函数）；只是本机偏好、折叠态、面板大类 → 落本地（localStorage 或 IndexedDB），**不碰 SQL**。
-2. **库内脚本**：写 SQL #N（表或列 + 约束 + RLS + `v_*` 视图 + `fn_*` 写函数），脚本头写清版本闸与依赖；登记进 DATA_DICTIONARY 一·关键 SQL 记录 与 三·字段字典（带 #N）。
-3. **schema_version**：执行后 `config.schema_version` 落到目标版本（版本闸只接受相邻版本），执行回执 / 复验记进字典；手册 SQL 台账改「已执行·x→y」。
-4. **RPC 契约**：写走 `fn_*`（security definer）、读走 `v_*`；参数名以 api.js 源码为准；带★的写函数要加 `p_expect_rev` 并进 b94 `var REV_TABLE =`（5 参例外 `fn_node_copy`，见批278）。
-5. **api.js 包装**：加 `xxx:` 方法经 `ZF_API` 暴露；缺 SQL 按 PGRST202/404 探测降级（置灰 + 点击重探），**不许伪造成功**。
-6. **UI 渲染**：代码进 `app/mod-*.js`（IIFE + ZM.define），在 app.js `ZF_MOD_FILES` 加一行注册；`index.html` 冻结不动；渲染要有 DOM 实况校验（防「sig 一致即早退」，见 b272 `function domGrouped(`）。
-7. **双写手册 / 字典**：附A 加锚（入口｜对外暴露｜关键函数）、附B 加两条词条（业务动作一条 + UI 名词一条）、DATA_DICTIONARY 三·字段字典加列说明、SQL 台账加 #N。只改既有文档，不新建文件。
-
-**示例 A（落库，完整走完 1→7）**：#29 `project_fields`——6 列、`unique(project_id, field_key)`、`fn_project_field_upsert(p jsonb)` / `fn_project_field_delete(p_field uuid)`、视图 `v_project_fields`，已执行 4.12→4.13；字段现状见 DATA_DICTIONARY 三·字段字典「project_fields」。
-
-**示例 B（落本地，第 1 步就分流；批272 挂载大类）**：归属大类只在本机遇有用 → 大类清单＋折叠态存 localStorage `var CAT_KEY = 'zf.mountcats.v1'`（不动 IndexedDB schema 版本）；单条挂载归属用 `function metaUpdate(` 就地改 IndexedDB meta store；**不加列、不加 RPC、不动 schema_version**，第 2~5 步整段跳过；UI 由 `function regroup(` 重建分组、`function domGrouped(` 校验 DOM 实况。手册侧第 7 步照做（附A / 附B 加锚，见「批次272 新增锚」）。
-
-
-
-
-## 二、接口手册
+## 5. 接口手册
 
 模块间门面(ZF_AT17 等 ZF_* 探针非业务接口):
 
 - ZF_MOD.api｜宿主:q/qa/D/current/API/toast/nav/when/nodeById/nodeLabel/moduleNodes/blockByType/blocksOf/openNode/refresh/render
-- ZM.u(mod-core)｜公共工具见"六"
+- ZM.u(mod-core)｜公共工具见第 6 章共通函数
 - ZF_API.call(fn,args)/read(view,query)/list｜模块调 RPC/视图三口(自带登录守卫)
 - SB.rpc(fn,args)｜最底层 RPC;b94 在此注 p_expect_rev,业务走 ZF_API 不直调
 - TemplateParser.parseTemplate(text)｜模板解析
@@ -520,7 +341,7 @@ RPC 清单(写函数均 security definer):
 
 视图读口:各主表同名 v_*+v_block_ext/v_node_ext(含 rev)/v_pending_live/v_relation_repairs/v_tag_usage 等;anon 全拒,敏感正文只出遮罩
 
-## 六、共通函数
+## 6. 共通函数
 
 - ZF_MOD.on/emit｜ready/render 加载与重绘广播｜全部
 - ZM.u.esc(s)｜HTML 转义｜全部
@@ -535,57 +356,89 @@ RPC 清单(写函数均 security definer):
 - ZM.u.pickerArmed()/pickerSuppressClick()｜picker 挂起态只读查询｜b134x/mod-project
 - 测试:tests/parser.test.cjs;冒烟 tools/smoke_*.cjs 不入库
 
-## 三、数据字典速查
+## 7. 数据字典速查
 
-25 表速查（原标「22 表」与实列 23 行不符,批299 补 project_fields / type_dict 后为 25 张表;本节另有 1 行视图 `v_interview_session_ext(#41)` 不计入表数）;无标注=基线期(#1~#7),#N=引入 SQL;零授权=只经函数;本口径=「手册已登记」,#30/#31 等未执行表不计,全量表清单以云文档数据字典「三·字段字典」为准
+**口径**：本节是「按问题找路径」的速查，不是字段台账——表数、列数、权限、版本号一律以云文档数据字典（`E1ZgdI3ZmodwWlxMpyUcsS5rnjg`）与部署文件为准，**本节不重复计数、不抄版本号**。下列六组顺序与字典 §三 一致。**「我要干这件事，该读谁、写谁、会动哪几张表」这类问题看字典 §〇 的 16 条路径表**（本节只回答「哪张表管什么」）。无标注=基线期（#1~#7），`#N`=引入该结构的 SQL 编号，「零授权」=表级不给浏览器角色授权、只能经 `fn_*` 读写。
 
-- modules:章节;name/intro/sort_index/archived_at
-- nodes:小节;module_id/parent_id/title/path/status/mastery/tags
-- blocks:段落;node_id/type/title/content/content_hash/sort_index
-- materials:资料;title/body/is_sensitive/status/material_type/tags
-- attachments(#11/#23):附件,零授权;file_name/mime_type/storage_path/uploaded_by
-- snapshots:快照;name/bookmark_node_id/distribution
-- projects(#17):项目;name/company/start_date/end_date+background/responsibility/solution/deliverables/progress_note/retrospect
-- project_fields(#29,已执行·4.12→4.13):项目自定义字段,6 列,零直授权;project_id/field_key/field_value/sort_index/created_at,与 project_id 组唯一键(同名即改值)
-- interviews:面试题;question/answer/note
-- relations:关联;from_node/to_node/type/extra/invalidated_*
-- pending_links:待连接;from_node/target_text/type/activated_relation_id;extra=#22/confidence=#24
-- pending_items:待确认;source_type/text/handled_as/deleted_at
-- material_links(#8):资料↔节点,零授权;relation(derived/reference)
-- node_alias(#11):别名,零授权;node_id/alias/sort_index
-- batches:导入批次;receipt/created_*_ids/undone_at
-- versions:版本;kind/label/is_milestone/payload/scope_module
-- events:流水;object_type/object_id/action/detail;v_events 另有顶层 old_status 列(可 keyset 分页);project_landing_change detail={at,via:"fn_project_upsert",new_status,old_status},old_status=null 即首设(M6-F04 实测)
-- blocks_trash(#10):区块回收站,零授权;reason/merged_into/payload
-- content_hash_ledger(#10):指纹账本,零授权;block_id/new_content_hash/old_content
-- config:键值;schema_version+各批自检报告;SQL42 审计键(见下)
-- tags(#9):标签,零授权;name 唯一/definition/parent_id/merged_into
-- actions(#9):动作,零授权;key/label/scope/enabled/handler/requires
-- type_dict(#36,已执行·4.19→4.20):字典,表级零直授权;PK(kind,value),kind∈block_kind/relation_type,含显示名/停用位/locked/排序号,读写只经 fn_type_*
-- review_log(#16):复习流水(读 v_review_log)
-- interview_sessions(#14):场次;company/industry/position/round/happened_at/result/my_choice/review_focus/highlight/weak/fit/tags/review_summary(#41)/deleted_at
-- v_interview_session_ext(#41):仅 id/review_summary/updated_at,definer 视图,anon 拒
+### 7.1 逐表速查（按「你会碰到它」找表）
 
-口径注释:
+**内容本身**
 
-- interview_sessions.happened_at 是 timestamptz:写侧「本地墙钟→UTC」(toISOString()),读侧按本地渲染,禁截 UTC 取日期(m7LocalToUtcIso/fmtLocalDay,见"四"BUG-225)
-- config 审计键(SQL42 配套):sql42_report=校正明细;sql42_applied_at=执行时刻兼二次闸门;sql42_backup=回滚快照
-- 备份双时钟(b86 F22):fn_stats.lastBackupAt(权威)+本地 b86.backup.at 取晚;BACKUP_DAYS=7 且 days>7 才弹;dismiss 按备份周期
-- 导入逐节点策略(b86 F13):fn_apply_import 只认整批 strategy,例外=b86 写回 o.strategy 由 b84 拆批;三条件≠全局∧(touched∨differs),入口 exceptionList()
+- **modules**（界面叫「章节」）：一个模块挂一串知识节点。→ 你会碰到它：新建/归档章节、调模块顺序、查「这个模块有没有归档」时。
+- **nodes**（界面叫「小节」）：每个节点一行，软删不物删，带 `rev`。→ 打开节点页、进回收站、排复习期时。
+- **blocks**（界面叫「段落」）：正文事实源，带 `content_hash` 指纹与 `rev`。→ 改区块正文、导入对账、录来源四字段时。
+- **materials**：原始资料原文与拆解状态。→ 拆资料成知识节点、删资料（受链接守卫）、看敏感遮罩时。
+- **attachments**（#11/#23，零授权）：文件/图片/链接附件，列含 `storage_path` / `uploaded_by`。→ 节点附件上传、预览、解绑时。
 
-SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探测为准):
+**内容的结构**
 
-- #8 资料挂载;#9 tags/actions+fn_block_extra_set/clear(#9v2 加 fn_block_copy/relocate);#10 回收站+指纹账本;#11 attachments/node_alias/来源四字段
-- #13/#15v2 函数批+source_page;#14 面试库;#16 复习(review_log+nodes 6 列);#17 项目库;#18 导出脱敏;#19 items/render_mode/source_anchor+node_role+ext 视图;#20 rev 乐观锁(zf_rev_bump);#21 v3 授权整改
-- #22 pending_links.extra+fn_link_create;#23 v2 附件;#24 confidence+fn_link_delete;#25 fn_block_source_set;#26 bookmark_set;#27 关联三视图;#28 fn_relation_extra_keys 追加 verdict/verdict_at 白名单(编号口径与云文档数据字典一致,4.11→4.12);#28a material_update(未执,2026-12-13 实测产库 PGRST202);#29 project_field_*(未执);#30/31 未执(b114 已接线);#32 node_move/copy/merge(未执,降级);#33 未执(标签父级);#35 version_tombstones+fn_version_delete;#36 type_dict+fn_type_*;#37 fn_material_split 四参;#38 fn_test_age_pending_item(未执);#39 fn_material_delete;#40 fn_pending_reopen 原子回滚(_bak40);#41 review_summary+ext 视图+summary_set;#42 校正批(审计键 sql42_report/applied_at/backup,明细以 config 为准);#43 fn_version_list 窗口确定性排序(批235 草稿,待总调度执行,schema 4.24→4.25);#44 fn_project_link_remove 口径统一(批234 草稿:原名→fn_project_link_remove_nodeonly+同名 dispatcher 分流 project→node / interview_question→project,待总调度执行,schema 4.25→4.26,前置 #43);**#45（BUG-258 修复，2026-12-15 08:47 生产库已执行，schema 4.26→4.27 已记账；内容见批258 交付评论）；#46 fn_node_copy 重写（函数体内无 WHERE 的 DELETE 补 `where true`，def_bytes=7306，**2026-12-15 13:09 生产库已执行，4.27→4.28，回读 dry_run=200 计划 JSON**，备份 config.sql46_fn_node_copy_backup，见批278 交付评论；BUG-266 关闭 TR-914）；#47 fn_material_delete v2（链接守卫+确认串闸，二参签名不变，**2026-12-15 15:5x 生产库已执行，4.28→4.29，TR-916**，批291 复验 6/6 PASS=TR-917，见批287 交付评论；BUG-270 关闭）**;#48 events.source_page+打开事件每对象200淘汰+probe清理（**已执行·4.29→4.30·2026-12-16 04:45 总调度直连 COMMIT**,TR-941,回填612行,probe删2,v_events detail剥离语义执行侧纠偏已恢复并记config.sql48_report.view_detail_strip_fix,BUG-110,PGlite 24/24,交付批307 评论）
+- **snapshots**：模块级结构快照（书签节点 + 分布）。→ 留模块结构档、设「当前位置」时。
+- **projects**（#17）：项目档案主表（公司、起止日期、背景、责任、方案…）。→ 录项目经历、改日期、归档时。
+- **interviews**：早期面试题表（题目/答案/备注）。→ 旧单题录入路径；M7 主用下面的 `interview_questions`。
 
-## 四、排错手册
+**内容之间的关系**
+
+- **relations**：正式关联（七类枚举），删节点/模块只打 `invalidated_*` 标记、不删行。→ 关联枢纽、失效修复、改关联说明时。
+- **pending_links**：待连接（还没确认的提及），表级不能直删。→ 一键建链、删待连接时。
+- **pending_items**：待确认清单（区块/状态/收件箱/附件来源）。→ 标记已处理、转节点、看来处时。
+- **material_links**（#8，零授权）：资料↔节点血缘，`relation` 取 `derived`（拆解产生）或 `reference`（引用）。→ 查「这份资料拆成了哪些节点」「这个节点挂了哪些资料」时。
+- **node_alias**（#11，零授权）：节点别名。→ 别名检索、改名遗留清理时。
+- **project_deliverables**（#30）：项目产出物实体。→ 项目详情产出物卡片时。
+- **deliverable_refs**（#30）：产出物逐条引用（node / question 二选一）。→ 产出物挂节点或面试题时。
+- **project_blind_items**（#31）：项目盲区条目（pending/assigned/dismissed）。→ 盲区面板、转新节点时。
+- **version_tombstones**（#35，零授权）：版本软删墓碑。→ 想不通「这版明明删了怎么还查得到」时。
+
+**操作历史与回收**
+
+- **batches**：导入批次与回执（写入/跳过计数）。→ 撤销导入、按批次回查、看模板版本时。
+- **versions**：版本历史（`payload` 全库快照，只读守卫禁止改 payload）。→ 存快照、回滚、版本只读回看时。
+- **events**：操作流水（`object_type/object_id/action/detail`）。→ 状态流水、最近足迹、排序事件连记去重时。
+- **blocks_trash**（#10，零授权）：区块回收站，删前整行载荷落 `payload`。→ 恢复被删段落、查「删因」时。
+- **content_hash_ledger**（#10，零授权）：指纹账本，改正文前先入账。→ 导入对比、恢复旧指纹时。
+
+**系统配置与字典**
+
+- **config**：键值表，`schema_version` 与各批 `sqlN_report` 都在这。→ 判断「这补丁到底跑没跑」时——**只认这张表的读数**。
+- **tags**（#9，零授权）：标签字典（唯一名、父级、合并去向）。→ 标签改名合并、用量统计时。
+- **actions**（#9，零授权）：动作清单（现有 3 行），前端只认这张表。→ 区块动作按钮显隐、加新动作时。
+- **type_dict**（#36，零授权）：类型字典（区块类型/关联类型），读写只经 `fn_type_*`。→ 类型下拉、停用某类型时。
+
+**复习、面试、项目自定义字段**
+
+- **review_log**（#16）：复习流水。→ 复习队列、到期清单对账时。
+- **interview_sessions**（#14）：面试场次主表，`happened_at` 是 `timestamptz`。→ 场次详情、复盘总结、标签时。
+- **interview_questions** / **interview_answers**（#14）：M7 题目与答案。→ 题目弹窗、同类问题对比时。
+- **object_tags**（#14）：跨对象通用标签关系表。→ 题目标签落库时。
+- **project_fields**（#29）：项目自定义字段（与 `project_id` 组唯一键，同名即改值）。→ 项目档案加自定义字段时。
+
+### 7.2 口径注释（这几条弄错就会算错数）
+
+- `interview_sessions.happened_at` 是 `timestamptz`：写侧「本地墙钟→UTC」（`toISOString()`），读侧按本地渲染，禁截 UTC 取日期（`m7LocalToUtcIso` / `fmtLocalDay`，见 8 排错手册 BUG-225）。
+- `config` 审计键（SQL42 配套）：`sql42_report`=校正明细；`sql42_applied_at`=执行时刻兼二次闸门；`sql42_backup`=回滚快照。
+- 备份双时钟（b86）：`fn_stats.lastBackupAt` 为权威，本地 `b86.backup.at` 取更晚者；`BACKUP_DAYS=7` 且超 7 天才弹。
+- 导入逐节点策略（b86）：`fn_apply_import` 只认整批 `strategy`，例外由 b86 写回 `o.strategy`、由 b84 拆批；判据 = 非全局 ∧（被触碰 ∨ 有差异）。
+- 已撤销批次看 `batches.receipt.undoneAt`，不要只看 `undone_at` 列（实测该列恒 null，见字典 §3.4 补录）。
+
+### 7.3 SQL 补丁索引（编号含义；版本与执行状态只看字典 §一）
+
+本节只给「编号 → 大致改了什么」，**不抄 schema 版本号、不抄执行状态**——这些数字的唯一来源是数据字典 §一（关键 SQL 记录），读取以线上 `config.schema_version` 为最终判据。
+
+- **基线** `supabase/schema.sql`（13 张基表 + 13 函数 + `v_module_stats`）→ **`migration_v3.2.sql`**（+21 函数、+2 视图）
+- **#8~#11 建表批**：资料血缘 / 标签与动作 / 回收站与指纹账本 / 附件与别名 + 来源四字段
+- **#13~#21**：函数批与结构扩展（来源页、复习 6 列、项目库、导出脱敏、扩展视图、`rev` 乐观锁、授权整改 v3）
+- **#22~#29**：待连接扩展与删除、附件 v2、置信度、来源四字段写入、书签互斥、三视图读权、verdict 白名单、项目自定义字段
+- **#30~#40**：项目产出物与盲区、节点搬运三函数、标签层级、`fn_stats` 索引页口径、版本软删、类型字典、资料拆分、印章列、撤回原子化
+- **#41~#48**：面试复盘总结列 / 时区校正 / 快照窗口排序 / 关联解除 dispatcher / 导入 tmp 映射 / 复制函数重写 / 资料删除 v2 / 事件来源页与打开事件滚动淘汰
+
+> 执行纪律（不变）：一条一记账，版本闸是链式的，跳序会硬报错；执行后先看 `config.schema_version` 与函数/视图探测，不看回执措辞。
+
+## 8. 排错手册
 
 通用纪律:
 
 - 部署指纹:curl --compressed 比 sha256;代理截断大响应按字节必误判;撞 HEAD 时重定基线
 - ZF_TIMEOUT(批265):错误带 code='ZF_TIMEOUT'/status=0=请求层 18s 超时(平台抖动/挂死),文案「未收到服务响应…结果未确认」——超时≠操作失败,写操作可能已落库,提示用户刷新确认;排查先看 Supabase status 与网络,再看是否大负载(上传已放宽 60s);断言「条目仍在/区块仍在」类文案遇此码必须改「结果未确认」分支
-- storage.* 禁直写 DELETE(42501)→Storage API+JSON body '{}';RLS 全开,7 张零授权表只补函数
+- storage.* 禁直写 DELETE(42501)→Storage API+JSON body '{}';RLS 全开,零授权表只补函数(清单见 7.1 标「零授权」的表)
 - p_expect_rev 由 b94 从 ZM.u.ext() 注入;冲突报「该内容已被另一处修改」;成功单点 resync 不可乐观+1(save 早退不 bump);**fn_node_merge 的 rev 比对/进位锚定 p_source(被合并方)——冲突 currentRev=源 rev,保留方零写入(批275 探针实锤,见批次275 锚)**
 - 缺 SQL 探测降级:PGRST202/404→置灰+明示+点击重探,弹窗整窗替换不丢勾选;401≠缺失(探针三态留 null);具名参数空参体也报 PGRST202;参数名以 api.js 源码为准(如 fn_material_add 是 p_is_sensitive)
 - a.current.moduleId 占位陈旧→建子节点 P0001「父节点不存在」→取 D.nodes 该行 module_id(b91 nodeModuleId)
@@ -678,7 +531,8 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - BUG-208(批234)定性:index.html 冻结页的 [data-route] 委托与 popstate 走的是裸 navigate(绕过 window.ZF_UI.navigate),closeModals() 只隐藏 .modal-backdrop,动态弹窗(.zfmod-backdrop)永远留在 DOM → 导航后抽屉遮罩残留(z-index 80 压住侧边栏 z-index 60,坐标点侧边栏只会命中遮罩);修=mod-b112 双层侦测(层1 捕获阶段点击 [data-route] 后 setTimeout 比对 page/hash;层2 .page 的 active 翻转观察,覆盖 popstate/hashchange/地址栏跳转)→ 导航即清零动态抽屉
 - BUG-194(批234)定性:排序事件去重只与「上一条已保留行」比较,同 object_id 的重复排序事件一旦被别的对象的行隔开就漏过去重(验收口径=同 object_id ±10s 只显首条,不要求相邻);修=b75/b205/it18 三处统一改为按 object_id 维护锚点 lastKept,锚点与当前行同对象、时间差 ≤10s、双方 changed 仅 sortIndex 时丢弃当前行;计数随去重口径(probe.uniCount)
 - BUG-061/208/194 回归锚点(批234):tools/smoke_b234.cjs(11 断言=源码锚点齐备/index.html 冻结基线/面试问答桶计数=2/面试问题行渲染/深链 #interviews/q/<id>/抽屉零残留×2(键盘导航+popstate)/全部事件 5→3 行/probe fullCount=5 uniCount=3/零 JS 异常);红控=修复前基线 /tmp/dist_b234_pre 8 红 3 绿(区分三缺陷),修复树 11 全绿×2 轮
-## 七、工程实践:一次通过率纪律
+
+## 9. 工程实践：一次通过率纪律
 
 1. 小批次:一个 run 只装一组同源改动+一次冒烟+一次部署;撞上限只能断点续跑
 2. 开工先取证:先验证任务书前提(产库状态、目标文件是否存在),凭记忆等于埋雷
@@ -716,15 +570,17 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 27. **「页面已切、数据未切」静默错位**（批311 补录 · 2026-12-16，候选 BUG-277）：页面级切换（模块→节点）要同时校验「树节点数」与「正文 `data-block-id` 归属」，否则会出现标题已切、树已空、正文还留着上一节点内容的错位页——看着像「新页面没数据」，实为渲染残留。案例：M3-F26③ 切模块后 `tree-node=0`、正文残留 `0201`。自查：①切换后断言树节点计数 > 0 且等于目标模块节点数；②断言正文每个区块的 `data-block-id` 都属于当前 `nodeId`；③本条与七·21（切节点时 DOM 区块数 = 数据条数）并跑：七·21 管「节点→区块」层，本条管「模块→节点」层，两层都要有断言。
 28. **「服务端已提交 ≠ 客户端当帧收敛」**（批316 补录 · 2026-12-16，候选 BUG-280/281 核查裁定不属实）：服务端落库（v_events 可见）只证明事务已提交，**响应回程 + 前端成功分支 + 刷新链（extLoad→loadAll→renderAll→render 广播→模块 paint）全部走完之前**，弹窗未关、徽标未换都属合法窗口，不得据此挂「缺关闭/缺重绘」缺陷。自查：①观察「成功后 UI 收敛」必须轮询到收敛或超上限（建议 ≥10s）再判，禁止当帧采样；②判「缺关闭」前先看成功分支 `.then` 首行是否已有 close（mod-b74 applyBookmark 即如此）；③判「缺重绘」先沿 refresh 链确认 render 广播会触发目标 paint（it10 角色徽标即如此，收敛在链尾）。
 
-## 八、运维与数据一致性教训(批次238 补录 · 2026-12-14;批300 迁回与补录 · 2026-12-15)
+## 10. 运维与数据一致性教训
+
+（批次238 补录 · 2026-12-14；批300 迁回与补录 · 2026-12-15；批339 只改章号并把批次锚移入附C。）
 
 本章五条都来自真实事故或实测,不是推演。每条按「现象—证据—纪律—自查」写,照做即可复现结论。
 
-条目来源:第 1~3 条为批次238 补录原文,批次300 开工核对时发现这三条的正文被误置在「附A」内(夹在 `### 批次272 新增锚` 与 `### 批次274 新增锚` 之间),本次原位迁回本章,正文除注明复量时点外未改;第 4~5 条为批次300 按同一体例补写——这两条此前只散落在「四、排错手册」通用纪律与「七、工程实践」第 17 条,本章一直没有成条,验收时最容易漏。
+条目来源:第 1~3 条为批次238 补录原文,批次300 开工核对时发现这三条的正文被误置在「附A」内(夹在 `### 批次272 新增锚` 与 `### 批次274 新增锚` 之间),本次原位迁回本章,正文除注明复量时点外未改;第 4~5 条为批次300 按同一体例补写——这两条此前只散落在第 8 章排错手册通用纪律与第 9 章工程实践第 17 条,本章一直没有成条,验收时最容易漏。
 
-编号说明:既有引用 `§8.2-4` 指第 2 条内的四步核验清单;`§8.3`(见 `tests/smoke/smoke.cjs` 白名单注释与 `docs/QA_HANDBOOK.md` §4)是历史引用,本章无对应条目——该口径(历史固有 3 项非 2xx)以 QA_HANDBOOK §4 与冒烟脚本白名单为准,批次300 只做文档、不动代码、不改该编号。
+编号说明:既有引用 `§8.2-4`（其中 8 是本章旧章号「八」）指第 2 条（现 10.2）内的四步核验清单;`§8.3`(见 `tests/smoke/smoke.cjs` 白名单注释与 `docs/QA_HANDBOOK.md` §4)是历史引用,本章无对应条目——该口径(历史固有 3 项非 2xx)以 QA_HANDBOOK §4 与冒烟脚本白名单为准,批次300 只做文档、不动代码、不改该编号。
 
-### 1. PostgREST 对视图列过滤静默失效——曾因此误删 25 个节点(批124)
+### 10.1 PostgREST 对视图列过滤静默失效——曾因此误删 25 个节点(批124)
 
 **现象:** 对 `v_nodes` 用 `?title=eq.xxx`、`?title=like.*xxx*`、`?title=in.(a,b)` 请求,HTTP 200、无 warnings,但返回体是整个节点表,不是命中行,也不是空集。过滤条件被服务端**静默丢弃**,不是报错。
 
@@ -738,13 +594,13 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 
 **自查:** 断言返回行数**严格小于**全表行数,否则按「过滤未生效」处理;写测试时对同一查询同时算服务端结果与客户端结果,两者不等即报警(`tests/smoke/` 的搜索断言即用此口径)。
 
-### 2. 「built ≠ 产物完整」部署健康核验(清单已存在,此处只做索引与本次复核)
+### 10.2 「built ≠ 产物完整」部署健康核验(清单已存在,此处只做索引与本次复核)
 
-核验清单在**四、排错手册**的「流水扩窗(b205 族)」§5,标题为 Pages「built」≠产物完整(批205s 事故),4 步照做即可,本章不重复抄写。要点仅一句:**Pages 的 build 状态只代表构建完成,不代表文件已一致传播**;CDN 与缓存期内会拿到旧文件,必须以字节/哈希实测收尾。
+核验清单在**第 8 章排错手册**的「流水扩窗(b205 族)」§5,标题为 Pages「built」≠产物完整(批205s 事故),4 步照做即可,本章不重复抄写。要点仅一句:**Pages 的 build 状态只代表构建完成,不代表文件已一致传播**;CDN 与缓存期内会拿到旧文件,必须以字节/哈希实测收尾。
 
 本次批238 按该清单复核,结论:本地 6 个关键文件与线上 `content-length` 逐一相等——`app/app.js` 634,798 B、`app/mod-b103.js` 28,399 B、`app/mod-b112.js` 21,412 B、`app/mod-b127.js` 11,560 B、`app/mod-b134x.js` 3,059 B、`index.html` 289,862 B。以上均为**批238 时点值**;`app/app.js` 其后继续增长,2026-12-15 本批 `wc -c` 复量为 643,317 B,复核须重测,不能引用旧值。
 
-### 3. 大文件下载会被截断——先看 content-length 再 --retry(批239 实测)
+### 10.3 大文件下载会被截断——先看 content-length 再 --retry(批239 实测)
 
 **现象:** 线上 `app.js` 首次 `curl` 下载得到 523,180 B,当次真实长度 632,241 B,少 109,061 B;连接提前关闭时 curl 会返回部分内容,退出码仍可能是 0,肉眼与「文件存在」都发现不了。
 
@@ -756,7 +612,7 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 
 **自查:** 交付里凡引用「线上文件 X B」,必须同时写出取数方式(HEAD/GET 响应头或 API 返回)与当次时间;只有本地 `wc -c` 而无线上取数,不算部署核验。
 
-### 4. UI 可见性前置判据——先量计算样式与渲染盒,再按真实坐标点击(批次300 补写,源自 BUG-245/批236)
+### 10.4 UI 可见性前置判据——先量计算样式与渲染盒,再按真实坐标点击(批次300 补写,源自 BUG-245/批236)
 
 **现象:** 自动化回归里「按钮点了没反应」的假 FAIL 与「点了没反应却没被发现」的假 PASS 常常同源:点击对象其实被浮层遮住、或 `display:none`/零尺寸,脚本却认为已经点过了。前者白耗排查时间,后者让缺陷活到线上——批236 正是因此漏检 BUG-245(确认弹窗叠在编辑弹窗上,真实用户点不动,脚本一路绿)。
 
@@ -768,9 +624,9 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - 选择器带 `:not()` 时只能用在**叶子目标**上(批205s 补录):`:not()` 挂在容器上会连整棵子树一起排除,取回「看似存在、实则空壳」的节点。
 - 断言落在**行为**上而不是元素上:点击后必须验「该关的弹窗关没关」「该发的 RPC 发没发(查 `window.__SMOKE_RPC`)」「该变的库行变没变」;元素存在性、class 变化只作辅助,不作通过判据。
 
-**自查:** 任何一条「点击无效果」的回归用例,先把四项判据的实际值打出来(display/visibility/opacity/rect/elementFromPoint);四项都过仍是假 FAIL,才去查业务逻辑。反过来,若脚本用的是 `el.click()` 或选择器点击,该用例的 PASS 一律按未验证记。跨章对照:七·17(BUG-245 层级规范)与「四、排错手册」的 modal 层级条目。
+**自查:** 任何一条「点击无效果」的回归用例,先把四项判据的实际值打出来(display/visibility/opacity/rect/elementFromPoint);四项都过仍是假 FAIL,才去查业务逻辑。反过来,若脚本用的是 `el.click()` 或选择器点击,该用例的 PASS 一律按未验证记。跨章对照:第 9 章第 17 条(BUG-245 层级规范)与「四、排错手册」的 modal 层级条目。
 
-### 5. `storage.*` 对 SQL 只读:系统触发器保护与自检段的写禁区(批次300 补写,源自 #23 v1 事故)
+### 10.5 `storage.*` 对 SQL 只读:系统触发器保护与自检段的写禁区(批次300 补写,源自 #23 v1 事故)
 
 **现象:** 任何 `delete from storage.objects` 都被数据库直接拒:`ERROR 42501 Direct deletion from storage tables is not allowed`。这不是 RLS 配错、也不是权限没给足——`storage.objects` 上有 Supabase 自带的 `protect_delete` 触发器,该表上任何 `delete` 都会被它拦下。
 
@@ -784,39 +640,280 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 
 **自查:** 补丁回执里出现 `42501` 且指向 `storage tables`,立即按「自检段越界」处理:先查该段是否写了 `storage.*`,再确认事务已整体回滚、`schema_version` 未推进,然后才重跑;不要改 RLS、也不要申请更高权限——这个触发器拦的就是高权限。
 
-### 批次308 新增锚（BUG-273「查看原资料」跳转接线 + BUG-274 编辑入口寄生修复 · 2026-12-15）
+## 附A、函数定位索引
 
-- BUG-273(一般,M2-F01 验收硬缺口)模块页原始总大纲区「查看原资料」=index.html:1042 data-toast 占位（BUG-049 占位未接线前科同类）。**模块↔资料无直接外键**：接线链路=当前模块存活节点 id→v_material_links(relation='derived')反查（产库实测 14 链接/13 derived，mat→mod 映射真实存在，如 mat 0fd74421→mod a1b2c3d4 ×3）；回退=batches.created_module_ids 含当前模块→b113 导入留档资料「导入原稿·批次 <batch_id>」标题前缀；两路皆空=诚实 toast「库内未记录本模块的来源资料」仍跳收件箱，**不冒充定位成功**。验收口径=真实点击→#page-inbox active+resourceView 可见+目标行 [data-zf-material-open] 存在+琥珀高亮
-- BUG-274(轻微)评估结论=**真缺陷非夹具假象**：产库 REST 实测 19 存活节点 12 个无「我的理解」区块（8 个零区块），含 2026-12-04 种子节点（缺陷分类与追溯/批次追溯链路/指标口径与原子指标等，非 QA 夹具）；真实可达路径三条——①UI 新建节点空白骨架（app.js:4600 `if (skel === 'blank') return afterPos;` 只建可选位置说明块）②导入模板不含「我的理解」标题行（fn_skeleton_apply 只写标题不写占位正文）③直接 API。修法=结构性入口注入节点操作栏（非 b95 事后救援的替代，两路并存）；评估依据同时留在 mod-b274.js 头注释
-- 坑：①**ZM.define 第二参是对象 {init:fn} 不是工厂函数**——写成 ZM.define('x',function(MF){...}) 静默不执行（函数无 .init），首轮冒烟 T1~T4 全红即此；②**MF.api.D 与 MF.api.current 都是数据对象不是函数**（`A.D.nodes`/`A.current.moduleId`，批205/302 同坑三连踩）；③batches 表 REST 直读权限未证实——resolveByBatch 必须先走 D.batches 缓存（随 loadAll 已拉），REST 只作兜底且 catch 归 null；④chip「全部资料」的 data-zf-mat-type 属性由 zoB18Init 运行时注入，未注入窗口选择器须按文案兜底
+用法:锚=文件内唯一命中特征行(不写行号);列序=入口｜对外暴露｜关键内部函数;先查附B
 
-### 批次318 新增锚（BUG-282 verdict 白名单陈旧静态注 + 探测链路未生效 · 2026-12-16）
+### 附A.1 app.js 内部(18 页面容器·19 条路由 + 核心段)
 
-- BUG-282(一般,批303 界面终验连带发现)「矛盾待裁决」编辑弹窗 verdict 字段静态注「（白名单待放开，未放行时暂不落库）」在白名单放行、值已落库后仍显示 + `ZF_LK23.state.verdictAllowed` 恒 null、`extraKeys['矛盾待裁决']` 为 {}。**双根因**：①`fn_relation_extra_keys` 产库返回纯字符串数组，旧写法 `r.keys || r.items` 先取到 `Array.prototype.keys` 方法（真值），keys 落成函数体、`indexOf` 抛 TypeError 被 .catch 吞掉——extraKeys[t] 存函数（JSON 序列化显 {}）、verdictAllowed 永停 null；②更深层：**probeExtraKeys 全生命周期只在模块 init 调用一次，而 init 先于登录执行**，`call()`→`guard()` 无会话抛 AuthError 被同一 .catch 吞掉，探测请求从未发到网络（RPC 日志实证只有手动直调那一条），即使解析修对 verdictAllowed 也永停 null。修法（app/mod-it23.js 单文件，app.js 零注册改动）：①解析先 `Array.isArray(r)`，对象形态再确认 .keys/.items 确为数组；②静态注改按 `state.verdictAllowed !== true` 条件渲染并加 `.zf23-sqlonly-note` 类标记，探测落地后 `refreshSqlOnlyNotes()` 原地切 display（不重建容器、不动已填值、幂等防自激 MO）；③**未知态复探双挂点**——ZM.on('render') 回调首行（登录后 boot→renderAll→emit('render') 必到）与 prefillTypeFields 弹窗预填路径，仅 `verdictAllowed === null` 触发（false 是定论不重探），失败保持 null 下轮 render 自愈
-- 坑：①**「探测型一次性 init 调用」在有锁屏的 app 里必死于 guard() AuthError**——凡 init 期发 RPC 的模块都要回答「未登录时这次调用去哪了」；自愈挂点首选 render 广播（登录后必发）+ 用户动作路径（弹窗预填）；②数组的 `.keys` 是方法不是数据——对 RPC 返回值取键集一律先 Array.isArray；③冒烟同一 data-zf-rel-edit 可能命中多处入口（节点页卡片 0×0 隐藏实例 vs 关联枢纽可见实例），点击前必须遍历挑「可见且 elementFromPoint 命中自身」的实例，否则点击落空弹窗永不打开
+- api.js｜`root.ZF_API = API`｜`function list(`/`function versionTombstones(`(BUG-241 墓碑探针,fn_version_retention_get.tombstoned,并发合并不跨批缓存)/`versions: function`(BUG-239+241 窗口取数: n+1+t 后 slice)/`projectLinkRemove: function`(BUG-240 双口径)
+- app.js｜18 渲染锚(19 条路由含 legacy app) `function renderDashboard`/`function renderModule(`/`function renderTree`/`function renderKnowledge`/`function renderSnapshots`/`function renderSearch`/`function renderData`/`function renderGaps`(另 8 个同构 renderXxx:ModuleEmptyState/Relations/Repairs/Pending/Inbox/Recycle/ImportConflicts/Batches);总绘 `function renderAll`;启动 `async function boot`;全量 `async function loadAll`;锁屏 `function showLock`;节点 `function openNode(`;toast/nav/when;D 缓存 `var D = { modules`;注册表 `var ZF_MOD_FILES`;命令面板 `function renderCommand`;批234 增补 `Array.isArray(iv.items)`(面试问答合并分支判定);批244 增补 `function snapBusySet(`/`function zoSaveSnapshot(`(BUG-242 快照按钮 busy 态按本次点击元素批量复位、成功/失败/超时四分支必复位);批284 增补 `function bootNavKeepModals(`(BUG-261 启动窗内 boot 收尾导航快照/恢复在场可见 .modal-backdrop,命令面板不被连带关闭);批292 增补 var D 字面量两空键(BUG-271,锚 `var D = { modules` 行内 grep `modulesActive: []`)+ZO 回收站渲染调用点改 `API.blockTrashList(`(BUG-272,app.js 内 grep 唯一命中)
 
-### 批次313 新增锚（BUG-275 M6-F11 反推入口主数据态不可达且数据源口径相反 · 2026-12-16）
+### 附A.2 各 mod 模块
 
-- BUG-275(严重,批312 QA 补验批D 实测判失败,TR-936)**双根因**：①反推入口只在项目库真空态渲染——paintRows 空态分支独有 `data-zf-m6-act="reverse"`，主数据态（产库 23 项目）入口数 0；②数据源 `projectOrphanQuestions()` 按定义剔除已有项目关联的问题，与 M6-F11「反推入口带出已关联问题」口径相反。修法（app/mod-project.js + app/api.js，零 SQL、index.html/app.js 零改动）：①`filterBarHtml` 工具栏常驻「从面试问题反推项目」（锚 `function filterBarHtml`，段内 `data-zf-m6-act="reverse"` 唯一命中；分发走 bind() document 捕获监听既有 `case 'reverse'`，无需新绑定；真空态空态按钮保留双入口）；②api.js 新增 `projectReverseQuestions: function`（唯一命中）——同视图同过滤两读（v_interview_questions 软删过滤 + v_interview_relations 项目端点），浏览器侧按 question_id 分 `{orphan, linked}` 两组，linked 行附 `linked_projects` id 数组；`projectOrphanQuestions` 原语义保留；③`openReverse` 改两组渲染（「尚未归属项目的面试问题（N）」/「已关联项目的面试问题（N）」，同名 radio 跨组单选、默认选中首个未归属，已关联行按 M6.rows 标注项目名），并对 projectReverseQuestions 缺席（旧缓存 api.js）回落 orphan 口径不失效；提交流 submitReverse 零改动（BUG-193 关联说明闸、mod-m6 注入日期闸 #zfM6RvStart/#zfM6RvEnd 均不动）
-- 坑：①**反推弹窗的日期必填闸不在 mod-project.js**——mod-m6 `injectReverseDates` 在 `#zfM6RvName` 的 label 后 afterend 注入日期输入、`wrapProjectUpsert` 读 DOM 日期兜底拦截；反推弹窗正文重排时 `#zfM6RvName` 及其 label 结构必须保留，否则闸失效或误拦；②**入口类断言必须分「有数据/空态」两态各跑一次**（手册七·25 条同源）；③弹窗 radio 跨组单选用同一 name 即可，无需额外状态
-- **冒烟**：tools/smoke_b313.cjs（13 断言：源码锚/主数据态入口可见性前置判据+真实坐标点击开弹窗/两组标题与已关联项目名标注/选已关联 Q2 走完 fn_project_upsert→fn_relation_create_to_project 落库/关联说明闸不变量/projectReverseQuestions 缺席回落/零异常）；红控基线=修复前 HEAD（git archive 构造 /tmp/dist_b313_pre），T0a/T0b/T1b/T1c/T2a/T2b/T2c/T3/T5 预期红（T1b `found:false`、T2c 真空态 `n:1` 字面复现口径相反）全程不中断，T0c/T1a/T4/T6 绿
+- b271｜｜`window.ZF_B271 =`｜`function ready(`/`function queueOpen(`/`function tryReplay(`/`function armPoll(`(500ms 轮询,120 tick 上限)+捕获层 `WITH_ID =`(openNode DOM 入口选择器表)+包装 `A().openNode = function`(grep `__zfB271Wrapped`)；探针 ZF_B271.probe()={ready,queued,guarded,blocked,replayed,dropped,polls,activeIsArray,modulesActiveIsArray,apiWrapped}
+- b103｜｜`ZF_B103 =`｜`function paintRule`/`function paint(`/`function openDelete`；批217 增补 `function kindOf(`(存量 mislabel 显示归一)/`function kindLabel(`/`function applyKindFilter(`(五 chips+空态)/`function renderWinHint(`(窗口口径)/`function moduleCtxId(`(页面激活双重闸)/`function wrapCreateVersion(`(导入后 p_kind 纠偏+模块页链 fn_version_scope)；批250 增补 `function doDelete(`(BUG-247 摘卡同拍 applyKindFilter()+`state.rule.active` 乐观 -1)/`function afterWrite(`(删除/清理成功后的整刷+refreshRule 链)
+- b104｜｜`ZF_TD36 =`｜`function fetchDict`/`function paintBlockType`/`function probe`；批230 增补 `function paintDictNote(`(BUG-199 面板说明对齐服务端字典读数)/`function watchNote(`(zoDict 重绘后自动回正)
+- b112｜｜`ZF_B112 =`｜`function openMatDel`/`function storageDelete`/`function probeMat`；批234 增补 `function bindRealNavDetector`/`function zfNavChanged`/`function zfCloseBackdrops`
+- b113｜｜`ZF_B113 =`｜`function renderPanel`/`function schedulePaint`/`function paintSummary`
+- b121｜｜`ZF_B121 =`｜`function fixIvCount`/`function wrapIvSearch`/`init(`
+- b127｜｜`ZF_B127 =`｜`onCompareClick(`/`function doDelete`/`function fetchAllQuestions`
+- b131｜｜`ZF_B131 =`｜`function inject(`/`function tick(`/`function wrapUpsert(`/`function syncDiff(`/`function loadDict(`/`function blockInner(`｜探针 ZF_B131.state
+- b134｜｜`ZF_B134 =`｜`function inject(`/`function onSaveClick(`/`function paintDetail(`/`function writeAll(`/`function ensureExt(`｜探针 ZF_B134.state
+- b133｜｜`ZF_B133 =`｜`function needPaint(`/`function fire(`/`function wrapTagApi(`/`function applyTag(`｜探针 ZF_B133.probe()
+- b74｜｜`ZF_BT74`｜`function renderSnapshotList`/`function paint`/`function probeRpc`
+- b75｜｜`ZF_B75 =`｜`function impactOf`/`function paintAll`/`function wrapApi`；批217 增补 `function dedupSortConsecutive(`/`function dedupChangedList(`(排序事件连记显示去重)；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
+- b76｜｜`ZF_BT76`｜`BLOCK_TYPES =`/`function renderLedger`/`function doRawSave`；批274 增补 `var undoAt =`（BUG-259 时间轴置灰，renderLedger 内）/行级 `isDone =`（`undoAt[r.object_id] > rowTs` 判定）
+- b77｜｜`ZF_BT77 =`｜`function searchQuery`/`TEMPLATE_VERSION =`/`function initSearchHighlight`
+- b84｜｜`ZF_B84 =`｜`function rebuildPlan`/`function doImportWrite`/`function onConfirmImport`
+- b86｜｜`ZF_B86_INFO`/`ZF_B86_APPLY_PLAN_OVERRIDES`｜`AGING_DAYS =`/`BACKUP_DAYS =`/`function globalStrategy`/`function exceptionMap`/`function backupInfo`/`function installBackupWatcher`
+- b91｜｜`ZF_B91 =`｜`function openMoveConfirm`/`function doSplit`/`function subtreeCount`(BUG-232 滤软删)/`function moveGate`/`function applyMoveGate`(BUG-233 降级同构)/`function doMove`(失败三支)；业务动作别名:移动节点→`function openMoveConfirm(`/`function doMove(`(降级同构 `function moveGate(`)、拆分节点→`function doSplit(`
+- b91·复制子树｜`function openCopyModal(`｜`function copyGate(`/`function doCopy(`/`function publishState(`/`function isAuthErr(`/`function isMissingRpc(`｜探针 ZF_B91.state
+- b91·合并弹窗｜`function mergeTargetOptions(`/`function paintMergeSummary(`｜`function doMerge(`(内 grep `BUG-263`/`zfConflict`)、`S.mergeKeep`(grep `mergeKeep: null`)｜BUG-262 占位 selected+disabled/方向摘要 #zfB91MergeSummary;BUG-263 冲突两路(rev-conflict 错误路+resolve 路)不关窗、保留选择复选；业务动作别名:合并节点→`function mergeTargetOptions(`/`function doMerge(`
+- b94｜｜`ZF_B94 =`｜`function revOf`/`function paintTree`/`function probe`；业务动作别名:版本冲突「该内容已被另一处修改」→`function revOf`;回收站恢复走 api.js `fn_node_restore`(BUG-268 未进 `var REV_TABLE =`,见批278)
+- b95｜｜`ZF_B95 =`｜`syncCheck =`/`function curMod`/`function pageModuleTitle`
+- b231｜｜`window.ZF_B231 =`｜`function paint(`(settle 占位)/`function realContent(`(剔除自身占位后判落笔)/`function tryPaint(`｜探针 ZF_B231.probe()
+- b256｜｜`window.ZF_B256 =`｜`var ON =`('zfb256-loading')/`function ready(`(就绪判据 D.stats!=null+真实卡片兜底)/`function update(`(加类+三占位)/`function tryUpdate(`/占位节点 id zfB256Note/zfB256BarHint/zfB256DistHint｜批281 追加锚:`var SLOW_MS`/`NOTE_SLOW`(缓速副文案)/`setInterval(function () {` 内 `state.paintedAt`(1s 心跳计时判据)｜探针 ZF_B256.probe() 回 on/ready/painted/cleared/slowShown/paintedAt/slowAt 与三占位计算样式
+- core｜｜`U.pickerArmed =`/`U.pickerSuppressClick =`/`U.pickerBackdropGuard =`｜`function q(`/`function qa`/`function one`;picker 守卫 `var PICKER = { armedAt`/`releaseOnClick = true;`;遮罩拦截监听锚 `U.pickerBackdropGuard = true;` 上方 addEventListener
+- b134x｜｜`ZF_B134X =`｜兼容兜底捕获守卫(锚 `function install(`)｜探针 ZF_B134X.guardOn/delegated(b138 起拦截在 core,delegated=true)
+- b224｜｜ZF_B224 幂等注册 `if (window.ZF_B224) return;`｜`function inject(`/`function openTonode(`/`function doConvert(`｜探针 ZF_B224._state(lastConvert)
+- b139｜｜`window.ZF_B139 = {`｜`function takeover(`/`function replayPopDeep(`/`function clearResidue(`/`function patchBanner(`/`function filterLinkDropdown(`/`function onGesture(`(isTrusted 闸)｜探针计数 B228.deduped/POP.fired/TK.untrusted
+- b205｜｜`window.ZF_B205 = {`｜`function loadOlder(`(keyset翻页)/`function fullList(`(统一仓库)/`function probe(`｜竞态三件套 `function baseReady(`/`function atEnd(`/initCount;205s 增补 `function baseLoaded(`/`function ensureStyle(`；批217 增补 `function universeAll(`/`function dedupSortConsecutive(`(去重后统一仓库,fillBar totalOverride)；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
+- b236｜｜`window.ZF_B236 = {`｜`function paintNodeBar(`/`function buildNodeOptions(`/`function patchEmptyGroupHints(`(空组入边提示)/`function confirmDelete(`/`function injectDeleteButtons(`/`function inboundByGroup(`｜`function onSwitchNode(`(select 直切)/`function ensureNodeBar(`;GROUP_OF 分组映射从 app.js 闭包写死复制、it14 `editing` 闭包量靠 [data-zf-rel-edit] 点击捕获(lastEditRelId)
+- it02｜｜-｜`function renderList`/`opener`/`function openEditor`
+- it03｜｜-｜`function renderEmbeds`/`function paintSelects`/`function blocksOf`
+- it04｜｜-｜`function render`/`function paint`/`function ensureTab`
+- it05｜｜-｜`function openGraph`/`function ensureHomeStrip`/`function ensureNodeEntry`
+- it10｜｜-｜`paint(`/`function curNode`/`init: function ()`
+- it11｜｜-｜`paint(`/`function blocksOfNode`/`function isSourceBlock`
+- it12｜｜-｜`function paint`/`function repaint`/`function openQuiz`
+- it13｜｜-｜`function ensure`/`function setOn`/`function isOn`
+- it14｜｜`ZF_REL52`｜`function doCreateRelation`/`function finishSave`/`saveRelation(`
+- it15｜｜-｜`function paintSrcView`/`function srcSave`/`paint(`
+- it16｜｜-｜`function paintRel`/`function paintTag`/`function paint(`
+- it17｜｜`ZF_AT17`｜`function storageUpload`/`function paintAll`/`function downloadRow`
+- it18｜`'it18'`｜`ZF_EV = ZF_EV`｜`function paintFlow`/`function paintFeed`/`function ensureBar`；批234 增补 `function dedupSortConsecutive`(按 object_id 锚点去重,非相邻同判)
+- it19｜｜`ZF_LK19`｜`function probe`/`function confirmDelete`/`function paintHint`
+- it20｜｜`ZF_SRC20`｜`function srcSave`/`function paintBlocks`/`function openSrcModal`
+- it21｜｜`ZF_BT21`｜`function paintTypeBar`/`function saveUserTypes`/`function openDictModal`
+- it22｜｜`ZF_BT22`｜`function paintBlockTimes`/`function paintHistory`/`function openDel`
+- it23｜｜`ZF_RL23 =`｜`saveWithDedup`/`function renderFilterBar`/`function probeExtraKeys`/`function refreshSqlOnlyNotes`（批318）
+- m6｜`'m6'`｜`ZF_M6X = M6X`｜`function renderRows`/`function paintFields`/`function probeFields`
+- m6x｜｜`ZF_M6X2 = M6X2`｜`function loadDeliverables`/`function blindDbLoad`/`function probeDeliv`
+- project｜`ZF_M6 = M6`｜`ZF_M6 = {`｜`function paintStats`/`function paintRows`/`function loadList`/`function landingHistory(`(M6-F04 v_events 轨迹拉取,失败返 null)/`function landingRowText(`(旧档→新档,null→未标注)/`function submitForm(`(BUG-238 原生两日期必填闸+（必填）标签)/`function wrapIvRelations(`(BUG-244 分流项目/节点行,同步留存 M6.qRels/qNodeRels)/`function m6QGroupPaint(`(BUG-244 M7 分区标题计数=节点+项目、空态口径同拍修正,置于 #zfM6QGroup 幂等早退之前)
+- tag｜｜`ZF_LK80`｜`function mergedOf`/`function paint`/`function saveDef`
 
-### 批次321 新增锚（BUG-283 反推弹窗已失效(invalidated)关系被计入已关联组 · 2026-12-16）
+## 附B、我要改 X 看哪里
 
-- BUG-283(一般/P2,批314 QA 复验 BUG-275 时新发现,TR-945)**根因**：api.js 反推两读（`projectOrphanQuestions: function` / `projectReverseQuestions: function`）查 v_interview_relations 只加 `project_id=not.is.null`，缺 `invalidated_at=is.null`——项目软删（fn_project_delete）会把其关系行打失效标记，失效行把题目挤出「尚未归属」组、并把已删项目名标为「已关联：…」。修法：两处查询各补 `&invalidated_at=is.null`（grep `project_id=not.is.null` 恰 2 命中）；mod-project.js `openReverse` 的旧缓存回落调同一个 projectOrphanQuestions，同受修复，无需另改。零 SQL、index.html/app.js/mod-project.js 零改动。
-- 口径判定基准：弹窗两组计数 = 库内**有效关系**（invalidated_at 为空）口径；删除项目走应用内路径后，其题目回到未归属组。
-- 坑：①**mock 桩必须按 PostgREST 语义解析 query**——invalidated_at=is.null 仅当请求带该参数时才过滤，否则旧版不带参数照样拿到失效行、红控无区分性；②已删项目名能显示是因为 pname 取自 M6.rows 全量行（v_projects 含已删行），红控桩里已删项目要留在 v_projects 夹具里才能字面复现「已关联：已删除的夹具项目」。
-- **冒烟**：tools/smoke_b321.cjs（8 断言：源码锚/主数据态活跃列表 1 行/弹窗两组有效口径+已删项目名不出现/请求 URL 证据/旧缓存回落同口径/BUG-193 闸不变量/零异常）；红控基线=修复前 HEAD（git archive 构造 /tmp/dist_b321_pre），T0a/T2/T3/T4 预期红（T2 字面复现「已关联（2）含已删项目名、未归属（1）」）全程不中断，T0b/T1/T5/T6 绿。
-- **线上全链实测**（tools/live_check_b321.cjs，16 断言全绿 LIVE_CHECK_B321_PASS，2026-12-15）：建夹具项目→关联未归属题→重载开弹窗（已关联（3）含夹具题并标注夹具项目名，与 REST 有效口径逐拍一致）→fn_project_delete 软删（REST 证 invalidated_at 置位）→重载再开弹窗（夹具题回归未归属（3）、已删项目名完全消失、已关联（2））；raw 口径全程对照（4/1）证修复后弹窗不再采用。
-- 新发现（当场补录）：①**fn_project_purge 的 p_confirm 必须逐字传 'PURGE'**（传项目名报「确认参数不正确：p_confirm 必须为 PURGE」）；②**purge 有 30 天保留期闸**——软删未满 30 天报「未满 30 天保留期（删除于 …），暂不能物理清理」，夹具清理的合法终态=软删（应用内删除路径），物理清理由保留期到期后执行；③**raw 口径按题目去重**——夹具题测前已有失效关系时，再新增一条失效关系不改 raw 题目数，EXP2 类断言的期望值必须按「去重后题目集合」推，不能按关系行数推；④mod-m6 的 M6-F02 日期闸 wrapProjectUpsert 拦一切 projectUpsert 调用（含页面内 API 直调）——脚本化建项目必须显式传 start_date/end_date，否则报「开始日期与结束日期均为必填（M6-F02）」。
+附B 词条一条一行（批299 拆分自原 4,349 字符单行；文本内容未改，只换行）。按「症状」查锚；业务动作说法查本章末「业务动作 → 锚（别名索引）」:
 
-### 批次323 新增锚（BUG-284 M7-F01 整场总结已入库但详情页重开不渲染 · 2026-12-16）
+- 导出 b77 `TEMPLATE_VERSION =`
+- 搜索 b77 `function searchQuery(`
+- 快照 b75 `function impactOf(`
+- 标签 tag `function mergedOf(`
+- 关联 it14 `function doCreateRelation(`
+- 待连接 it19 `function probe(`
+- 收件箱 b76 `BLOCK_TYPES =`
+- 资料 b86 `AGING_DAYS =`
+- 项目 project `ZF_M6 = M6;`
+- 面试 b121 `function fixIvCount(`
+- 对比选择器 b127 `function onCompareClick(`
+- 来源条目删除 b127 `function doDelete(`
+- 节点树 b91 `ZF_B91 = {`
+- 区块 it21 `function paintTypeBar`
+- 类型字典 b104 `function fetchDict(`
+- 登录与路由 app `function showLock(`
+- 乐观锁 b94 `function revOf(`
+- 导入 b84 `function rebuildPlan(`
+- 附件存储 it17 `function storageUpload(`
+- 事件流 it18 `function paintFlow(`
+- 来源视图 it20 `function srcSave(`
+- 题目挂标签 b131 `function inject(`
+- 题目标签落库 b131 `function syncDiff(`
+- 整场总结/表单标签 b134 `function inject(`
+- 面试首刷假空态 b133 `function needPaint(`
+- 面试页 settle 加载占位 b231 `function paint(`
+- 字典面板说明对齐 b104 `function paintDictNote(`
+- 场次标签快照 b133 `function applyTag(`
+- 节点来源 it15 `function paintSrcView(`
+- 块历史 it22 `function paintBlockTimes(`
+- 关系置信 it23 `function saveWithDedup(`
+- 日期弹窗被遮罩误关 core `var PICKER = { armedAt`(遮罩拦截同文件 `U.pickerBackdropGuard =`,b134x `define('b134x'` 仅探针/旧缓存兜底
+- M6 弹窗自身两条关闭路径 project `function pickerSuppress(`
+- 盲区转新节点 b224 `function doConvert(`
+- 复制子树 b91 `function openCopyModal(`、复制闸门/实测复探 b91 `function liveCopyProbe(`/`function copyGate(`/`function dbCodeOf(`/`function isInternalDbErr(`（BUG-266,探针 ZF_B91.state.probe+probeWhy）、材料删除二参/逐字确认 b112 `function probeMat(`/`function doMatDel(`（BUG-267,grep `p_confirm`）
+- 面试时间时区 app `function m7LocalToUtcIso(`
+- 项目深链接管 b139 `function takeover(`
+- 历史回退深链重放 b139 `function replayPopDeep(`
+- 失败空态清残留 b139 `function clearResidue(`
+- 删除态横幅 b139 `function patchBanner(`
+- 关联下拉滤已删 b139 `function filterLinkDropdown(`
+- 导入逐节点策略例外 b86 `function exceptionList(`/`function globalStrategy(`/`function renderStrategyPanel(`/`function applyOverridesToDom(`
+- 备份提醒与计时 b86 `function backupInfo(`/`function ensureBackupBanner(`/`function installBackupWatcher(`/`function dismissBackup(`
+- 流水扩窗 b205 `function loadOlder(`
+- 落地边界历史轨迹 project `function landingHistory(`)
+- 子孙计数(复制/移动预览) b91 `function subtreeCount(`
+- 移动降级闸门 b91 `function moveGate(`/`function applyMoveGate(`
+- 移动失败分型 b91 `function doMove(`
+- 项目日期必填 project `function submitForm(`
+- 快照类型 chips 与空态 b103 `function applyKindFilter(`
+- 快照窗口口径提示 b103 `function renderWinHint(`
+- 存快照模块自动打标/导入后纠偏（**批244 起在数据层**）api `function scopeCtxId(`+`createVersion: function (`（老 api.js 缓存才回落 b103 `function wrapCreateVersion(`）
+- 排序事件连记显示去重 b75 `function dedupSortConsecutive(`/b205 `function universeAll(`
+- 项目/问题关联解除双口径 api `function isProjectLinkMissing(`+`projectLinkRemove: function`（BUG-240，回落 fn_relation_delete）
+- 快照窗口放大取数 api `function versionTombstones(`+`versions: function`（BUG-241，墓碑数→p_limit）
+- 存快照按钮 busy 态 app `function snapBusySet(`+`function zoSaveSnapshot(`（BUG-242，按点击元素批量复位+30s 超时兜底）
+- 挂载条目说明/详情层/点击不直跳 b262 `function onWinClick(`/`function openDetail(`/`function attachDesc(`（挂载列表与上传本体在 app.js 批次十二段，锚 `var EXT_KEY = 'zf.mounts.v1'`）
+- 全局搜索竞态 b260 `function b260InstallImeGuard(`+`function b260SrcOf(`+`function wrapSearchSeq(`+`function wrapIvChain(`（BUG-253，探针 ZF_B260.probe：guardOn/searchWrapped/ivWrapped/seq/reqTermPage）
+- 收件箱台账二次转出置灰口径 b76 `var undoAt =`（BUG-259，renderLedger 内）
+- 挂载大类归属/分组/链接挂载 b272 `function regroup(`/`function populateDetail(`/`function injectUrlBlock(`/`function metaUpdate(`/`function domGrouped(`（挂载大类面板+链接挂载+分组守卫 DOM 实况校验,探针 ZF_B272={version,cats,collapsed,state,populate}）
+- 合并弹窗占位/方向摘要/冲突保选择 b91 `function mergeTargetOptions(`/`function paintMergeSummary(`（BUG-262/263,doMerge 内 grep zfConflict,S.mergeKeep grep `mergeKeep: null`）
+- 快照加载缓速出口 b256 `var SLOW_MS`（BUG-256，1s 心跳按 paintedAt 计时换 NOTE_SLOW 副文案，hook ZF_B256_SLOW_MS）
+- 模块加载器挂起兜底 app `loadMods` 内 grep `zfModSlowBanner`（BUG-265，pend 字典+30s 超时横幅+到齐自动撤，hook ZF_MOD_SLOW_MS）
+- 启动窗命令面板驻留 app `function bootNavKeepModals(`（BUG-261，boot 内导航快照/恢复在场可见 .modal-backdrop+焦点还原，窗外零变化）
+- 同模板重导入 tmp 映射 schema `fn_apply_import` 内 grep `v_tmp_map := v_tmp_map || jsonb_build_object(coalesce(r_node->>'tmp',''), v_node::text);`（BUG-258，该行只在 create 分支，update 分支须用 targetId 回登，SQL #45 已执行·4.27）
+- 模块加载慢阈值 app `loadMods` 内 `var SLOW_MS =`（BUG-269，默认 30000、hook ZF_MOD_SLOW_MS，决策暂缓不改默认值）
+- openNode 慢网就绪守卫 b271 `function queueOpen(`/`function ready(`（BUG-271，包装 ZM.api.openNode+捕获层排队+就绪自动重放，探针 ZF_B271.probe()）
+- 回收站列表只读接口 api `blockTrashList: function`（BUG-272，旧名 blockTrash 为 @deprecated 别名，删除走 blockDelete→fn_block_delete）
 
-- BUG-284(一般,批310 QA 补验批C 坐实,TR-947)**根因**：mod-b134.js `function paintDetail(` 只读 `S.ext` 缓存，`extLoad(true)` 仅 `function inject(`（编辑弹窗）路径调用——详情页首开/reload 重开后 `S.ext` 恒 null，`summaryOf` 落本机暂存（空）→ 空态「还没写整场复盘总结」+「未填」徽标常驻且幂等 key 不变永不重绘；保存链路（fn_interview_session_summary_set #41）本身正常，DB 层已持久化（QA 三段证据：保存后 REST v_interview_session_ext.review_summary 回读含标记、同刻编辑弹窗预填正确）。
-- **修法**（mod-b134.js 单文件，零 SQL、index.html 289,862 冻结/app.js 零改动）：`paintDetail()` 内 `if (!sid) return;` 之后调 `function ensureExt(`——`S.ext && S.ext.ok !== null` 已有定论早退、`S.extBusy` 在途去重（防 MO 抖动并发）、失败退避重试上限 `EXT_RETRY_MAX=3`（间隔 `S.extTries*2000`ms，0s/2s/4s 三拍覆盖 ~6s 窗口）、就绪/终态回调主动 `paintDetail()` 重绘（幂等 key 防自激）；`ZF_B134` 导出补 `ensureExt`。
-- 坑：①**探测型「数据就绪后重绘」在有失败终态的缓存上要回答「永久性失败怎么办」**——退避重试必须带上限，否则 PGRST 类永久失败（如 SQL 未执行）无限刷请求；终态失败后自愈链路=编辑弹窗 `extLoad(true)` 强制重探（冒烟 T6b 实证）；②**reload 后 hash 深链（#interviews/<id>）由 app.js zoM7BootHash 直渲详情不走列表路径**——冒烟 openDetail 必须先探详情直渲（`#interviewMain .zf-iv-detail [data-b134-summary]`）再回退列表路径，否则等列表行超时崩；③**冒烟断言「请求次数 ≥1 且 ≤2」防「重探成功但每帧刷请求」**——只断言 ≥1 会漏掉 MO 自激刷请求回归。
-- **冒烟**：tools/smoke_b323.cjs（10 断言：T0a 源码锚/T0b index.html 冻结/T1 首开空态两侧不变量/T2 保存链路 RPC 桩恰 1 条/T3【核心区分】reload 重开渲染已入库全文且无「未填」「本机暂存」徽标/T4 ext 请求 ≥1 且 ≤2/T5 编辑弹窗预填回归/T6a ext 连续失败退避恰 3 次空态诚实/T6b 放开后编辑弹窗自愈/T7 零 JS 异常）；红控基线=修复前 HEAD（git archive 构造 /tmp/dist_b323_pre），T0a/T3/T4/T6a 预期红（T3 字面复现空态+「未填」、T4 请求 0 次、T6a 尝试 0 次）全程不中断，T1/T2/T5/T6b/T7 两侧不变量保持绿。
+### 附B.1 业务动作 → 锚（别名索引，批299 补）
 
+上面的词条按「症状 / UI 名词」写；新人常按业务动作问（「怎么合并节点」「回收站怎么恢复」），用这张表反查。左=用户嘴里的说法，右=源码里唯一命中行（查法见附A 用法）。
+
+- 节点移动 / 移动节点 / 移动弹窗 → b91 `function openMoveConfirm(` · `function doMove(`；降级同构 `function moveGate(`
+- 节点合并 / 合并节点 / 合并弹窗 → b91 `function mergeTargetOptions(` · `function doMerge(`（冲突保选择 grep `zfConflict` / `mergeKeep: null`）
+- 节点拆分 / 拆出子节点 → b91 `function doSplit(`
+- 节点复制 / 复制子树 → b91 `function openCopyModal(` · `function doCopy(`（`fn_node_copy` 5 参、无 `p_expect_rev`，见批278）
+- 节点删除 / 挪进回收站 → api.js `trashNode:`（`fn_node_trash` 级联软删）· it22 `function openDel(`
+- 区块删除 / 删段落进回收站 → api.js `blockDelete:`（`fn_block_delete` 软删，SQL #10）
+- 回收站恢复 / 还原节点 → api.js `fn_node_restore`（BUG-268：没进 b94 `var REV_TABLE =`，恢复路径不注 `p_expect_rev`，见批278 锚）
+- 版本冲突 / 「该内容已被另一处修改」→ b94 `function revOf(`，纪律见第 8 章 `p_expect_rev` 条
+- 资料删除 / 删资料 → b112 `function openMatDel(` · `function probeMat(`（#47 二参空探 200 即点亮删除键）
+- 存进度快照 / 打快照 → app.js `function zoSaveSnapshot(`
+- 删进度快照 → b103 `function openDelete` · `function doDelete(`
+- 备份 / 备份过期提醒 → b86 `function backupInfo(` · `function installBackupWatcher(`
+- 导入预检 / 导入方案 → b84 `function rebuildPlan(`
+- 导入撤销 / 撤回导入 → b76 `var undoAt =`
+- 挂载大类 / 挂载分组 → b272 `function metaUpdate(` · `function regroup(` · `function domGrouped(`
+- 面试复盘详情 → b262 `function openDetail(`
+- 标签合并 → tag `function mergedOf(`
+- 模板导入导出 → b77 `TEMPLATE_VERSION =`
+- 表单保存被拦 / 日期必填 → b134 `function onSaveClick(`
+
+### 附B.2 新增字段端到端 recipe（批299 补）
+
+第 0 步先判「落库还是落本地」——判错方向，第 1~7 步全白做；示例 B 就是落本地的反例。
+
+1. **定落点**：要跨端 / 多人共享、要查询统计、要进备份 → 落库（新表或加列，带 CHECK / RLS / 视图 / 函数）；只是本机偏好、折叠态、面板大类 → 落本地（localStorage 或 IndexedDB），**不碰 SQL**。
+2. **库内脚本**：写 SQL #N（表或列 + 约束 + RLS + `v_*` 视图 + `fn_*` 写函数），脚本头写清版本闸与依赖；登记进 DATA_DICTIONARY 一·关键 SQL 记录 与 三·字段字典（带 #N）。
+3. **schema_version**：执行后 `config.schema_version` 落到目标版本（版本闸只接受相邻版本），执行回执 / 复验记进字典；手册 SQL 台账改「已执行·x→y」。
+4. **RPC 契约**：写走 `fn_*`（security definer）、读走 `v_*`；参数名以 api.js 源码为准；带★的写函数要加 `p_expect_rev` 并进 b94 `var REV_TABLE =`（5 参例外 `fn_node_copy`，见批278）。
+5. **api.js 包装**：加 `xxx:` 方法经 `ZF_API` 暴露；缺 SQL 按 PGRST202/404 探测降级（置灰 + 点击重探），**不许伪造成功**。
+6. **UI 渲染**：代码进 `app/mod-*.js`（IIFE + ZM.define），在 app.js `ZF_MOD_FILES` 加一行注册；`index.html` 冻结不动；渲染要有 DOM 实况校验（防「sig 一致即早退」，见 b272 `function domGrouped(`）。
+7. **双写手册 / 字典**：附A 加锚（入口｜对外暴露｜关键函数）、附B 加两条词条（业务动作一条 + UI 名词一条）、DATA_DICTIONARY 三·字段字典加列说明、SQL 台账加 #N。只改既有文档，不新建文件。
+
+**示例 A（落库，完整走完 1→7）**：#29 `project_fields`——6 列、`unique(project_id, field_key)`、`fn_project_field_upsert(p jsonb)` / `fn_project_field_delete(p_field uuid)`、视图 `v_project_fields`，已执行 4.12→4.13；字段现状见 DATA_DICTIONARY 三·字段字典「project_fields」。
+
+**示例 B（落本地，第 1 步就分流；批272 挂载大类）**：归属大类只在本机遇有用 → 大类清单＋折叠态存 localStorage `var CAT_KEY = 'zf.mountcats.v1'`（不动 IndexedDB schema 版本）；单条挂载归属用 `function metaUpdate(` 就地改 IndexedDB meta store；**不加列、不加 RPC、不动 schema_version**，第 2~5 步整段跳过；UI 由 `function regroup(` 重建分组、`function domGrouped(` 校验 DOM 实况。手册侧第 7 步照做（附A / 附B 加锚，见「批次272 新增锚」）。
+
+### 附B.3 新增模块 / 新功能 recipe（批339 补，与上面的「新增字段 recipe」并列）
+
+「新增字段」讲的是往已有链路里加一列；这一节讲**新功能该落在哪个文件、按什么形状写**。第 0 步判错落点，后面全白做。
+
+**第 0 步 · 判落点（四条线）**
+
+- **跨页公共能力**（弹层、picker 守卫、样式注入、模态提层）→ 写进 `app/mod-core.js`，挂到 `ZM.u` 上。别在业务模块里复制一份。
+- **只服务一个页面 / 一个区块的功能** → 新建 `app/mod-<名字>.js`。
+- **M6 项目域**（项目详情、项目列表、项目弹窗）→ `app/mod-project.js`；它是唯一例外：**不在 `ZF_MOD_FILES` 里**，由 app.js 末尾单独 append。
+- **要改 `index.html` 的页面结构** → 先停一下：绝大多数「页面缺口」都能由模块注入接管（摘掉占位属性、补真 handler），冻结页原则上不动。
+
+**第 1~9 步 · 从空文件到上线**
+
+1. **建文件**：`app/mod-<名字>.js`，独立 IIFE，首行 `var ZM = window.ZF_MOD; if (!ZM) return;`。文件头 3 行写清「管什么 / 入口 / 零新 SQL 还是探测降级」，与既有模块同格式。
+2. **注册**：`ZM.define('<名字>', {init: function () { … }})`。**第二参必须是带 `init` 的对象**——写成工厂函数（`define('x', function(){…})`）会静默不执行，因为 `define` 只查 `.init`。
+3. **取能力**：`ZM.u`（公共工具：样式注入 `U.style`、`U.openModal`、`U.onAct` 等）与 `ZM.api`（`D` 缓存、`current`、`blocksOf`、`openNode`、`refresh`、`render`）。
+4. **挂重绘（三种合法接法）**：`ZM.on('render', paint)`（每次整轮渲染后跑）、`document.addEventListener('zf:node-open', …)` 等自定义事件、`MutationObserver`（宿主重铺容器时补装饰）。**不要覆盖宿主渲染函数**，也不要直接改别人的模块文件。
+5. **加一行注册表**：`app/app.js` 的 `ZF_MOD_FILES` 只许「`'名字'`, + 注释 + 末尾一个逗号」。**红线**：不许函数调用、不许条件插入、不许在这里写任何逻辑；表里出现的顺序就是执行顺序——守卫/包装类靠前（b271 在首位，早于其它模块执行）。
+6. **命名**：修缺陷用 `bNNN`（缺陷号），功能点用 `itNN`，按域用 `m6x` / `tag`。一模块一文件；要改别人的模块就改那个文件，不新建「v2 覆盖版」。
+7. **幂等与双写**：包装既有 API 前先 grep 有没有人已经包过（如 `api.createVersion.__zfScope`），自己的包装也留一个 `__zfXxx` 标记防二次包装；同一控件多模块接管时，更晚批次优先。
+8. **探测降级**：需要新 SQL 的写能力，一律按签名探（`PGRST202` / `404` / `42501` 判据），缺就置灰 + 点按重探 + 明示「待执行 SQL #N」，**绝不伪造成功**；只读探针挂 `window.ZF_Bxxx = { probe: ... }` 供线上核验。
+9. **不动的东西**：`index.html`、业务表直连、把 DOM 当数据源、在 app.js 里写业务逻辑（app.js 只加注册行）。
+
+**最小骨架（照这个形状写，名字换成你的）**
+
+```js
+/* 批次NNN · 管什么：…… ｜ 入口：…… ｜ 零新 SQL（读 v_xxx，缺列时优雅降级） */
+(function () {
+  'use strict';
+  var ZM = window.ZF_MOD; if (!ZM) return;
+  var U = ZM.u || {}, DRAWER = 'zfBnnnPanel';
+
+  function paint() {
+    var page = document.getElementById('page-xxx');
+    if (!page || !page.classList.contains('active')) return;
+    /* 只补自己那块，容器已存在则就地更新，不整片重铺宿主内容 */
+  }
+
+  ZM.define('bnnn', {
+    init: function () {
+      U.style('zfBnnnCss', '…');          /* 一次注入样式，幂等 */
+      ZM.on('render', paint);             /* 整轮渲染后补装饰 */
+      document.addEventListener('zf:node-open', paint);
+      if (typeof U.extLoad === 'function') U.extLoad().then(paint);
+    }
+  });
+})();
+```
+
+**第 10 步 · 手册与证据双写（与代码同批交付）**
+
+- 附A 加锚：`- bNNN｜管什么｜入口｜对外暴露（`ZF_BNNN` / 探针）｜关键函数`。
+- 附B 加两条：一条按「症状」写、一条按「业务动作」写（别名索引）。
+- 涉及库：字典 §一 记 `#N`（版本闸、执行前提），§三 记列与权限。
+- 验收：`node --test tests/parser.test.cjs`、`node tests/smoke/smoke.cjs`（目录索引见 `tests/smoke/README.md`）、线上只读探针；部署按 DEPLOY「部署后健康核验」四步。
+
+## 附C、批次锚索引
+
+这里收「某批改了什么」的溯源自证：原散在附A 中段（批次238~307）与第十章尾部（批次308~336），批339 统一归口，**批次号倒序**，正文逐字未改。
+
+读法：改代码前不必通读；先在附B 按业务动作找到锚名，再来这里按批次号核对当时的口径与坑。术语与函数名直接 `grep` 附A。
+
+### 附C.0 索引
+
+| 批次 | 锚节（按标题下翻） |
+|-|-|
+| 336 | 批次336 新增锚（BUG-277 切模块不同步 + BUG-286 面试入口绕 b302 门面 + BUG-287 附件不同步资料库 · 2026-12-16） |
+| 327 | 批次327 新增锚（BUG-285 关联枢纽待连接行「创建目标/一键激活」点击无响应 · 2026-12-16） |
+| 323 | 批次323 新增锚（BUG-284 M7-F01 整场总结已入库但详情页重开不渲染 · 2026-12-16） |
+| 321 | 批次321 新增锚（BUG-283 反推弹窗已失效(invalidated)关系被计入已关联组 · 2026-12-16） |
+| 318 | 批次318 新增锚（BUG-282 verdict 白名单陈旧静态注 + 探测链路未生效 · 2026-12-16） |
+| 316 | 批次316 新增锚（BUG-278 真实点击项目行不落 project_open + BUG-280/281 候选核查 · 2026-12-16） |
+| 313 | 批次313 新增锚（BUG-275 M6-F11 反推入口主数据态不可达且数据源口径相反 · 2026-12-16） |
+| 308 | 批次308 新增锚（BUG-273「查看原资料」跳转接线 + BUG-274 编辑入口寄生修复 · 2026-12-15） |
+| 307 | 批次307 新增锚（BUG-110 重开两项：events.source_page 列 + 打开事件每对象 200 条滚动淘汰 · 2026-12-16） |
+| 302 | 批次302 新增锚（M1-F10 最近足迹两栏补做 + BUG-180 一并核 · 2026-12-15） |
+| 294 | 批次294 补充锚与缺陷模式（KM 增量 · 2026-12-15） |
+| 292 | 批次292 新增锚（BUG-271 openNode 慢网就绪守卫 + BUG-272 blockTrash 命名误导 · 2026-12-15） |
+| 284 | 批次284 新增锚（BUG-261 启动窗内命令面板被状态刷新连带自动隐藏 · 2026-12-15） |
+| 281 | 批次281 新增锚（BUG-256 快照占位缓速出口 + BUG-265 模块加载器挂起兜底 · 2026-12-15） |
+| 278 | 批次278 新增锚（BUG-266 节点复制双断点 P0 + BUG-267 材料删除签名不一致 P2 · 2026-12-15） |
+| 276 | 批次276 新增锚（BUG-264 挂载面板冷启动首开分组标题行不渲染 · 2026-12-15） |
+| 275 | 批次275 新增锚（BUG-262 合并弹窗下拉误选 + BUG-263 冲突文案主体错位/丢选择 · 2026-12-15） |
+| 274 | 批次274 新增锚（BUG-259 同一条目二次转出后撤回入口消失 · 2026-12-15） |
+| 272 | 批次272 新增锚（M8-F13 扩展：挂载大类归属+分组+链接挂载 · 2026-12-15） |
+| 269 | 批次269 新增锚（BUG-269 模块加载慢判定阈值校准 · 决策=暂缓 · 2026-12-15） |
+| 265 | 批次265 新增锚（BUG-257 请求层超时兜底 · 2026-12-14） |
+| 262 | 批次262 新增锚（M8-F13 挂载条目说明与详情层 · 2026-12-14） |
+| 258 | 批次258 新增锚（BUG-258 同模板重导入 [关联] 行 400「关联来源节点不存在」 · 2026-12-15） |
+| 244 | 批次244 新增锚（BUG-246 回退修复 · 2026-12-14） |
+| 238 | 近两日新增函数索引（批次238 补录 · 2026-12-14） |
+### 批次336 新增锚（BUG-277 切模块不同步 + BUG-286 面试入口绕 b302 门面 + BUG-287 附件不同步资料库 · 2026-12-16）
+
+- BUG-277(一般,TR-950)**根因**：app.js 模块卡点击入口（#page-dashboard 模块卡 gotoModule 路径）只赋 `current.moduleId`、不清 `current.nodeId`；姊妹项：`openNodeRaw` 只设 `current.nodeId` 不设 `current.moduleId`——跨模块点开节点树不换模块，且 `renderKnowledge()` 无模块归属校验 → 切模块后树新正文旧（残留他模块节点照渲）；点空模块时树空但正文仍是旧节点。**修法**（app/app.js）：①切模块入口赋 moduleId 后调 `function zoResetNodeToModule(`（grep 唯一）——复位 nodeId 为首节点或 null；②`renderKnowledge()` 头部加归属校验 `n.module_id !== current.moduleId → n=null`、回落首节点、无首节点走 `function renderKnowledgeEmptyState(` 且 `current.nodeId = null`（防残留他模块 Id 挂在 current 上）；③并入观察项：`zoQB36` 待确认区块（D.blocks 有但 DOM 无，`#block-pending` 内 `.zf-b336-qb` 行 + 徽标合并计数）；⑤姊妹项修法：`openNodeRaw` 内 nodeById 后同步 `current.moduleId = no.module_id`（线上 tests/smoke M3-2 实证：归属校验落地后，跨模块 openNode 不换模块会被回落掉、正文不含所点节点标题）；④it15 隐藏小节残留——`function pruneStaleBtools(`（mod-it15.js，grep 唯一）在 `paint()` 最前无条件清无 `data-block-id` 区块内旧 `.zf15-btools`（残留行 data-bid 指向上一节点区块，btag/bprop 会写错节点）。
+- BUG-286(TR-952)**根因**：app.js m7Act 分发 `case 'open-session'` / `case 'open-question'` 直调内部函数，绕过 mod-b302 埋点包装的门面导出 → 三真实入口（面试库场次行 / 题目正文 p[data-m7-act=open-question] / 项目详情 b[data-zf-m6-act=open-question]）不落 interview_open。**修法**：①分发改经门面（锚 `zoS336` / `zoQ336` 变量，app.js），回落私有实现兜底；②mod-project.js hookM7 的 `M7.openQuestion.bind(M7)` 丢 `__zfb302` 函数属性 → 锚 `preBindMarked` 显式转移标记（防 b302 wrapOpeners 自愈重包失效）；③tests/smoke/smoke_b302.cjs 补 T8 三入口真实分发用例（注入元素+真实点击+断言 fn_event_add interview_open 落桩）——「入口绕门面」自此被冒烟拦截。**实测口径**：入口③（data-zf-m6-act，mod-project 分发）在修复前基线已通（该路径本就经门面导出），红控不红属预期；真正绕门面的是 app.js data-m7-act 两处（T8a/T8b 红字面复现 `clicked:true, calls:[]`）。委托绑定存活核对：m7Act 走 DELEGATED document 捕获层统一入口，动态容器重绘不丢，无需改。
+- BUG-287(TR-962,M3-F12)**根因**：mod-it17.js 上传链只有 storageUpload→fn_attachment_register，全文件 0 处 fn_material* 调用——「附件同步进资料库」未实装。**修法**：锚 `function syncMaterial(`（mod-it17.js，grep 唯一）——register 成功回调内调 `fn_material_add`（p_title=附件名、p_type=image/other、p_is_sensitive=false）→ `fn_material_link`（p_node=上传节点、p_relation='derived'、p_note='附件同步：'+附件名）；失败仅 console.warn 不回滚不阻塞队列（资料同步是增强侧路，不得破坏既有 fn_node_trash 链）。
+- 坑（本轮新踩）：①**注入测试元素若带应用真实类名（如 zf-iv-row），类 CSS 外边距会撑大命中框覆盖后续注入元素的坐标**——smoke_b302 T8b 点击曾实际落在 T8a 注入元素上（document 捕获探针实测 acts 只记到 open-session）；修法=每个用例点击后立即 `el.remove()`；②**冒烟一律用随机端口**——9931 被其他 task 的 static_srv 长期占用；③独立调试脚本放 /tmp 时 `DIST=__dirname` 会指向 /tmp（404 nf 白页），须显式指向仓库；④**render 钩的清理代码必须先于一切早退**——it15 paint() 有 pageActive()+curNode() 双早退，空模块/离开知识页时 paint 直接返回、nav 切页不重渲，清理只能趁每次 render 无条件执行（pruneStaleBtools 挂 paint 最前即为此）；⑤红控用例前置要自造「残留态」才有区分性——smoke_b336 T1 初版前置 nodeId=null 时基线靠既有「null→首节点」回落实测也绿，加 `api.current.nodeId=N_A2` 残留前置后基线才字面复现「树新正文旧（批336节点乙）」。
+- **冒烟**：tools/smoke_b336.cjs（22 断言（含 T3c 跨模块 openNode 同步 moduleId，线上 M3-2 实证后补）：T0a~e 源码锚+冻结/T1 复位首节点/T2 空态三断言/T3 归属校验两向/T4 待确认区块+徽标/T5 btools 清理/T6 真实上传链三断言 waitForFileChooser/T7 BUG-286 复验/T8 零 JS 异常）；红控基线 f5c9c36（git archive /tmp/dist_b336_pre）17 红全程不中断（T3c 亦字面复现 moduleId 残留 M_B/树 0 行）（T1a/T1b 字面复现 nodeId 残留、T2abc 空态不清理、T4ab 待确认不进 DOM、T5 btools 残留 1、T6cd 零 material 调用、T7 零发射；T0e/T3b/T6ab/T8 绿属预期）。tools/smoke_b302.cjs 25/25（含新 T8a~d 四断言），红控基线 T8a/T8b 红。回归 b313 13/13、b316 13/13、b321 8/8、b323 10/10。
 
 ### 批次327 新增锚（BUG-285 关联枢纽待连接行「创建目标/一键激活」点击无响应 · 2026-12-16）
 
@@ -827,11 +924,208 @@ SQL 台账(#1~#7 见云文档;执行状态以 config.schema_version 与模块探
 - 新发现（当场补录）：①**「产库 fn_node_create 不可调用」是探针自造的假警报（已证伪）**——早前探针用 `mod.id` 传 moduleId，而模块对象**只有 `module_id`、没有 `id`**（`Object.keys` 实测：module_id/name/intro/note/sort_index/archived_at/node_count/done_count/last_updated）→ `p_module=undefined` 被 JSON 丢弃 → PostgREST 按 6 参签名找不到函数 → 报 PGRST202「Could not find the function public.fn_node_create(p_mastery, p_number, p_parent, p_path, p_status, p_title)」。用真实 `module_id` 重探（tools/dbg_node_create_res.cjs）：函数**被解析并执行**——模块 id 指向不存在 uuid → 报「模块不存在」；空标题 → 报「节点标题不能为空」；两次探针**均未落库、残留 0**（探针标题节点不进库、回收站无痕）。②**M4-F07「创建目标」→保存→自动建关联 这条腿在产库函数层是通的**（`zoLinkDone` 在 nodeModal 保存成功后按 `zoLinkStash` 建关联），但本批**未做端到端实测**（会造出软删节点进回收站，而库里无永久删除接口，只有 fn_node_trash/fn_node_restore），故只报「函数可用 + 校验可达」，**不宣称该链路已验收**。③**PGRST202 报错里列出的参数名就是排查线索**——它只列出你本次传参名拼出的候选签名；参数名拼错或漏传（少了带默认值的 p_module）会被当成「函数不存在」，下结论前必须先核对报错里的参数名与 api.js 的 `call()` 入参是否一致。④`fn_link_delete` 的 `p_from` 不能为 null（报「来源节点不能为空」），清理待连接必须带原 `from_node`。⑤**产库造夹具优先「复用已有活跃节点 + 写一条待连接 + 结束即删关系与待连接」**，不新建节点即可覆盖 M4 待连接全链路，且零残留。
 - **部署**：commit `31700e0`（zoRelHookInit 补 b13Fix）+ 本批 renderRelations 源头修复（同一文件 app/app.js、净增 9 行）；零 SQL。
 
+### 批次323 新增锚（BUG-284 M7-F01 整场总结已入库但详情页重开不渲染 · 2026-12-16）
 
-### 批次336 新增锚（BUG-277 切模块不同步 + BUG-286 面试入口绕 b302 门面 + BUG-287 附件不同步资料库 · 2026-12-16）
+- BUG-284(一般,批310 QA 补验批C 坐实,TR-947)**根因**：mod-b134.js `function paintDetail(` 只读 `S.ext` 缓存，`extLoad(true)` 仅 `function inject(`（编辑弹窗）路径调用——详情页首开/reload 重开后 `S.ext` 恒 null，`summaryOf` 落本机暂存（空）→ 空态「还没写整场复盘总结」+「未填」徽标常驻且幂等 key 不变永不重绘；保存链路（fn_interview_session_summary_set #41）本身正常，DB 层已持久化（QA 三段证据：保存后 REST v_interview_session_ext.review_summary 回读含标记、同刻编辑弹窗预填正确）。
+- **修法**（mod-b134.js 单文件，零 SQL、index.html 289,862 冻结/app.js 零改动）：`paintDetail()` 内 `if (!sid) return;` 之后调 `function ensureExt(`——`S.ext && S.ext.ok !== null` 已有定论早退、`S.extBusy` 在途去重（防 MO 抖动并发）、失败退避重试上限 `EXT_RETRY_MAX=3`（间隔 `S.extTries*2000`ms，0s/2s/4s 三拍覆盖 ~6s 窗口）、就绪/终态回调主动 `paintDetail()` 重绘（幂等 key 防自激）；`ZF_B134` 导出补 `ensureExt`。
+- 坑：①**探测型「数据就绪后重绘」在有失败终态的缓存上要回答「永久性失败怎么办」**——退避重试必须带上限，否则 PGRST 类永久失败（如 SQL 未执行）无限刷请求；终态失败后自愈链路=编辑弹窗 `extLoad(true)` 强制重探（冒烟 T6b 实证）；②**reload 后 hash 深链（#interviews/<id>）由 app.js zoM7BootHash 直渲详情不走列表路径**——冒烟 openDetail 必须先探详情直渲（`#interviewMain .zf-iv-detail [data-b134-summary]`）再回退列表路径，否则等列表行超时崩；③**冒烟断言「请求次数 ≥1 且 ≤2」防「重探成功但每帧刷请求」**——只断言 ≥1 会漏掉 MO 自激刷请求回归。
+- **冒烟**：tools/smoke_b323.cjs（10 断言：T0a 源码锚/T0b index.html 冻结/T1 首开空态两侧不变量/T2 保存链路 RPC 桩恰 1 条/T3【核心区分】reload 重开渲染已入库全文且无「未填」「本机暂存」徽标/T4 ext 请求 ≥1 且 ≤2/T5 编辑弹窗预填回归/T6a ext 连续失败退避恰 3 次空态诚实/T6b 放开后编辑弹窗自愈/T7 零 JS 异常）；红控基线=修复前 HEAD（git archive 构造 /tmp/dist_b323_pre），T0a/T3/T4/T6a 预期红（T3 字面复现空态+「未填」、T4 请求 0 次、T6a 尝试 0 次）全程不中断，T1/T2/T5/T6b/T7 两侧不变量保持绿。
 
-- BUG-277(一般,TR-950)**根因**：app.js 模块卡点击入口（#page-dashboard 模块卡 gotoModule 路径）只赋 `current.moduleId`、不清 `current.nodeId`；姊妹项：`openNodeRaw` 只设 `current.nodeId` 不设 `current.moduleId`——跨模块点开节点树不换模块，且 `renderKnowledge()` 无模块归属校验 → 切模块后树新正文旧（残留他模块节点照渲）；点空模块时树空但正文仍是旧节点。**修法**（app/app.js）：①切模块入口赋 moduleId 后调 `function zoResetNodeToModule(`（grep 唯一）——复位 nodeId 为首节点或 null；②`renderKnowledge()` 头部加归属校验 `n.module_id !== current.moduleId → n=null`、回落首节点、无首节点走 `function renderKnowledgeEmptyState(` 且 `current.nodeId = null`（防残留他模块 Id 挂在 current 上）；③并入观察项：`zoQB36` 待确认区块（D.blocks 有但 DOM 无，`#block-pending` 内 `.zf-b336-qb` 行 + 徽标合并计数）；⑤姊妹项修法：`openNodeRaw` 内 nodeById 后同步 `current.moduleId = no.module_id`（线上 tests/smoke M3-2 实证：归属校验落地后，跨模块 openNode 不换模块会被回落掉、正文不含所点节点标题）；④it15 隐藏小节残留——`function pruneStaleBtools(`（mod-it15.js，grep 唯一）在 `paint()` 最前无条件清无 `data-block-id` 区块内旧 `.zf15-btools`（残留行 data-bid 指向上一节点区块，btag/bprop 会写错节点）。
-- BUG-286(TR-952)**根因**：app.js m7Act 分发 `case 'open-session'` / `case 'open-question'` 直调内部函数，绕过 mod-b302 埋点包装的门面导出 → 三真实入口（面试库场次行 / 题目正文 p[data-m7-act=open-question] / 项目详情 b[data-zf-m6-act=open-question]）不落 interview_open。**修法**：①分发改经门面（锚 `zoS336` / `zoQ336` 变量，app.js），回落私有实现兜底；②mod-project.js hookM7 的 `M7.openQuestion.bind(M7)` 丢 `__zfb302` 函数属性 → 锚 `preBindMarked` 显式转移标记（防 b302 wrapOpeners 自愈重包失效）；③tests/smoke/smoke_b302.cjs 补 T8 三入口真实分发用例（注入元素+真实点击+断言 fn_event_add interview_open 落桩）——「入口绕门面」自此被冒烟拦截。**实测口径**：入口③（data-zf-m6-act，mod-project 分发）在修复前基线已通（该路径本就经门面导出），红控不红属预期；真正绕门面的是 app.js data-m7-act 两处（T8a/T8b 红字面复现 `clicked:true, calls:[]`）。委托绑定存活核对：m7Act 走 DELEGATED document 捕获层统一入口，动态容器重绘不丢，无需改。
-- BUG-287(TR-962,M3-F12)**根因**：mod-it17.js 上传链只有 storageUpload→fn_attachment_register，全文件 0 处 fn_material* 调用——「附件同步进资料库」未实装。**修法**：锚 `function syncMaterial(`（mod-it17.js，grep 唯一）——register 成功回调内调 `fn_material_add`（p_title=附件名、p_type=image/other、p_is_sensitive=false）→ `fn_material_link`（p_node=上传节点、p_relation='derived'、p_note='附件同步：'+附件名）；失败仅 console.warn 不回滚不阻塞队列（资料同步是增强侧路，不得破坏既有 fn_node_trash 链）。
-- 坑（本轮新踩）：①**注入测试元素若带应用真实类名（如 zf-iv-row），类 CSS 外边距会撑大命中框覆盖后续注入元素的坐标**——smoke_b302 T8b 点击曾实际落在 T8a 注入元素上（document 捕获探针实测 acts 只记到 open-session）；修法=每个用例点击后立即 `el.remove()`；②**冒烟一律用随机端口**——9931 被其他 task 的 static_srv 长期占用；③独立调试脚本放 /tmp 时 `DIST=__dirname` 会指向 /tmp（404 nf 白页），须显式指向仓库；④**render 钩的清理代码必须先于一切早退**——it15 paint() 有 pageActive()+curNode() 双早退，空模块/离开知识页时 paint 直接返回、nav 切页不重渲，清理只能趁每次 render 无条件执行（pruneStaleBtools 挂 paint 最前即为此）；⑤红控用例前置要自造「残留态」才有区分性——smoke_b336 T1 初版前置 nodeId=null 时基线靠既有「null→首节点」回落实测也绿，加 `api.current.nodeId=N_A2` 残留前置后基线才字面复现「树新正文旧（批336节点乙）」。
-- **冒烟**：tools/smoke_b336.cjs（22 断言（含 T3c 跨模块 openNode 同步 moduleId，线上 M3-2 实证后补）：T0a~e 源码锚+冻结/T1 复位首节点/T2 空态三断言/T3 归属校验两向/T4 待确认区块+徽标/T5 btools 清理/T6 真实上传链三断言 waitForFileChooser/T7 BUG-286 复验/T8 零 JS 异常）；红控基线 f5c9c36（git archive /tmp/dist_b336_pre）17 红全程不中断（T3c 亦字面复现 moduleId 残留 M_B/树 0 行）（T1a/T1b 字面复现 nodeId 残留、T2abc 空态不清理、T4ab 待确认不进 DOM、T5 btools 残留 1、T6cd 零 material 调用、T7 零发射；T0e/T3b/T6ab/T8 绿属预期）。tools/smoke_b302.cjs 25/25（含新 T8a~d 四断言），红控基线 T8a/T8b 红。回归 b313 13/13、b316 13/13、b321 8/8、b323 10/10。
+### 批次321 新增锚（BUG-283 反推弹窗已失效(invalidated)关系被计入已关联组 · 2026-12-16）
+
+- BUG-283(一般/P2,批314 QA 复验 BUG-275 时新发现,TR-945)**根因**：api.js 反推两读（`projectOrphanQuestions: function` / `projectReverseQuestions: function`）查 v_interview_relations 只加 `project_id=not.is.null`，缺 `invalidated_at=is.null`——项目软删（fn_project_delete）会把其关系行打失效标记，失效行把题目挤出「尚未归属」组、并把已删项目名标为「已关联：…」。修法：两处查询各补 `&invalidated_at=is.null`（grep `project_id=not.is.null` 恰 2 命中）；mod-project.js `openReverse` 的旧缓存回落调同一个 projectOrphanQuestions，同受修复，无需另改。零 SQL、index.html/app.js/mod-project.js 零改动。
+- 口径判定基准：弹窗两组计数 = 库内**有效关系**（invalidated_at 为空）口径；删除项目走应用内路径后，其题目回到未归属组。
+- 坑：①**mock 桩必须按 PostgREST 语义解析 query**——invalidated_at=is.null 仅当请求带该参数时才过滤，否则旧版不带参数照样拿到失效行、红控无区分性；②已删项目名能显示是因为 pname 取自 M6.rows 全量行（v_projects 含已删行），红控桩里已删项目要留在 v_projects 夹具里才能字面复现「已关联：已删除的夹具项目」。
+- **冒烟**：tools/smoke_b321.cjs（8 断言：源码锚/主数据态活跃列表 1 行/弹窗两组有效口径+已删项目名不出现/请求 URL 证据/旧缓存回落同口径/BUG-193 闸不变量/零异常）；红控基线=修复前 HEAD（git archive 构造 /tmp/dist_b321_pre），T0a/T2/T3/T4 预期红（T2 字面复现「已关联（2）含已删项目名、未归属（1）」）全程不中断，T0b/T1/T5/T6 绿。
+- **线上全链实测**（tools/live_check_b321.cjs，16 断言全绿 LIVE_CHECK_B321_PASS，2026-12-15）：建夹具项目→关联未归属题→重载开弹窗（已关联（3）含夹具题并标注夹具项目名，与 REST 有效口径逐拍一致）→fn_project_delete 软删（REST 证 invalidated_at 置位）→重载再开弹窗（夹具题回归未归属（3）、已删项目名完全消失、已关联（2））；raw 口径全程对照（4/1）证修复后弹窗不再采用。
+- 新发现（当场补录）：①**fn_project_purge 的 p_confirm 必须逐字传 'PURGE'**（传项目名报「确认参数不正确：p_confirm 必须为 PURGE」）；②**purge 有 30 天保留期闸**——软删未满 30 天报「未满 30 天保留期（删除于 …），暂不能物理清理」，夹具清理的合法终态=软删（应用内删除路径），物理清理由保留期到期后执行；③**raw 口径按题目去重**——夹具题测前已有失效关系时，再新增一条失效关系不改 raw 题目数，EXP2 类断言的期望值必须按「去重后题目集合」推，不能按关系行数推；④mod-m6 的 M6-F02 日期闸 wrapProjectUpsert 拦一切 projectUpsert 调用（含页面内 API 直调）——脚本化建项目必须显式传 start_date/end_date，否则报「开始日期与结束日期均为必填（M6-F02）」。
+
+### 批次318 新增锚（BUG-282 verdict 白名单陈旧静态注 + 探测链路未生效 · 2026-12-16）
+
+- BUG-282(一般,批303 界面终验连带发现)「矛盾待裁决」编辑弹窗 verdict 字段静态注「（白名单待放开，未放行时暂不落库）」在白名单放行、值已落库后仍显示 + `ZF_LK23.state.verdictAllowed` 恒 null、`extraKeys['矛盾待裁决']` 为 {}。**双根因**：①`fn_relation_extra_keys` 产库返回纯字符串数组，旧写法 `r.keys || r.items` 先取到 `Array.prototype.keys` 方法（真值），keys 落成函数体、`indexOf` 抛 TypeError 被 .catch 吞掉——extraKeys[t] 存函数（JSON 序列化显 {}）、verdictAllowed 永停 null；②更深层：**probeExtraKeys 全生命周期只在模块 init 调用一次，而 init 先于登录执行**，`call()`→`guard()` 无会话抛 AuthError 被同一 .catch 吞掉，探测请求从未发到网络（RPC 日志实证只有手动直调那一条），即使解析修对 verdictAllowed 也永停 null。修法（app/mod-it23.js 单文件，app.js 零注册改动）：①解析先 `Array.isArray(r)`，对象形态再确认 .keys/.items 确为数组；②静态注改按 `state.verdictAllowed !== true` 条件渲染并加 `.zf23-sqlonly-note` 类标记，探测落地后 `refreshSqlOnlyNotes()` 原地切 display（不重建容器、不动已填值、幂等防自激 MO）；③**未知态复探双挂点**——ZM.on('render') 回调首行（登录后 boot→renderAll→emit('render') 必到）与 prefillTypeFields 弹窗预填路径，仅 `verdictAllowed === null` 触发（false 是定论不重探），失败保持 null 下轮 render 自愈
+- 坑：①**「探测型一次性 init 调用」在有锁屏的 app 里必死于 guard() AuthError**——凡 init 期发 RPC 的模块都要回答「未登录时这次调用去哪了」；自愈挂点首选 render 广播（登录后必发）+ 用户动作路径（弹窗预填）；②数组的 `.keys` 是方法不是数据——对 RPC 返回值取键集一律先 Array.isArray；③冒烟同一 data-zf-rel-edit 可能命中多处入口（节点页卡片 0×0 隐藏实例 vs 关联枢纽可见实例），点击前必须遍历挑「可见且 elementFromPoint 命中自身」的实例，否则点击落空弹窗永不打开
+
+### 批次316 新增锚（BUG-278 真实点击项目行不落 project_open + BUG-280/281 候选核查 · 2026-12-16）
+
+- **BUG-278 根因与修法**：mod-project.js `function bind()` 的 document 捕获监听（点击 + keydown 两路）直调闭包内私有 `openDetail`，绕过 mod-b302 装在 `window.ZF_M6.openDetail` 上的 project_open 发射包装——真实点击项目行跳转正常但事件不落库、「最近打开」不置首位；正控 `window.ZF_M6.openDetail()` 则正常。修法=新增 `function openDetailViaFacade(`（mod-project.js 内唯一，grep 锚 `openDetailViaFacade`）：经 `window.ZF_M6.openDetail` 门面调用、门面未就位回落私有实现；bind() 点击/keydown 两路改调之。**route()（popstate/hashchange 深链）仍调私有 openDetail 不发射**——历史遍历不记「打开」，属既有语义未改；b142 replayPopDeep 走门面本就发射。
+- **教训（门面包装绕路自检）**：凡「模块 A 在 window 门面上包装发射/拦截、模块 B 持有同函数闭包内私有引用」的组合，B 的事件入口必须经门面调用——闭包内直调私有实现会静默绕过包装。自查：grep 包装目标函数名在 B 文件内的全部调用点，区分「定义门面导出」与「事件入口调用」两类，入口类必须走 `window.<facade>`。
+- **BUG-280/281 核查结论（候选观察→不属实，建议关闭）**：两条同为「服务端已提交 ≠ 客户端当帧收敛」的观察窗口径问题。①BUG-280 书签弹窗：mod-b74 `applyBookmark` 成功分支 `.then` **首行即 `U.close('zf22BookmarkModal')`**（toast/refresh 之前），关闭随 RPC 响应微任务同步发生——QA 经 v_events 看到服务端落库时响应尚在回程，当帧采样弹窗未关属合法窗口。②BUG-281 角色徽标：it10 change 成功 → toast → `ZM.api.refresh()`（b112 包装：先 extLoad(true) 重拉 v_node_ext → loadAll 11 路 → renderAll → ZM emit('render') → it10 paint 重绘徽标/下拉）——重绘在整条刷新链尾，观察窗内采到旧值属合法窗口。两条均以线上实测收敛时间佐证（tools/live_probe_b316.cjs，真实账号受控写入+测后恢复原状）：**280 弹窗于保存点击后 289ms 收敛关闭、事件 1.2s 落库**（PROBE_280_ALL_PASS 15 断言）；**281 角色两方向变更 2.3s/2.0s 内 tag+下拉收敛重绘、终态=普通**（PROBE_281_ALL_PASS 10 断言）。
+- **冒烟**：tools/smoke_b316.cjs（13 断言：源码锚/真实坐标点击落 project_open/键盘 Enter 同路径/打开栏首位置换/门面缺席回落/node_open·interview_open 不回退/零异常）；红控基线=改前快照（dist_b316_pre，git show 0336a34:app/mod-project.js 可复原），T0a/T1c/T2/T3 预期红（T3 字面复现「点击后首位停留旧 node_open」）全程不中断，T4/T5/T6 绿。
+
+### 批次313 新增锚（BUG-275 M6-F11 反推入口主数据态不可达且数据源口径相反 · 2026-12-16）
+
+- BUG-275(严重,批312 QA 补验批D 实测判失败,TR-936)**双根因**：①反推入口只在项目库真空态渲染——paintRows 空态分支独有 `data-zf-m6-act="reverse"`，主数据态（产库 23 项目）入口数 0；②数据源 `projectOrphanQuestions()` 按定义剔除已有项目关联的问题，与 M6-F11「反推入口带出已关联问题」口径相反。修法（app/mod-project.js + app/api.js，零 SQL、index.html/app.js 零改动）：①`filterBarHtml` 工具栏常驻「从面试问题反推项目」（锚 `function filterBarHtml`，段内 `data-zf-m6-act="reverse"` 唯一命中；分发走 bind() document 捕获监听既有 `case 'reverse'`，无需新绑定；真空态空态按钮保留双入口）；②api.js 新增 `projectReverseQuestions: function`（唯一命中）——同视图同过滤两读（v_interview_questions 软删过滤 + v_interview_relations 项目端点），浏览器侧按 question_id 分 `{orphan, linked}` 两组，linked 行附 `linked_projects` id 数组；`projectOrphanQuestions` 原语义保留；③`openReverse` 改两组渲染（「尚未归属项目的面试问题（N）」/「已关联项目的面试问题（N）」，同名 radio 跨组单选、默认选中首个未归属，已关联行按 M6.rows 标注项目名），并对 projectReverseQuestions 缺席（旧缓存 api.js）回落 orphan 口径不失效；提交流 submitReverse 零改动（BUG-193 关联说明闸、mod-m6 注入日期闸 #zfM6RvStart/#zfM6RvEnd 均不动）
+- 坑：①**反推弹窗的日期必填闸不在 mod-project.js**——mod-m6 `injectReverseDates` 在 `#zfM6RvName` 的 label 后 afterend 注入日期输入、`wrapProjectUpsert` 读 DOM 日期兜底拦截；反推弹窗正文重排时 `#zfM6RvName` 及其 label 结构必须保留，否则闸失效或误拦；②**入口类断言必须分「有数据/空态」两态各跑一次**（手册七·25 条同源）；③弹窗 radio 跨组单选用同一 name 即可，无需额外状态
+- **冒烟**：tools/smoke_b313.cjs（13 断言：源码锚/主数据态入口可见性前置判据+真实坐标点击开弹窗/两组标题与已关联项目名标注/选已关联 Q2 走完 fn_project_upsert→fn_relation_create_to_project 落库/关联说明闸不变量/projectReverseQuestions 缺席回落/零异常）；红控基线=修复前 HEAD（git archive 构造 /tmp/dist_b313_pre），T0a/T0b/T1b/T1c/T2a/T2b/T2c/T3/T5 预期红（T1b `found:false`、T2c 真空态 `n:1` 字面复现口径相反）全程不中断，T0c/T1a/T4/T6 绿
+
+### 批次308 新增锚（BUG-273「查看原资料」跳转接线 + BUG-274 编辑入口寄生修复 · 2026-12-15）
+
+- BUG-273(一般,M2-F01 验收硬缺口)模块页原始总大纲区「查看原资料」=index.html:1042 data-toast 占位（BUG-049 占位未接线前科同类）。**模块↔资料无直接外键**：接线链路=当前模块存活节点 id→v_material_links(relation='derived')反查（产库实测 14 链接/13 derived，mat→mod 映射真实存在，如 mat 0fd74421→mod a1b2c3d4 ×3）；回退=batches.created_module_ids 含当前模块→b113 导入留档资料「导入原稿·批次 <batch_id>」标题前缀；两路皆空=诚实 toast「库内未记录本模块的来源资料」仍跳收件箱，**不冒充定位成功**。验收口径=真实点击→#page-inbox active+resourceView 可见+目标行 [data-zf-material-open] 存在+琥珀高亮
+- BUG-274(轻微)评估结论=**真缺陷非夹具假象**：产库 REST 实测 19 存活节点 12 个无「我的理解」区块（8 个零区块），含 2026-12-04 种子节点（缺陷分类与追溯/批次追溯链路/指标口径与原子指标等，非 QA 夹具）；真实可达路径三条——①UI 新建节点空白骨架（app.js:4600 `if (skel === 'blank') return afterPos;` 只建可选位置说明块）②导入模板不含「我的理解」标题行（fn_skeleton_apply 只写标题不写占位正文）③直接 API。修法=结构性入口注入节点操作栏（非 b95 事后救援的替代，两路并存）；评估依据同时留在 mod-b274.js 头注释
+- 坑：①**ZM.define 第二参是对象 {init:fn} 不是工厂函数**——写成 ZM.define('x',function(MF){...}) 静默不执行（函数无 .init），首轮冒烟 T1~T4 全红即此；②**MF.api.D 与 MF.api.current 都是数据对象不是函数**（`A.D.nodes`/`A.current.moduleId`，批205/302 同坑三连踩）；③batches 表 REST 直读权限未证实——resolveByBatch 必须先走 D.batches 缓存（随 loadAll 已拉），REST 只作兜底且 catch 归 null；④chip「全部资料」的 data-zf-mat-type 属性由 zoB18Init 运行时注入，未注入窗口选择器须按文案兜底
+
+### 批次307 新增锚（BUG-110 重开两项：events.source_page 列 + 打开事件每对象 200 条滚动淘汰 · 2026-12-16）
+
+- **SQL #48（4.29→4.30；**2026-12-16 04:45 由总调度直连生产库 COMMIT 执行，TR-941，回填 612 行、probe 删 2 行**，见批307 交付评论；执行侧纠偏见本段末「v_events detail 三键剥离纪律」条）**：§1 `events add column source_page text`；§2 存量回填 `coalesce(detail.source_page, detail.route)`（回填不了保持 NULL 不造数，PGlite 实测回填 2 类、edit/status_change 跳过）；§3 BEFORE INSERT 触发器 `fn_events_source_page_fill`（NEW.source_page→detail.source_page→detail.route 优先级兜底，**不改 fn_event_add/fn_node_open 签名**，覆盖含直插的全部写入路径）；§4 AFTER INSERT 触发器 `fn_events_prune_open`——仅 node_open/project_open/interview_open 按 (object_type, object_id, action) 分组 `row_number() over (order by created_at desc, id desc)` 保留最新 `config.event_retention` 条（jsonb 读取 trim(both '"')、缺省/异常兜底 200），`object_id is not distinct from` 兜 NULL 分组，部分索引 `idx_events_open_obj`；§5 批302 probe 垃圾 DELETE（detail->>'probe'='true'，首跑期望 2 行/幂等重入期望 0 行，链库实证确为 2 行 project_open+interview_open 于 nil UUID）；§6 v_events DROP+CREATE——**原 7 列逐位保持、source_page 追加第 8 列**（列序链库实证 id,object_type,object_id,action,detail,created_at,old_status），DROP 前有依赖即报错整事务回滚（天然守卫不 cascade），旧定义/属主/reloptions/grants 备份进 `config.sql48_report`，重建后 `grant select to authenticated`、security_invoker 按备份条件恢复；§7 自检（打开类 201→200 且最旧 seq=2、source_page 填充、非打开类 201 零淘汰、v_events 出列+授权、夹具清理=401 行归零）；§8 schema_version→4.30 + sql48_report 记账。版本闸 v2 白名单只接受 4.29/4.30。
+- **前端配套（mod-b302.js `function emitOpen(`，本批唯一前端改动）**：detail 显式携带 `source_page`（与 route 同值 projects/interviews）——SQL 未执行时无害（detail 内多一键），执行后触发器以 detail.source_page 优先回填列；node_open 链路（api.js `nodeOpen:`→fn_node_open，detail.route='knowledge'）由服务端触发器覆盖，前端零改动。
+- **链库前置探测（2026-12-16 只读实证）**：`select=source_page`→400 42703（列不存在铁证）；v_events 7 列无 source_page；fn_stats.schemaVersion='4.29'；probe 垃圾经 v_events 实查=2 行；config 表对 authenticated 42501 不可直读（schema_version 探针走 fn_stats，event_retention 由 SQL 函数内读取带 200 兜底）。
+- **自测证据**：PGlite（WASM PG）产库同构 scratch 24/24 PASS（红控补丁前 201 条零淘汰+无 source_page 列；补丁后 201→200 最旧 seq=2、object_id=NULL 分组同样淘汰、event_retention=5 即时生效、幂等重入 probe=0、版本闸拦 4.28 整体回滚）——脚本 tools/ 不入库，随批307 交付评论存档；smoke_b302 扩展 T5e（detail.source_page 断言）修复版 21/21×2，红控 HEAD 旧版 T5e 独红（字面 detail 无 source_page）全程不中断。
+
+- **v_events detail 三键剥离纪律（总调度批307 执行侧纠偏补记，必守）**：`v_events` 的 `detail` 列**必须**保持旧定义的三键剥离子查询 `((coalesce(e.detail,'{}'::jsonb)-'content')-'body')-'answer' as detail`，**不得直取 `e.detail`**——authenticated 直查 v_events 会带出 content/body/answer 正文大字段。批307 #48 草稿曾漏带（草稿 §6 直取 `e.detail`），总调度执行时回读比对 view_backup_before 发现并当场 `create or replace` 恢复（8 列不变、grants/owner 随 replace 保留），补记 `config.sql48_report.view_detail_strip_fix`。**后续任何重建 v_events 的 SQL 都必须带这个子查询；重建前把 `pg_get_viewdef` 的列表达式逐位比对，不能只看列名清单**。
+
+### 批次302 新增锚（M1-F10 最近足迹两栏补做 + BUG-180 一并核 · 2026-12-15）
+
+- **v_events 列口径（批302 全量探针实证）**：仅 action/created_at/detail/id/object_id/object_type/old_status 七列——**无 source_page、无 detail_json 独立列**；事件来源页只可能藏在 detail.route（node_open 有 route:'knowledge'）。BUG-110 描述的「source_page 列不存在」仍然属实（库侧未加列）；「每对象 200 条滚动淘汰」未实现（mod-b75.js 头注释明示「SQL 侧缺口：本批只报告不起草」）
+- **fn_event_add 对象白名单（探针实证）**：p_object='project'/'interview' 接受落库（v_events object_type 原样存 project/interview）；p_object='nodes' 直写被服务端**静默跳过**（200 但不落行，函数注释 "external_trigger_on_nodes"）——节点打开事件唯一入口是 fn_node_open（api.js `nodeOpen: function` 自带 PGRST202 回退）
+- **v_node_ext 只有三列**：id/node_role/rev——**没有 title**（IT-10 探测勿 select title，42703）
+- **统计视图真名是 v_module_stats**（api.js `modules: function`），v_modules 不存在（PGRST205）
+- **index.html navigate() 只切 page 类不触发 renderAll**（`function navigate(route)` 仅 classList.toggle + pushState）——任何「进某页要重绘/拉新」的模块必须 MutationObserver 盯目标页 attributes[class] 或绑 hashchange，不能只挂 ZM.on('render')
+- **mod-project.js 加载时序**：app.js 尾部注入器 `s.src="app/mod-project.js"` 在 ZF_MOD_FILES 全部模块之后执行——模块 init 时刻 window.ZF_M6 不存在属预期；且 mod-project.js `function hookM7(` 会整体重赋值 window.ZF_M7.openQuestion（不保留任何包装标记）——包装 ZF_M6/ZF_M7 入口的模块必须「每次 render/激活按标记自愈重包」，不能设一次性已包装总闸
+- **fn_relation_extra_keys('矛盾待裁决') 线上已含 verdict/verdict_at**（BUG-197 SQL #27 库侧实证，8 键全：conflict/a_value/b_value/deadline/confidence/meta/verdict/verdict_at）；mod-it23 探测到白名单即自动激活裁决两键
+- **v_events 无 order 参数时返回序不定**（探针分布统计务必带 order=created_at.desc，否则拿到的不是最新窗口）
+
+### 批次294 补充锚与缺陷模式（KM 增量 · 2026-12-15）
+
+- `blockTrashList`｜`api.js`（grep `blockTrashList`）｜**回收站只读列表**接口（`read('v_block_trash','select=*&order=trashed_at.desc&limit=50')`，传参被忽略）；真实删除是 `blockDelete()` → `fn_block_delete`（软删入回收站）。`blockTrash` 保留为 `@deprecated` 别名、指向同一实现（防既有脚本/文档引用断裂），仓库内唯一实调点 `app.js` 的 `zoBlockTrashRender` 已改用新名。写自动化时「取列表」用它、「执行删除」用 blockDelete，两者不可混
+- `fn_material_delete` v2｜SQL #47（4.28→4.29，2026-12-15 15:5x 生产库已执行，TR-916；见批287 交付评论）｜v1→v2 差异：① **链接守卫**——存在任一 `material_links` 关联即 400 P0001「请先解除全部关联」，材料不动；② **确认串闸**——`p_confirm` 必须逐字等于资料名，否则 400 P0001「确认串与资料名不一致」；③ 不存在/已删 id → `{deleted:false, already:true}` 幂等；④ 正常删除 → `deleted:true` + material_id。**二参签名不变、前端零改动**；二参空探（`{p_material:null,p_confirm:''}`）仍 200 且带 `already:true`，前端 `probeMat` 以此作删除按钮激活条件。批291 端到端复验 6/6 PASS（TR-917）
+- 缺陷模式①·慢网就绪判据（BUG-271 家族）｜判据取 `D.modules` / `D.nodes` **是否为非空数组**（`Array.isArray(x) && x.length > 0`）；**`D.blocks` 是对象、恒不为数组，拿它当「数据已就绪」判据永远为假 → 守卫空转**。同族教训：字面量必须与消费方解构形状对齐（见本手册批292 BUG-271 行）
+- 缺陷模式②·函数名探错假象（BUG-270 / BUG-267 家族）｜批量探测「某函数在不在」时写错函数名（批286 探 `fn_material_del` / `fn_material_purge` / `fn_material_trash`）→ 全部 404 PGRST202 → 得出「库内无此函数」的假结论；实际 `fn_material_delete` 一直在库（SQL #39），真缺口只是两道守卫。判据要求：函数名逐个对齐数据字典 RPC 清单，**同名函数的参数名/参数个数写错会制造同样的 404**
+- 教训：**404 是「函数名 × 参数组合」的结论，不是「功能存在性」结论**——凡据 404 判缺件，先回数据字典核对函数名与签名再下结论（先例已核实：TR-900（批273，2026-12-15，记录 `reczz28lg0AWoLd3`）CP7 实测 `fn_material_delete` 实已部署、404 系探测参数名失配假象）
+
+### 批次292 新增锚（BUG-271 openNode 慢网就绪守卫 + BUG-272 blockTrash 命名误导 · 2026-12-15）
+
+- BUG-271(一般)慢网刷新后立即打开节点抛 TypeError: Cannot read properties of undefined (reading 'filter'):根因=**var D 字面量不含 active/modulesActive,两键只在 loadAll() 内赋值**——有会话时 start() 不落锁(页面可交互),boot 的 await 链(schema→loadAll)在慢网要走数秒,窗口内经命令面板(API.search 服务端返回,不等 loadAll)或任一 openNode 入口点节点,renderKnowledge 首行 moduleNodes() 即 `D.active.filter` 对 undefined 取 .filter。QA 归因「模块脚本未下载完成」是相关性非因果——真窗口是**数据未就绪**(模块脚本只是同窗伴影)。修法双层:①字面量补两空键(t=0 即不可能抛,模块脚本未到达的残余窗口也兜住);②mod-b271(ZF_MOD_FILES 首位)就绪守卫(判据/拦截/排队/重放见模块行)。**教训:凡「字面量只初始化部分键、loadAll 内再补」的数据缓存,首屏消费链(渲染函数)拿到的就是形状残缺对象——字面量必须与消费方解构形状对齐**(同 b205 baseLoaded「窗口就绪了吗」教训家族)
+- BUG-272(建议)ZF_API.blockTrash 命名误导:实为 `read('v_block_trash','select=*&order=trashed_at.desc&limit=50')` 只读回收站列表(参数被忽略),真实删除是 blockDelete()→fn_block_delete(软删入回收站)——QA 自动化按名调用致删不掉。修法=改名 `blockTrashList: function`+旧名保留 `@deprecated` 别名(同一实现,防既有脚本/文档引用断裂),仓库内引用点(仅 app.js zoBlockTrashRender 一处实调)同步更新
+- 冒烟红控｜`tools/smoke_b292.cjs`(本地桩,15 断言:v_nodes 全量拉取延迟 WIN_DELAY(默认 5000)拉开加载窗——schema 探测(select=id&limit=1)立即回、全量(select=*)才延迟;T0a-T0e 源码锚;场景A 命令面板搜「夹具」真实点击 .command-result→T1 无 filter TypeError+nodeId 未动/T2 降级 toast+blocked≥1;场景B T3 ZM.api.openNode 不抛入队;场景C T4 合成 .tree-node[data-node-id] 真实点击截停入队/T5 数据到位自动重放 nodeId=n2+replayed≥1+queued 清空;场景D T6/T7 就绪后包装与真实树点击直通(guarded 冻结,探针缺失容忍=两侧不变量);场景E T8/T9 BUG-272 双函数等价+各 1 次 v_block_trash 只读 GET+零 fn_block_delete;T10 零 JS 异常);红控基线 git archive b3a46085(修复前)→/tmp/dist_b292_pre 12 红全程不中断——T1 字面复现 `pageerror:Cannot read properties of undefined (reading 'filter')`+T3 evaluate 路同字面+T8/T9 blockTrashList undefined+T10 复现错误必然红(基线记录缺陷,属预期),T0d/T6/T7 两侧绿
+
+### 批次284 新增锚（BUG-261 启动窗内命令面板被状态刷新连带自动隐藏 · 2026-12-15）
+
+- app.js·启动窗面板驻留｜`function bootNavKeepModals(`（紧贴 `async function boot(` 前）｜**根因**（线上只读探针 tools/live_probe_b284.cjs hidden setter 拦截坐实）：登录完成后 loadAll/模块链未稳的启动窗内，用户 Ctrl+K 打开 #commandModal，boot() 收尾的程序化 `nav('dashboard')`/深链回放走冻结页 `navigate()`（index.html:1393，其内部 `closeModals()` 对 `.modal-backdrop` 一刀切），把面板连带 hidden——瞬现即收；启动稳定后无此问题（窗外无程序化导航）。**修法**：boot 内全部导航点（M7 深链失败回放 `nav('interviews')`、`nav('dashboard')`+`nav(bootDeep)` 合并一次）经 `bootNavKeepModals(fn)`——导航前快照在场可见 `.modal-backdrop`、导航后原样恢复 `hidden=false` 并把焦点还原给快照时 activeElement（有 id 才还原）；面板打开态由 MutationObserver 自动重渲 renderCommand，无残留。**窗外零变化**：不改冻结页、不动 closeModals 本体、不碰 BUG-250/251 占位契约与 BUG-256/265 失败出口
+- 冒烟｜tools/smoke_b284.cjs（13 断言：源码锚/index 冻结/启动窗内 Ctrl+K 开面板出搜索结果后 boot nav 前后 6s 采样 hidden 恒 false/焦点还原 #commandInput/启动窗外 Esc 关+CtrlK 再开+驻留 3s+关键词搜索渲染+点结果关面板/BUG-250/251 快照占位与收敛契约/零 JS 异常）；红控 `SMOKE_DIST=/tmp/dist_b284_pre`（`git archive dde41eb`）实测 **3 红**（T0a/T1b/T2，T1b 字面复现 nav 后 hidden=true、30 次采样时间轴全 1、焦点丢失），两侧皆绿=T0b/T1a/T3~T10
+- 教训：**启动窗内的「当前态」UI 判定同样要按时间轴**——程序化导航/状态刷新一刀切 closeModals 时，必须先回答「这个面板是不是用户在收敛完成前主动打开的」；凡启动链收尾有自动导航的页面，给「用户先于数据到达交互」留快照-恢复通道（同族先例：BUG-250/251 空窗、BUG-205 baseReady 首行守卫，复用 BUG-259「时间轴判态、不按全历史存在性判」思想）
+
+### 批次281 新增锚（BUG-256 快照占位缓速出口 + BUG-265 模块加载器挂起兜底 · 2026-12-15）
+
+- BUG-256(建议级,建议单)快照页加载占位无失败出口:弱网/服务故障「正在加载快照…」常驻 38s+ 无变化,用户无法区分「还在加载」与「加载卡死」。修法(app/mod-b256.js 纯展示层,零 SQL):**计时起点=占位注入时刻**(state.paintedAt 于 update() 注入占位分支落值;让位/摘除分支清零;重注入即重新起表——若计时起点取「页面 load」会在占位尚未注入时空耗阈值),init() 1s setInterval 心跳比对 `Date.now()-state.paintedAt >= SLOW_MS`(挂起期无渲染/DOM 变化可借触发,**必须自持计时而非借 MutationObserver**)→ #zfB256Note 副文案换 `NOTE_SLOW`(「网络较慢或服务暂不可用,可稍后刷新重试」,主文案「正在加载快照…」不动),slowShown 置位防重复改写;阈值默认 10000(8~12s 区间中值),`window.ZF_B256_SLOW_MS` hook 供冒烟提前取证;probe 增 slowShown/paintedAt/slowAt。**边界保持:挂起≠失败只提示不重载;loadAll 整体失败仍走 boot().catch→showLock() 锁屏(#lockError),失败不谎称空库路径零改动(BUG-256 修复不触碰收敛路径,数据到位即照旧摘占位)**
+- BUG-265(轻微)模块加载器对脚本下载挂起无超时兜底:真挂起则 MF.ready 永不置位、页面零提示(loadingEl=0)、守卫类模块(mod-b260)延迟挂载不生效。根因=app.js loadMods 对每个模块只挂 onload/onerror,**挂起=两者都不触发的完成缺口,计数器无任何观测**。修法(app/app.js loadMods,零 SQL):`pend` 字典记在途脚本(append 前置位,fin() 到齐分支 `delete pend[name]`),全部脚本 append 后 setTimeout 30s(默认,`window.ZF_MOD_SLOW_MS` hook)检查 `done < total` → console.error 挂起计数+挂起清单(pend 残留名,「未知」兜底)+页顶横幅 #zfModSlowBanner(position:fixed;top:0;z-index:200;文案「页面模块加载缓慢(N/M 个模块未就绪),建议刷新重试;当前仍在继续等待」)+× 按钮手动关闭;**到齐自动撤横幅**(fin() 到齐分支 dropSlowBanner);挂起≠失败:超时前零干预不误杀正常慢加载,提示后继续等待不自动重载
+- 冒烟红控｜`tools/smoke_b281.cjs`(本地桩;13 断言 5 场景:T0a/T0a2 app.js 源码锚+默认 30s/T0b mod-b256 锚+缓速文案+默认 10s/T0c index.html 冻结;场景一 ZF_B256_SLOW_MS=3000+fn_version_list 延迟 6000ms→T1 缓速副文案换装 slowShown=1/T2 数据到位收敛卡片 3 占位摘除;场景二无 hook+延迟 4000ms→T3 窗口中段副文案原文/T4 slowShown=0;场景三 ZF_MOD_SLOW_MS=3000+HOLD 扣 app/mod-b112.js 请求不响应→T5 横幅可见+MF.ready=false+console「脚本下载疑似挂起」含 b112/T6 releaseHold 恢复后 ready=true 横幅自动撤;场景四×按钮真实坐标点击→T7 横幅撤且 ready 仍 false;场景五正常→T8 ready=true 全程无横幅/T9 零非预期 JS 异常);红控基线 git archive 0c56dd7(修复前)7 红——T0a/T0a2/T0b 源码锚缺失+T1 slowOn=false 字面复现「占位无失败出口」+T4 基线无 slowShown 字段+T5/T7 横幅不存在字面复现「挂起零提示」,全程不中断;T0c/T2/T3/T6/T8/T9 两侧绿属预期(T6 绿=旧版无兜底、挂起期无横幅、恢复后照旧置位)
+- 坑:①冒烟多场景共用一个 http 桩,**前场景的 HOLD 扣请求状态必须显式清空(HOLD=null)再进「正常零提示」场景**,否则挂起外泄→正常场景 30s 后假横幅(T8 首轮实红即此);②同 URL goto 只改 hash 不重载(批272 教训沿用)——场景页 goto 一律带 `?ts=Date.now()`;③挂起目标选 ZF_MOD_FILES 序位靠后的 b112,先序模块(b256/b103)照常装载,快照占位逻辑可独立取证;④阈值 hook 一律 `Number(window.X)>0` 守卫,防 undefined 落 NaN
+
+### 批次278 新增锚（BUG-266 节点复制双断点 P0 + BUG-267 材料删除签名不一致 P2 · 2026-12-15）
+
+- mod-b94·rev 注入表｜`var REV_TABLE =`（grep `BUG-266①`）｜**fn_node_copy 必须不在本表**：真实签名 5 参（p_node/p_target_parent/p_mode/p_renames/p_dry_run），函数体内无 p_expect_rev。旧版把 copy 与 move/merge 并列 → 有 rev 缓存的节点被注入第 6 参 → PostgREST 命名参数找不到匹配签名回 404 PGRST202，预检与写库全链断；而空参探测走 5 参仍回 400 P0001（函数在）→ 旧判据 `S.probe.copy = !isMissingRpc(e)` 判就绪，闸门打开＝**假就绪**。修后只 move/merge 注入（两者确有 p_expect_rev）
+- mod-b91·错误码reader｜`function dbCodeOf(`/`function isBizReject(`/`function isInternalDbErr(`/`function isSignatureMismatch(`｜`app/sb.js` 的 request **只挂 err.status 与 err.body**、不挂 err.code → SQLSTATE 必须从 `e.body.code` 读（`dbCodeOf` 兼容 body 为字符串/对象两种情况）。四类判定互斥：P0001 业务拒绝=就绪；PGRST202 且 error 文本含 p_expect_rev=签名不匹配；PGRST202/404=缺 SQL；400/409/500 且非业务拒绝=**数据层内部错误**（21000 safeupdate 属此类）
+- mod-b91·三态闸门扩展｜`S.probeWhy = {move:null, copy:null, merge:null}`（`function publishState(` 一并暴露）｜取值 ready/missing/signature/db/unknown —— 「缺 SQL」与「内部错误」「签名不匹配」必须可区分，否则把 21000 误报成「SQL 尚未执行」，运维会重复跑错脚本
+- mod-b91·实测复探（探测即实测）｜`function liveCopyProbe(`（`openCopyModal` 尾部调用）+ `function copyGate(`/`function closeCopyGate(`/`function openCopyGate(`/`function applyCopyGate(`｜开弹窗不再用「空参探针」判就绪，而是拿**真实源节点**打一次 `p_dry_run=true`：成功才开门并渲染计划、失败按 copyErrWhy 关闸。这样「函数存在」永不再被当成「写路径可用」。安全网：`function doCopy(` 开头 `S.probe.copy === false` 直接 toast 关闸原因并 return（按钮已置灰，此处防「双击透传/脚本强点」）
+- mod-b91·关闸文案分化｜`function copyErrWhy(`/`function copyErrPlanText(`/`copyGate().reasonText`｜db→「数据层内部错误：… 400 21000 『DELETE requires a WHERE clause』… 需执行 SQL #46」；signature→「多传 p_expect_rev，刷新页面载入修复版」；missing→「SQL #32 未执行」；unknown→「重新探测」
+- mod-b112·材料删除二参｜`function probeMat(`/`function doMatDel(`（grep `p_confirm`）｜fn_material_delete 真实签名 (p_material, p_confirm)：旧探针/旧调用只传 p_material → 稳定 404 PGRST202 → 探针恒降级、「删除」永久置灰。修后探针 `{p_material:null, p_confirm:''}`（回 200 `already:true` 即就绪），删除带 `p_confirm = 逐字资料名`（服务端二次确认闸门，不许传空/ID）
+- SQL #46（**已于 2026-12-15 13:09 由总调度直连生产库执行，schema 4.27→4.28；重写后 def_bytes=7306，执行后回读 `schema_version=4.28`、函数体内无 WHERE 的 DELETE 0 处、真实节点 `p_dry_run=true` 由 400 翻为计划 JSON `{"mode":"full","dryRun":true,"nodeCount":6,"blockCount":7}`；BUG-266 已关闭 TR-914**）｜`fn_node_copy` 函数体内 `delete from _zf30_copy_map;` 补 `where true`（Supabase safeupdate 拦截无 WHERE 的 DELETE：400 21000「DELETE requires a WHERE clause」）｜做法=**pg_get_functiondef 取线上原定义原文 → regexp_replace 只改那一句 DELETE → execute 回去**，不手抄函数体（线上定义 REST 读不到，手抄必漂移）；原定义备份到 `config.sql46_fn_node_copy_backup`（含 definition 原文，回滚 execute 回去+版本退回 4.27）；§0 守卫 4.27、§2 后置静态校验（无 WHERE DELETE 必须 0 处）、fail-closed 找不到模式即 raise；schema **4.27 → 4.28**，前置 #45（BUG-258，2026-12-15 08:47 生产库已执行、4.26→4.27 已记账）
+- 观察项 **OBS-234**（复制预检三态口径，2026-12-15 产库只读实测）：① **五参全 null**（`{p_node:null,p_target_parent:null,p_mode:'full',p_renames:null,p_dry_run:true}`）→ **400 P0001「p_node 必填」** = 函数在（**不是** 404）；**注意 `{}` 空对象 ≠ 空参探针**——PostgREST 按「无参数调用」匹配失败回 404 PGRST202，会把「函数在」误判成「缺 SQL」；② 真实节点 `p_dry_run=true` → 执行 SQL #46 前必为 **400 21000**（关闸态），执行后应为 200 计划 JSON；③ 6 参（带 p_expect_rev）→ 404 PGRST202。**「404 假开门」是旧前端误判源**，线上复验务必按 ①②③ 三条分别打，不要用 404/200 二元判
+- 观察项 **OBS-235**（材料删除签名口径，同日实测）：`fn_material_delete` 二参 (p_material, p_confirm)；一参调用 → 404 PGRST202；二参 null/空串 → **200 `{already:true}`**（探针可用）；正式删除 p_confirm 必须逐字等于资料标题，否则 400 P0001
+- 冒烟｜tools/smoke_b278.cjs（20 断言：源码锚/index 冻结/app 注册/开窗实测 dry_run 出计划/闸门真就绪非假就绪/请求体真 5 参/写库成功 toast/21000 下关闸为 db 且横幅不含「尚未执行」/双击透传零写库/重探仍 db/修复后复开+复制成功闭环/材料二参探针+按钮不置灰+确认名逐字+删除成功/move 仍注入 rev/零 JS 异常）；红控 `SMOKE_DIST=/tmp/dist_b278_pre`（`git archive 9229dfb`）实测 **15 红**（T0a/T1a/T1b/T1c/T2a/T2b/T3a/T3b/T3c/T4a/T5a/T5b/T6a/T6c/T6d），两侧皆绿=T0b/T0c/T6b/T7a/T7b
+- 教训：**「RPC 能调用」≠「写路径可用」**——凡是「空参数探测 P0001 即判就绪」的闸门，都必须再拿真实参数干跑一次（dry_run）才允许开门；且错误分类必须把「函数不存在/签名不匹配/内部执行失败」三态分开，否则运维按错文案跑错脚本（本条同时是 BUG-266 的根因与修法）
+
+### 批次276 新增锚（BUG-264 挂载面板冷启动首开分组标题行不渲染 · 2026-12-15）
+
+- mod-b272·分组守卫 DOM 实况校验｜`function domGrouped(`（grep 唯一，regroup 短路守卫内联调用）｜根因=regroup 早退守卫仅凭 `sig===B272.sig && data-b272-grouped=='1'` 判「已分组」跳过重排，但 app.js 的 extPaint（`rows.innerHTML=''`+append 整片重铺，openExtPanel/extLoad/extDoUpload/extDrop 全走它）会把 #zfExtRows 内分组容器抹掉、行变平铺，而容器自身属性与数据签名未变→守卫误判跳过，刷新后首开/关闭重开面板分组标题行永不重建。冷启动时序=boot extInit→extPaint#1（EXT.ready=false 仅内置）→b272 regroup 建组定 sig→openExtPanel→extPaint#2（抹组平铺）→extLoad 完成→extPaint#3→MO 触发 regroup(false) 被 sig 坏守卫短路。修法=守卫追加 domGrouped(rowsBox)：`.zf-b272-ghead` 在位**且**所有 `.zf-ext-row` 都在 `.zf-b272-group` 内（无游离平铺行）才允许跳过；任一不满足按未分组重排。修复后 O(行数) closest 检查开销可忽略；regroup 自身重排完 ghead 在位+全行包裹→domGrouped 为 true，sig 一致时仍正常早退，防自激语义不变
+- 冒烟红控｜基线=git archive 9229dfb（修复前）→ T1d/T1e 两轮均红（字面 `{"grouped":"1","groups":0,"gheads":0,"flat":1}`）；T8d 基线上自愈（数据变更换 sig 绕过坏守卫）——**间歇性缺陷的红控断言必须选「数据未变的冷启动路径」承载**，走操作流程的断言会被 sig 变化自愈掉而漏红
+- 教训：**「sig 一致即早退」的幂等守卫，早退条件必须包含「早退所跳过的 DOM 结构确实还在」**——app.js 整片重绘抹结构不动 sig/标记，是这类守卫的系统性盲区；修 DOM 结构渲染的模块，冒烟必须查「冷启动首开」（boot→open 面板全链，数据零变更）而不是只查操作路径
+
+### 批次275 新增锚（BUG-262 合并弹窗下拉误选 + BUG-263 冲突文案主体错位/丢选择 · 2026-12-15）
+
+- mod-b91·合并弹窗占位｜`function mergeTargetOptions(`｜BUG-262 根因=占位 `<option value="" disabled>` 无 selected——浏览器自动选中首个未禁用项（selectedIndex=1），`doMerge` 的 `!target` 空值守卫 UI 不可达，不改选即误并进列表首项（批254 首程已实发）。修法=占位 `selected disabled`（默认 selectedIndex=0 空 value，守卫可达；**勿去掉 selected**）；`S.mergeKeep` 有记忆时恢复复选（选项仍在列表内才恢复，grep `mergeKeep: null`）
+- mod-b91·方向摘要｜`function paintMergeSummary(`/#zfB91MergeSummary｜确认前可见「源 → 保留方」，随下拉 change 实时重绘（openMergeModal 内 addEventListener）；未选时明示「未选保留方，直接确认会被拦截」
+- mod-b91·冲突分支｜`function doMerge(`（grep `BUG-263`/`zfConflict`）｜**两路都修**：①生产主路=mod-b94 中央包装把 `{conflict:true,currentRev}` 转为 rev-conflict 错误抛出（`e.zfConflict`）→ 走 doMerge 错误分支，旧版 `Uclose+丢选择+文案「该内容已被另一处修改」主体含糊`；②resolve 路防御分支同理。修法=弹窗不关、`S.mergeKeep` 记忆选择（重开复选）、按钮复位、文案主体=「被合并方已被他人修改」；rev 显式改从源取（`A().nodeById(ctx.src)`，生产 v_nodes 无 rev 列实际由 b94 从 v_node_ext 注入源 rev）
+- 数据字典补录：**fn_node_merge 的 p_expect_rev 比对/进位锚定 p_source（被合并方）**——2026-12-15 线上只读探针实锤（源 rev26/保留方 rev12 提交 expect 999999 → `{conflict:true,currentRev:26}`，探针零写入复验 rev 与 deleted_at 未变；批254 误并事故后源 rev=5、保留方恒 0 佐证）。冲突文案主体勿写「保留方」（保留方全程零写入）
+- 冒烟｜tools/smoke_b275.cjs（15 断言：源码锚/index 冻结/验收1 默认空态+空值守卫零写入/验收3 摘要实时/验收2 正常合并 RPC 五参+定位保留方/验收4 冲突不关窗保选择+重开复选/冲突后重试 p_expect_rev=4 通过/验收5 源不在候选+零异常）；红控 SMOKE_DIST=/tmp/dist_b275_pre（git archive 7c5da9d）9 红字面复现（selectedIndex=1 直接误并、冲突关窗丢选择、文案主体错）
+- 教训：**「冲突主体」类文案必须按服务端实际锚定对象写，不能按前端直觉写**——探针一次（p_expect_rev=999999 看 currentRev 归属）即可实锤锚定谁；同族排查法适用于所有 ★ 带乐观锁的 RPC
+
+### 批次274 新增锚（BUG-259 同一条目二次转出后撤回入口消失 · 2026-12-15）
+
+- mod-b76·台账置灰时间轴｜`var undoAt = {}`（renderLedger 内，grep 唯一）｜旧 withdrawn[pid] 连坐判定（批次115）按「pid 全历史是否存在过撤回」置灰——任一 reopen/pending_undo 留痕后该 pid 所有台账行永久灰显禁点，二次转出的撤回入口被 UI 吞掉（服务端 fn_pending_reopen 通道正常，纯前端缺陷）。修法=撤回留痕改记时间戳 undoAt[pid]（取该 pid 全部留痕最大值），行级 `undoAt[pid] > Date.parse(本行 created_at)` 才置灰——只有发生在【本笔转出之后】的撤回才灰显本笔，历史更早的转出不连坐；台账 sig 由 withdrawn 键数改为 undoAt 键:值串（新留痕落库必触发重渲）。验收口径=撤回后再转出，第二笔显示活动撤回入口；点撤回全链（fn_pending_reopen→fn_event_add pending_undo→toast→重渲置灰）与第一笔一致
+- 冒烟｜tools/smoke_b259.cjs（16 断言：源码锚/index 冻结/验收1 二次转出第二笔活动+第一笔灰/验收2 点撤回全链/验收3 单笔未撤回不变量/验收4 三笔夹两撤回仅最新可撤回/活动按钮总数=3/零异常）；红控 SMOKE_DIST=<修复前基线> 8 红字面复现「badge 已撤回+btnDisabled=true」连坐置灰
+- 教训：**「按历史事件集合判当前态」的 UI 判定，凡对象可复转出/复处理后，必须问一句「这笔动作之后有没有发生过反向动作」——按时间轴判，不能按存在性判**；存在性判定的连坐缺陷在「二次操作」场景必然复发（同族先例：b205 baseReady 窗口就绪、b231 占位剔除）
+
+### 批次272 新增锚（M8-F13 扩展：挂载大类归属+分组+链接挂载 · 2026-12-15）
+
+- mod-b272·大类存储｜`function loadState(` + `function saveState(`（均唯一）｜localStorage 键 `zf.mountcats.v1`，结构 `{v, cats:[{id,name}], collapsed:{}, seeded}`；预置三类 id 固定 `cat-preset-interview/cat-preset-project/cat-preset-study`；「未分类」是虚拟兜底 `__uncat` 不入库不可删；seeded 标记播种幂等（已有键不重播）
+- mod-b272·条目归属｜`function metaUpdate(`（唯一）｜**单 readwrite 事务原子读-改-写**（get→mut→put）——与 b262 attachDesc 补写交错时先 get 后 put 会互相覆盖丢字段，改名/改大类/挂归属/删大类摘除全走此函数；存量无 cat 不搬数据，读时缺省 `__uncat`（迁移幂等，T8 直插 IDB 存量记录冷启动验证）
+- mod-b272·分组渲染｜`function regroup(`（唯一）｜收集 #zfExtRows 现有行 byId（url 行以 meta 真值为准,已删行丢弃）+补建 url 行（`function buildUrlRow(`）→ 按 st.cats 顺序分组+未分类兜底 → 重建 `.zf-b272-group[data-cat]`（ghead 名称+条目数可点折叠,gbody 行容器）→ 签名幂等早退防 MutationObserver 自激（b205 同款,但见 BUG-264：早退守卫必须含 DOM 实况校验 `function domGrouped(`——ghead 在位且无游离平铺行才允许跳过,app.js extPaint 整片重铺抹组后 sig/标记不变会造成坏守卫误判）；空大类分组保留展示（0 条）——用户能看到大类存在才能把条目移进去
+- mod-b272·面板注入三件套｜`function injectCatField(`（上传区大类下拉,随 #zfExtNameWrap data-on 同步显隐）+`function injectUrlBlock(`（链接挂载区,urlOk 禁 javascript:/data:/vbscript:）+`function injectCatManager(`（大类管理:新建重名拦截/重命名条目归属同步/删除两次点击 armed 确认+提示 N 条目去向）——全部幂等（存在即跳过）
+- mod-b272·归属补写链｜`function stashCat(` + `function attachCat(`｜与 b262 stashDesc/attachDesc 同构：确认挂载时暂存所选大类,落库后轮询 meta 按「名称+大小+时间窗」命中即 metaUpdate 补写 cat
+- mod-b272·详情层扩展｜`function populateDetail(` + `function saveDetailEdit(`（均唯一）｜populate 在 b262 render 完成后注入 #zfB272EdWrap（名称+大类编辑区,builtin 隐藏）+置换打开钮（url 条目隐藏 #zfB262Open 显 #zfB272Open 直开 URL 非 blob）；saveDetailEdit=metaUpdate 改名+改大类→regroup(true) 面板立即移动
+- mod-b272·url 条目删除｜`function delUrlRow(`（唯一）｜app.js extFind 只认 EXT.userRows 缓存（url 条目不在内,删除静默 no-op）→ 本模块接管：metaDel+blobs 无、行直接摘除+regroup
+- mod-b272·事件相位｜`function onWinClick(`（唯一）｜window 捕获相位与 b262 共存——b262 先注册先触发但只用 stopPropagation（**同节点监听器不受 stopPropagation 阻断,仍按注册序都执行**）,本模块照样收到事件：[data-ext-open] 只记录 lastOpenId 不拦（详情层开层由 b262 做）,自身控件（#zfB272EdSave/#zfB272Open/管理区/链接区）命中才拦
+- mod-b272·**observer 批次早退坑（本批新踩,排错首查）**｜`function onMut(`（唯一）｜body observer(childList+subtree+attributes[hidden]) 同一批次里 b262 render 的 textContent 改写（childList,目标在 #zfB262Detail 内）与 hidden 翻转（attributes）混在一起——**childList 分支一旦 return 就把同批 attributes 记录跳掉,populateDetail 永不触发**（首轮冒烟 T4 假 FAIL 的根因）；修法=全程不早退,needEnhance 打标循环结束后统一 scheduleEnhance；hidden 翻 true（关详情）时复位 populatedFor/lastOpenId,同条目再开重填最新值
+- 冒烟｜tools/smoke_b272.cjs（30 断言：源码锚/面板三件套/上传选类落组/链接挂载落组/详情编辑预填+钮置换+真开新标签/改名+移动落新组/管理器重命名跟随+重名拦截/删除提示去向+条目保/折叠跨刷新+存量迁移字段落位/内置回归/冷启动首开分组 T1d/关闭再重开保组 T1e/重载冷启动多行态 T8d/零异常）；红控双基线：批272 修复前基线 25 红（T0a/T0b/T1/T2 字面复现,T3~T9 门控记预期红）、**批276 BUG-264 基线（git archive 9229dfb）T1d/T1e 两轮均红**——字面复现 `{"grouped":"1","groups":0,"gheads":0,"flat":1}`（容器标记在位而分组容器实际不存在）;T8d 基线上自愈绿（T8 流程数据变更换 sig 绕过坏守卫,与 QA 线上「3 次首开 2 次复现」间歇吻合,红控结论由 T1d/T1e 承载）,全程不中断
+- mod-b302·栏分类｜`function classify(`（唯一）｜打开栏=OPEN_ACTIONS（node_open/project_open/interview_open→节点/项目/面试）；修改栏=MODIFY_ACTIONS（create/update/status/node_status）且 objKind 归并命中（node/nodes/block/blocks→节点、project→项目、interview→面试）；`function skipRow(` detail.probe===true 恒跳过（批302 开发探针在产库留 2 条 nil-UUID project_open/interview_open，已披露）
+- mod-b302·列表与 chips 接管｜`function paint(` + `function chipsEnsure(`（均唯一）｜paint 全量重绘 #page-dashboard .activity-list（模板=首个 .activity-item 克隆，空态如实文案）；chipsEnsure 克隆替换 [data-footprint] 杀 index.html:1776 演示监听（原脚本仅切类+隐藏第 3 条），data-zfB302='1' 幂等；**MF.api.D 是数据对象不是函数**（批205 坑本轮复踩：`A.D().events` 必 TypeError，正确 `A.D.events`）
+- mod-b302·新鲜拉取与激活观察｜`function refresh(` + `function observeDash(`（均唯一）｜API.events(60)、3s 节流、仅 dashboard 在场才 paint；observeDash=MutationObserver 盯 #page-dashboard attributes[class]——**index.html navigate() 只切 page 类不触发 renderAll**，进 dashboard 的重绘/拉新必须靠 class 翻转捕获（render 钩 + 1.2s 首轮定时兜底）
+- mod-b302·打开发射｜`function emitOpen(` + `function wrapOpeners(`（均唯一）｜fn_event_add p_object='project'/'interview'（**对象白名单批302 探针实证：project/interview 接受落库、'nodes' 直写被服务端静默跳过**——节点打开只能走 fn_node_open，api.js nodeOpen 自带 PGRST202 回退）；包装 try/finally 保证发射必达；lastEmit 按类型末次去重；**wrapOpeners 不设总闸、逐目标按 __zfb302 标记自愈重包**——mod-project.js 经 app.js 尾部注入器 `s.src="app/mod-project.js"` 在各模块之后执行（init 时刻 ZF_M6 不存在属预期），且其 hookM7() 整体重赋值 ZF_M7.openQuestion 不保留任何标记，必须在每次 render/激活时重包
+- 冒烟｜tools/smoke_b302.cjs（20 断言：源码锚/chips 重绑+探针/打开栏首行+零修改类+三类齐/修改栏排除 open·reveal·delete+状态旧→新+三类齐/验收①新打开进首位/探针行跳过/三入口包装+project_open·interview_open 发射+去重/演示脚本失效/零异常）；红控基线 git archive 02b6272（修复前）15 红全程不中断——T1c/T2a 字面复现旧单栏混合 `["打开节点…","更新节点…","项目变更…",…]`、T6 字面复现演示脚本 `{"total":5,"hidden":1}`、T5 三入口无包装零发射
+- mod-b273·按钮认领与解析｜`function findBtn(`（唯一）＋`function resolveByLinks(`（唯一）＋`function resolveByBatch(`（唯一）｜findBtn 幂等认领（data-zf-b273=1，MutationObserver childList+subtree 防 innerHTML 重建丢失）；resolveByLinks 取众数资料 id；resolveByBatch 先 D.batches 缓存（**D 是数据对象不是函数**，批205/302 同坑勿再踩）后 REST，created_module_ids 数组用 Array.isArray 判
+- mod-b273·跳转定位｜`function locate(`（唯一）｜nav('inbox')→80ms→#resourceTabBtn→120ms→全部资料 chip→120ms→行锚定位；链式 setTimeout 与 b252 zoNmGoto 先例同构；高亮=outline 2px #f59e0b + boxShadow 4px rgba(245,158,11,.25)，HL_MS=2400 后复原
+- mod-b274·注入与态同步｜`function inject(`（唯一）＋`function syncLabel(`（唯一）｜宿主 #page-knowledge .node-title-actions；编辑态判据=#editNodeBtn classList 含 editing（app.js ACTIONS[#editNodeBtn] toggle 的同一键，勿用文案判——保存分支文案由 span 改写）；MutationObserver attributeFilter 只盯 class 翻转，childList 变化才 ensure()，防自激循环
+- 冒烟｜tools/smoke_b308.cjs（16 断言：T0 源码锚+index.html 冻结；T1 认领/可见性前置/真实点击→收件箱激活+resourceView 可见+行定位琥珀高亮+toast 如实；T2 无来源兜底仍跳转+诚实 toast；T3 零区块节点操作栏入口存在/盒模型/命中自身/点击进编辑态 contentEditable+文案同步/再点退出；T4 render 后幂等唯一；T5 零 JS 异常）；红控基线 git archive 72372f9 前态（修复前）13 红全程不中断——T1c 字面复现 hash 停 #module 零跳转、T3a 字面复现入口不存在，T0d/T1b/T5 两侧绿
+
+### 批次269 新增锚（BUG-269 模块加载慢判定阈值校准 · 决策=暂缓 · 2026-12-15）
+
+- app.js·慢加载阈值｜`loadMods` 内 `var SLOW_MS = (Number(window.ZF_MOD_SLOW_MS) > 0) ? Number(window.ZF_MOD_SLOW_MS) : 30000;`（**与 mod-b256 内 `var SLOW_MS` 同名，grep 必须带文件限定，否则两处混命**）｜口径=模块加载器（`loadMods`）在全部脚本 append 后 30s 仍未到齐，即 `console.error('[mod] 脚本下载疑似挂起：…')` + 页顶 `#zfModSlowBanner`（BUG-265 兜底）；QA 冷启动实测整轮模块加载 25.2s / 38.9s，后者越过 30s → **非挂起也会报「疑似挂起」并弹横幅**
+- **技术决策：暂缓改默认值**（本轮不改代码）｜调高阈值会削弱真挂起的发现速度，且 30s 与冷启动 readyMs 波动上限的余量关系目前只有两点样本、没有分布；当前只保留 `window.ZF_MOD_SLOW_MS` hook 给冒烟提前取证，生产默认值维持 30000。复评条件=拿到 ≥10 轮冷启动 readyMs 分布（看 P95 再定值），届时再决定「调默认值」还是「按 `navigator.connection.effectiveType` 分档」
+- 观察项｜横幅计数是**注入时刻快照**（曾出现「49/51」而实际 done=4），不是实时进度——拿横幅做断言只判「有没有」，不判「差几个」
+- 相邻｜BUG-268（`fn_node_restore` 未进 b94 `REV_TABLE`，回收站恢复后再删会误报「已被他人修改」，轻微/新建）：锚沿用批次278 的 `var REV_TABLE =`，本批不改代码
+
+### 批次265 新增锚（BUG-257 请求层超时兜底 · 2026-12-14）
+
+- sb.js·超时常量｜`var REQUEST_TIMEOUT_MS = 18000`（唯一）｜全请求默认 18s；改超时只动这一行，探针 `S.TIMEOUT_MS` 同步暴露给冒烟断言 15~20s 区间
+- sb.js·超时错误工厂｜`function timeoutError(`（唯一）｜产出 code='ZF_TIMEOUT'/status=0/unconfirmed=true，文案只说「未收到服务响应…结果未确认」不暗示成败；写路径调用方按 `e.code==='ZF_TIMEOUT'` 分支给「结果未确认」口径（已落地：b127 errText、app.js 区块删除 catch）
+- sb.js·request 超时段｜`var ctl = (typeof AbortController`（唯一）｜AbortController+setTimeout 覆盖「连接挂起」与「响应头已回但 body 停摆」；abort 后 catch 里以 `timedOut || e.name==='AbortError'` 归一为 ZF_TIMEOUT；timer 在 finally 必清
+- sb.js·refresh 超时分支｜`if (e && e.code === 'ZF_TIMEOUT') throw e`（唯一）｜平台抖动不销毁本地会话（不踢回锁屏），其余失败维持 saveSession(null)+return false
+- 冒烟｜tests/smoke/login_timeout_fallback_check.cjs（原 bug257.cjs；14 断言+1 BLOCKED 位：常量探针/合成挂死 22s 内 lockError+busy 复位+可重试/慢 10s 504 不误触发/rpc 直测 ZF_TIMEOUT/真实登录回归/零页级异常）；跨域合成响应必须带 ACAO 头并放行 OPTIONS 预检，否则 fetch 拿到 TypeError 而非 504 状态
+
+### 批次262 新增锚（M8-F13 挂载条目说明与详情层 · 2026-12-14）
+
+- mod-b262·点击拦截（**相位铁律**）｜`function onWinClick(`｜注册在 **window 捕获相位**——app.js 的 click 分发器在 document 捕获相位（`}, true)` 收尾的 addEventListener，批次十二段附近）且对 #zfExt* 容器 stopPropagation；同为 document 捕获则后注册者永远收不到事件，**必须上移一层到 window**。命中 `[data-ext-open]` 即 stopPropagation 阻断直跳、改开详情层；命中 `#zfExtDo` 只暂存说明不拦（真实落库仍走 app.js extDoUpload）
+- mod-b262·说明补写链｜`function stashDesc(` + `function attachDesc(`｜确认挂载点击时暂存「说明+名称+大小+时间窗」，落库后每 200ms 轮询 IndexedDB meta（键 `zf.mounts.v1` / store `meta`）按「名称 normName 归一 + size + at ≥ t-2s 且 desc 为空」命中即 put 回写，最多 25 次（~5s）；未命中兜底放弃——记录仍在、仅说明未写上，详情层可补填
+- mod-b262·详情层｜`function openDetail(` / `function openInTab(` / `function saveDesc(`（均 mod-b262.js 内唯一）｜详情层 DOM #zfB262Detail/#zfB262Backdrop（z-index 148/149，压挂载面板 141）；用户挂载走 blobGet→objectURL 新标签（先同步 window.open 再异步取 Blob，防非用户手势弹窗拦截，与 app.js extOpenRow 同口径）；内置项 builtinRec 只读「—」、保存钮隐藏
+- mod-b262·chips 悬浮 title（BUG-260）｜`var t = d ? d : '点开看详情';`（enhanceRows 内 chips 循环，mod-b262.js 唯一命中）｜悬浮 title 给说明全文：旧版 >60 字截断加「…」（QA 批263 实证 67 字 hover 仅 61 字符）→ 去截断给全文；说明上限 200 字（#zfExtDesc maxlength）原生 tooltip 可承载；列表 .zf-ext-desc 单行省略 CSS（nowrap/ellipsis）**不变**——列表展示层设计，只改 hover title
+- mod-b262·列表两行增强｜`function enhanceRows(` + `function relTarget(`｜observer 只对挂载四容器（#zfExtRows/#zfExtChips/#zfExtShelfList/面板族）的 childList 变动做 60ms 去抖增强，自身注入（.zf-ext-desc/#zfExtDescWrap）不算外来变动防自激循环；行 id 取行内 `[data-ext-open]` 属性（行本身不挂 id）
+- 冒烟｜tools/smoke_b262.cjs（23 断言：源码锚/文案/说明字段显隐/两行/详情非直跳零新标签/详情内开新标签/无说明「—」/内置同口径/BUG-260 悬浮 title 全文（67 字不截断+17 字不变+详情 67/67+行高与单行省略 CSS 不变）/清理对账/零异常）；红控 SMOKE_DIST=<修复前基线> 12 红字面复现「点条目直接新标签打开」
+
+### 批次258 新增锚（BUG-258 同模板重导入 [关联] 行 400「关联来源节点不存在」 · 2026-12-15）
+
+- SQL 侧·导入 update 分支补登 tmp 映射｜`supabase/schema.sql` 内 `fn_apply_import` 的 `v_tmp_map := v_tmp_map || jsonb_build_object(coalesce(r_node->>'tmp',''), v_node::text);`（**`schema.sql:425`；update 分支自 `:377` 起，425 在 `else`=create 分支；同形状的模块段登记在 `:372`，故 grep 必须带 `r_node` 才唯一**，update 分支（`if coalesce(r_node->>'mode','create') = 'update'` 之后）全段没有登记动作）｜**根因**=tmp 是导入计划里跨段寻址的唯一键：模块段建 `v_tmp_map[moduleTmp]`、节点段建 `v_tmp_map[nodeTmp]`、关联段再按 `fromTmp` / `toTmp` 反查。同模板二次导入时节点行变成 `mode='update'` + `targetId`，旧版 update 分支既不复用既有节点 id 也不回登映射 → 关联段 `(v_tmp_map->>(r_rel->>'fromTmp'))::uuid` 拿到 NULL → 线上版本抛 `P0001 关联来源节点不存在：<NULL>`（**注意：这句 raise 不在仓库版函数体里，产库版本已相对 repo 漂移；repo 侧只能靠「`v_tmp_map` 注册位置」判读，不要以为 repo 搜不到 raise 就没有这个守卫**）。**修法（SQL #45，批258）**=update 分支拿 `targetId` 回登 `v_tmp_map[tmp] = targetId`，让关联段能反查既有节点；**「来源为 NULL / 不存在」仍按 P0001 拦下**，不降级成待连接（否则真错会被静默吞成一条 `pending_links`）
+- 复验口径｜重导入同一模板 → 200 `updated:N`（不是 400）；重放 update 1 行、关联 1 行落**真实既有节点 id**（不是新建占位）；撤销后与基线逐文件比对（批268 实测 59/59 字节一致）、冒烟 113 项 EXIT=0
+- 教训：**「同模板二次导入」是导入链的独立路径，首次导入全绿不代表它可用**——首次全走 create 分支，update 分支的 tmp 解析与 id 复用根本不在同一条代码路径上；凡导入计划新增 `mode` / 新段落，都必须回答「这个分支要不要登记 tmp 映射、能不能反查既有实体」
+
+### 批次244 新增锚（BUG-246 回退修复 · 2026-12-14）
+
+- api.js·存快照归属判定（**唯一，全仓只此一处**）｜`function scopeCtxId(`｜双重闸：`ZF_MOD.api.current.moduleId` 非空（对象引用取实时值）**且** `#page-module` / `#page-knowledge` 处于 `.active`。`current.moduleId` 离开模块页后滞留（只有 renderModuleEmptyState / signOut 置空），单看 moduleId 必误标非模块页 → T7b 反向用例即此闸
+- api.js·写侧归属与类型纠偏｜`createVersion: function (label, milestone)`（api.js 的 API 对象成员，唯一定义处）｜`label==='自动快照（导入后）'` → `p_kind:'auto'`；`auto || milestone` 直接返回（不打标）；否则 `fn_create_version` 落库后按 `scopeCtxId()` 链 `fn_version_scope({p_version: 返回体 id, p_module})`，**打标失败静默不阻断创建**（`then(ok, ok)` 双分支都回 r）
+- api.js·就绪标记｜`API.createVersion.__zfScope = 1`｜置在 `root.ZF_API = API;` 之前；mod-b103 以此判定「打标已内建」→ 跳过包装并置 `__zfb103`，避免同一快照被 `fn_version_scope` 打两次
+
+### 近两日新增函数索引（批次238 补录 · 2026-12-14）
+
+只列既有附A 未覆盖或描述不全的锚；已在各模块行覆盖的（b103 `function kindOf(`/`function kindLabel(`/`function applyKindFilter(`/`function renderWinHint(`/`function moduleCtxId(`/`function wrapCreateVersion(`，b75/b205 `function dedupSortConsecutive(`/`function universeAll(`，b112 `function bindRealNavDetector(`，app.js `Array.isArray(iv.items)`）不重复叙述，锚名照旧可用。三处同名函数（`dedupSortConsecutive` 在 mod-b75/mod-b205/mod-it18 各一处）必须带文件限定再 grep。
+
+- b103·窗口阈值｜`var WIN_CAP = 50`｜满窗判据 `loaded >= WIN_CAP || (!modFiltered && act > loaded)`，与 api.js `versions: function` 的默认 p_limit=50 同源；改窗口条数须两处同步
+- b112·导航接管｜`function wrapNavigate()`｜包装 window.ZF_UI.navigate（导航即 U.closeAll()）；裸 navigate（index.html 冻结页 [data-route] 委托与 popstate 不走此包装）→ 由下一条兜底
+- b112·真实导航侦测（批234/BUG-208）｜`function bindRealNavDetector()`｜双层：层1 捕获阶段 [data-route] 点击后 setTimeout 比对 page/hash；层2 `.page` 的 active 翻转观察（覆盖 popstate/hashchange/地址栏跳转）；命中即 `function zfCloseBackdrops()` 清零 .zfmod-backdrop，两层共用 `function zfNavChanged()` 判变更
+- b127·删除失败三档文案（批129/BUG-212）｜`function errText(`（mod-b127.js 内唯一）｜PGRST202/PGRST205/404→「删除接口未就绪（依赖 SQL 未执行），本次未删除任何内容」；42501/401/403→「没有删除权限或登录已失效，请重新登录后再试」；其余→「删除失败：<msg>（条目仍在）」。落点是弹窗内持久错误区 `function showErr(` / `.zf-b127-err`（role=alert，重试开始或关闭弹窗才消失），toast 只是 2.9s 瞬态副稿
+- b134x·弹窗遮罩守卫（批134/136/138）｜`function install()`（mod-b134x.js 内唯一；探针 `window.ZF_B134X = { version:`）｜picker 挂起期命中 `.modal-backdrop`/`.zfmod-backdrop` 即 stopPropagation+preventDefault；批138 起拦截监听随 mod-core 装载（`U.pickerBackdropGuard`），本模块 `delegated=true` 只上报探针，旧 core 组合才站内兜底安装
+- b75/b205·排序事件去重（批234/BUG-194）｜`function dedupSortConsecutive(events)`（按文件限定 mod-b75.js / mod-b205.js / mod-it18.js）｜按 object_id 维护锚点 lastKept：同对象 ±10s 且 changed 仅 sortIndex 时丢弃当前行，不再要求相邻；b205 `function universeAll()` 返回去重后的统一仓库，全部视图计数/操作条按 probe.uniCount
+- app.js·面试问答合并分支（批234/BUG-061）｜`Array.isArray(iv.items)`（判 RPC 返回 jsonb 对象而非数组）+ `var snip = qitem.snippet`（摘要取 snippet，RPC 无 answer 字段）｜命中并入 groups.others，映射 type='面试问题'、route='interview-question'、field='面试问答'
+
+## 数据风险与置信度说明
+
+本手册批次339（2026-12-16）结构性重排与新写章节的证据状态如下。凡标「待核验」的，不得单独当作能力判断依据——线上能力以函数/视图探测与 `config.schema_version` 为准。
+
+| 场景/主张 | 事实状态 | 数据风险与限制 | 置信度 | 核验方式 |
+|-|-|-|-|-|
+| 架构篇：五基座加载顺序、`ZF_MOD_FILES` 注册、`MF.define` 即执行 init、`boot` 的 `schema !== 'v3.3'` 闸、`loadAll` 11 路并行、`renderAll` 14 个 renderX | 已核验事实 | 结论取自 commit `795a655` 的 `index.html` / `app/app.js` / `app/api.js` 源码；源码后续被改即可能失效 | 高 | 本批逐行读取：`index.html` 五 `<script>` 段（1822–1826 行）、`app/app.js` 的 `loadMods` / `MF.define` / `boot` / `loadAll` / `renderAll` |
+| 3.3 「点存进度快照」8 步链路 | 已核验事实 | 链路由前端委派表 + `api.createVersion` + `supabase/schema.sql` 的 `fn_create_version` 组装；库端其余细节（`fn_snapshot_payload` 字段）未逐列复核 | 高 | `app/app.js` 的 `zoSaveSnapshot` / `[data-save-snapshot]` 委派项；`app/api.js` 的 `createVersion`；`supabase/schema.sql:279` 函数体 |
+| 页面×模块对照（18 个 `#page-*` 容器、`routeTitles` 19 条含 legacy `app`） | 已核验事实（容器与路由）/ 推演（每页由哪些模块渲染） | 「哪个模块管哪页」由各模块附A 锚的「入口」列归纳，未逐模块跑线上验证；一个 mod 可同时管多页，表按主入口归类 | 中 | `index.html` 正则清点 `id="page-*"` 得 18 个、`routeTitles` 顶层键 19 个；模块侧取自附A 各模块行 |
+| 数据字典 §三 表数 32（六组标题 5/3/5/5/3/5=26，加 #30/#31/#35/#36/#29 补录 6 张） | 已核验事实（按字典文本计算） | 只是「字典已登记」口径；线上若存在未登记表，本数偏低；线上 `information_schema` 全量复核本次未做 | 中高 | `docs/DATA_DICTIONARY.md` §3.1–§3.6 标题与补录条目逐条计数 |
+| 产库当前 `schema_version`（台账最后记账 **#48 = 4.30**，TR-941） | 待核验事实（执行回执已记，本批未连库复核） | 本批无法直连库：anon 探测 `fn_stats` 回 401/42501（项目设计如此），4.30 取自批307 执行回执；#48 的 `events.source_page` 列与 `v_events` 8 列形态未复核。**引用版本一律回到字典 §一，本手册不抄值** | 中高 | 批307 执行回执 TR-941（2026-12-16 04:45 直连 COMMIT，回填 612 行）；`config.sql48_report`（含 `view_detail_strip_fix`）；2026-12-16 `POST /rest/v1/rpc/fn_stats`（publishable key）回 42501 |
+| 批次锚迁入附C（原散在附A 与第十章尾部） | 已核验事实 | 仅移动位置、正文逐字保留；标题未改，故旧评论里「批次NNN 锚」的称呼仍可对上 | 高 | 迁移前后文本按段比对（每段原文未编辑） |
+| 「16 页面路由」「25 表」等旧数字已按实测改写 / 删除 | 已核验事实 | 旧数字来自早期批次自述，与现仓不符；本版只保留可复算值或改指字典 | 高 | `index.html` 容器与路由清点；字典 §三 计数 |

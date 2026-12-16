@@ -9,12 +9,53 @@
 | 某条红线是什么、某个函数怎么调、某张表现在有哪些列 | **本台账**（完整版） |
 | 快速上手、模块清单、排错第一步 | 仓库 `docs/DEV_HANDBOOK.md`（速查版，批次 98 交付，commit 见批次 98 交付评论） |
 | 某个功能点做到哪一步、谁负责、验收标准 | 需求追踪表 Base `JrZVbY6Gla20RssocB3cNVsenSg` |
+| 想搞懂系统怎么组织、改东西落在哪 | 手册「3. 架构篇」（拓扑图 / 一次操作的端到端 / 模块生命周期 / 术语表）与「4.1 页面 × 模块对照」 |
+| 我要干这件事，该读谁、写谁、动哪几张表 | 本台账 **§〇**（按业务问题找路径，16 条高频） |
 
-**产库版本现状**：已执行到 `schema_version = 4.29`（2026-12-15 08:47 执行 `#45`，4.26→4.27 已记账；同日 13:10 由总调度直连生产库执行 `#46`（4.27→4.28）、15:5x 执行 `#47`（4.28→4.29）；BUG-258 随执行记录 TR-899 关闭）；`#28`（4.11→4.12）至 `#40`（4.23→4.24）13 个编号、16 份脚本已于 2026-12-14 全链执行完毕；`#41`\~`#44` 四个编号同日由总调度执行完毕（config 表 sql41\~sql44 执行记账为证）；`#46`（`fn_node_copy` 重写：函数体内无 WHERE 的 DELETE 补 `where true`，解 pg-safeupdate 21000 拦截）与 `#47`（`fn_material_delete` v2：链接守卫）均已于当日 13:10 / 15:5x 执行并回读验证——当前**无待执行项**，复制写路径与资料删除守卫线上已在用。下文标「已执行·4.x→4.y」的对象线上已在用；执行状态未见于回执的对象单独标「待核验」。
+**产库版本现状**（**版本号只在本节记账**；手册与部署文档一律写「见字典 §一」，不复制数值）：已执行到 `schema_version = 4.30`。近端链条：`#45`（4.26→4.27，12-15 08:47，TR-899）→ `#46`（4.27→4.28，12-15 13:09，TR-914）→ `#47`（4.28→4.29，12-15 15:5x，TR-916）→ **`#48`（4.29→4.30，2026-12-16 04:45 由总调度直连生产库 COMMIT，TR-941；存量回填 612 行、probe 垃圾删 2 行，`v_events` 的 detail 三键剥离由执行侧当场 `create or replace` 纠偏，记 `config.sql48_report.view_detail_strip_fix`）**。更早：`#28`（4.11→4.12）至 `#40`（4.23→4.24）13 个编号、16 份脚本已于 2026-12-14 全链执行完毕；`#41`\~`#44` 同日由总调度执行（`config.sql41`\~`sql44` 记账为证）。**当前无待执行项**；`#28a`（`fn_material_update`）仍为未执行·待核验。**本批未连库复核**：2026-12-16 用 publishable key 直连 `POST /rest/v1/rpc/fn_stats` 回 401 / `42501 permission denied`（config 与统计函数不对外开放，属设计），故 4.30 取自批307 执行回执（TR-941）与该批在手册附C 的落档；复核路径见文末风险表。下文标「已执行·4.x→4.y」的对象线上已在用；执行状态未见于回执的对象单独标「待核验」。
 
 **运行态基线**（**取数时点＝批次 95 关联域复验当时**；本字典未记该批次的具体时钟，引用时必须同时写「批95 时点」，不得当成现状。当时 `fn_stats` 与 `fn_module_archive` 口径读数：节点 14 个、活跃模块 5 个（指标体系设计 / 数据治理基础 / 生产效率分析 / 质量管理与追溯 / B66导入测试模块）、归档模块 32 个、关联关系 7 条 + 1 条待确认链接（「数据质量规则清单」）。**已明显过期**：批次 298 新人视角评审（任务 7719530734691552518，2026-12-15）实读为活跃 12 / 归档 75 / 关联 22，与本基线差距很大。**运行时一律以 `fn_stats` 实时读数为准**，本行只作「批95 当时长什么样」的历史留档。）
 
 **证据口径**：SQL 对象的清单与版本号取自各补丁脚本头部与正文（本次逐份下载核对 #24 v2 / #25 / #26 v2 / #27 / #28 / #29 原始脚本）；函数与字段基线取自本字典原有清点（SQL #23 v2 之后）；线上存在性取自匿名密钥只读探测（`PGRST202` / `42501` 判据）。凡三者不能互证的，逐条标出，不做推断合并。
+
+## 〇、按业务问题找路径（批339 补）
+
+开发最常见的问题不是「某列叫什么」，而是「我要干这件事，该读谁、写谁、会动哪几张表」。先记住一条链：
+
+```
+读：业务问题 ──▶ v_*（视图，只读出口）──▶ 前端 renderAll
+写：业务问题 ──▶ fn_*（RPC，security definer）──▶ 业务表（RLS 全开）
+```
+
+**三角关系三条规矩**
+
+1. **业务表不直接给浏览器角色**：多数表对 `authenticated` 零表级授权（清单见 §三 各表的「权限」行），直连必回 `42501`。这不是 bug，是设计。
+2. **读只走 `v_*`**：视图只对 `authenticated` 开放、`anon` 全拒；敏感正文在视图里只出遮罩，原文必须走 `fn_material_reveal` 这类函数。
+3. **写只走 `fn_*`**：函数用创建者权限（`security definer`）落库，所以「表零授权」与「前端能写」同时成立；带乐观锁的写函数还要传 `p_expect_rev`（见 §四）。
+4. **能力判断看错误码，不看数据空**：函数不存在或无权限时是 `PGRST202` / `404` / `42501`；返回 200 但 0 行是「真的没有数据」，不能据此说功能没上线。
+
+**业务问题 → 查询路径（16 条高频）**
+
+| 你要办的事 | 先读（视图 / 读函数） | 再写（RPC） | 会动到的表 | 一句话提醒 |
+|-|-|-|-|-|
+| 删掉一个区块 | `v_blocks` → `v_block_trash` | `fn_block_delete` | `blocks` / `blocks_trash` / `content_hash_ledger` / `events` | `blocks` 没有 `deleted_at`，是整行移进回收站，恢复走 `fn_block_restore` |
+| 恢复一个区块 | `v_block_trash` | `fn_block_restore` | `blocks` / `blocks_trash` | 只能恢复账本里查得到的指纹 |
+| 删一个节点 | `v_nodes` | `fn_node_trash` | `nodes` / `relations` / `events` | 软删；对已在回收站的节点再回收抛 `P0001`，不幂等 |
+| 归档或删除模块 | `v_module_stats` | `fn_module_impact`（预演）/ `fn_module_archive` / `fn_module_delete` | `modules` / `nodes` / `relations` | 先预演，看清会连带哪些节点与关联 |
+| 某节点挂了哪些资料 | `v_node_materials` / `v_material_links` | `fn_material_link` / `fn_material_unlink` | `material_links` | 表级零授权，只能经函数 |
+| 某资料拆成了哪些节点 | `v_material_links`（`relation='derived'`） | `fn_material_split` | `material_links` / `materials` | 重复拆解要 `p_force` |
+| 删掉一份资料 | `v_materials` | `fn_material_delete`（二参 + 链接守卫） | `materials` / `material_links` | 有任一关联即拒；确认串要与资料名逐字一致 |
+| 某个对象发生过什么 | `v_events`（按 `object_type` + `object_id`） | `fn_event_add`（服务端事件） | `events` | 大列表分页用 `created_at=lte` 锚点，锚点行含在内 |
+| 关联失效了怎么修 | `v_relation_repairs` | `fn_relation_revive_one` / `fn_relation_repoint` / `fn_relation_delete` | `relations` | 删节点不删关联，只写 `invalidated_*` |
+| 待连接转成正式关联 | `v_links` | `fn_link_create` / `fn_relation_create` | `pending_links` / `relations` | 待连接表级 DELETE 不开放 |
+| 处理待确认条目 | `fn_pending_list` | `fn_pending_resolve` / `fn_pending_resolve_node` / `fn_pending_delete` | `pending_items` / `nodes` | 「标记完成」与「转节点」是两个函数 |
+| 存 / 删一份快照 | `fn_version_list` / `fn_version_view` | `fn_create_version` / `fn_version_scope` / `fn_version_delete` | `versions` / `version_tombstones` / `config` | payload 有只读守卫，删是软删 + 墓碑 |
+| 导入一批模板 | `fn_batch_list` | `fn_apply_import` / `fn_batch_undo` | `batches` / `nodes` / `blocks` / `relations` | 撤销标记看 `batches.receipt.undoneAt` |
+| 项目档案与产出物 | `v_projects` / `v_project_deliverables` / `v_project_fields` | `fn_project_upsert` / `fn_project_deliverable_upsert` / `fn_project_field_upsert` | `projects` / `project_deliverables` / `deliverable_refs` / `project_fields` | 自定义字段不加列，走 `project_fields` |
+| 面试场次与题目 | `v_interview_sessions` / `v_interview_questions` | `fn_interview_upsert_session` / `fn_interview_upsert_question` / `fn_interview_session_summary_set` | `interview_sessions` / `interview_questions` / `object_tags` | 时间一律本地墙钟→UTC |
+| 类型字典 / 标签字典 | `fn_type_keys` / `fn_tag_list` | `fn_type_*` / `fn_tag_*` | `type_dict` / `tags` / `object_tags` | 两张表都零授权，直连 42501 |
+
+> 口径：写函数名以 `app/api.js` 源码为准，表与列的现状以 §三 为准。这张表给的是「路径」，具体参数签名见 §二 函数字典。
 
 ---
 
@@ -44,7 +85,7 @@
 
 **未入表但已生效**（对布局无实质影响，记录在此以免被当成遗漏）：#12（授权补发）、#13（`fn_node_purge` / `fn_block_purge`）、#15 v2（`blocks.source_page`、`batches.template_version`、`fn_node_open` 等，列已并入字段字典）、#18（复习视图读权 + 导出脱敏闭环，零结构变更）、#21 v1/v2（已作废，以 v3 为准）。
 
-**执行顺序纪律**：基线 → 3.2 → #8～#11 → #13～#19 → #20 → #21 v3 → #22 → #23 v2 → #24 v2 → #25 → #26 v2 → #27 → #28 → #29 → #30 → #31 → #32 → #33 → #34 → #35 → #36 → #37 → #38 → #39 → #40 → #43 → #44 → #45（4.27）→ #46（4.27→4.28）→ #47（4.28→4.29，当前 4.29）。#41 / #42 无版本闸、不参与链式排序（2026-12-14 09:25 执行）。版本闸是链式的，每条补丁只接受「自己预期的前一版或自身版本」，跳序会硬报错（#26 v2 起改为字符串白名单判定，不再用小数比大小）。
+**执行顺序纪律**：基线 → 3.2 → #8～#11 → #13～#19 → #20 → #21 v3 → #22 → #23 v2 → #24 v2 → #25 → #26 v2 → #27 → #28 → #29 → #30 → #31 → #32 → #33 → #34 → #35 → #36 → #37 → #38 → #39 → #40 → #43 → #44 → #45（4.27）→ #46（4.27→4.28）→ #47（4.28→4.29）→ #48（4.29→4.30，当前 4.30）。#41 / #42 无版本闸、不参与链式排序（2026-12-14 09:25 执行）。版本闸是链式的，每条补丁只接受「自己预期的前一版或自身版本」，跳序会硬报错（#26 v2 起改为字符串白名单判定，不再用小数比大小）。
 
 **补录（批次236 · 2026-12-14，#28→#40 执行回执整理；批次264 同日追加 #41\~#44 执行记账）**：下列条目均改变数据形态或读写路径，按编号登记；来源为主任务 7714588642999536824 的 SQL 交付评论（2026-12-13 起草）、2026-12-14 执行回执与执行记账评论（7719022244478848237 / 7719029003121593617）。
 
@@ -66,6 +107,7 @@
 - **#45**（BUG-258，4.26→4.27）：`fn_apply_import` 的 update 分支补登 tmp 映射——旧版只在新建节点分支写 `v_tmp_map`，同模板二次导入时 `mode='update'` 的行不带映射，第 3 段关联解析 `fromTmp` 取到 NULL → 400 P0001「关联来源节点不存在：<NULL>」。修法=update 分支用 `targetId` 回登 `v_tmp_map[tmp]=targetId`，让关联段能够反查既有节点；NULL 来源仍按 P0001 拦下、不降级成待连接。自检：重放 update 1 行 200、关联 1 行落真实节点、NULL 来源仍被拦；2026-12-15 08:47 生产库执行（`config.schema_version` 4.26→4.27），执行记录 TR-899，BUG-258 关闭。来源：批258 交付评论 · 2026-12-15
 - **#46**（BUG-266，已执行·4.27→4.28）：`fn_node_copy` 重写——函数体内 `delete from _zf30_copy_map;` 补 `where true`，解开 Supabase safeupdate 对无 WHERE 的 DELETE 的拦截（400 21000「DELETE requires a WHERE clause」），此前复制预检与写库被整体关闸。做法=`pg_get_functiondef` 取线上原定义 → `regexp_replace` 只改那一句 → `execute` 回去（不手抄函数体），**原定义备份 `config.sql46_fn_node_copy_backup`、重写后 def_bytes=7306**。2026-12-15 13:09~13:10 由总调度直连生产库单事务执行（`COMMIT`），执行后回读：`schema_version = 4.28`、函数体内无 WHERE 的 DELETE 0 处、真实节点 `p_dry_run=true` 由 400 报错翻转为计划 JSON（实测 `{"mode":"full","dryRun":true,"nodeCount":6,"blockCount":7}`），DB 级复制预检恢复正常。修复前该 400 属**关闸态**、不是「函数缺失」。来源：批278 交付/关单评论（任务 7719349258553478407）· 本批任务书（def_bytes / dry_run 实测串）
 - **#47**（BUG-270，已执行·4.28→4.29）：`fn_material_delete` v2——在原二参 `(p_material uuid, p_confirm text)` 上补**链接守卫**：存在任一 `material_links` 关联即 400 P0001「请先解除全部关联」拦下、材料不动；确认串与资料名不一致 400 P0001「确认串与资料名不一致」；不存在 / 已删 id 返 `{deleted:false, already:true}` 幂等；正常删除返 `deleted:true` + material_id。二参空探（`{p_material:null,p_confirm:''}`）返 200 且带 `already:true`，前端 `probeMat` 以此作为**删除按钮激活条件**。2026-12-15 15:5x 由总调度直连生产库部署（4.28→4.29，§3~§6 自检全过，执行记录 TR-916），批291 端到端复验 6/6 PASS（TR-917）。来源：批287 交付评论（任务 7719420477285960911）· 批291 任务书与复验结论 · 2026-12-15
+- **#48**（BUG-110，已执行·4.29→4.30）：`events` 加 `source_page text` 列（存量按 `coalesce(detail.source_page, detail.route)` 回填，回填不了保持 NULL、不造数；实测回填 612 行）；BEFORE INSERT 触发器 `fn_events_source_page_fill` 按「NEW.source_page → detail.source_page → detail.route」兜底，**不改 `fn_event_add` / `fn_node_open` 签名**；AFTER INSERT 触发器 `fn_events_prune_open` 只对 node_open / project_open / interview_open 按 (object_type, object_id, action) 分组保留最新 `config.event_retention` 条（缺省/异常兜底 200），配部分索引 `idx_events_open_obj`；清批302 遗留 probe 垃圾 2 行；`v_events` DROP+CREATE 后 8 列（原 7 列逐位保持、`source_page` 追加第 8 列），**detail 的三键剥离（去 content / body / answer）必须保留**——草稿 §6 曾漏带，执行侧回读比对 `view_backup_before` 当场 `create or replace` 恢复，补记 `config.sql48_report.view_detail_strip_fix`。2026-12-16 04:45 由总调度直连生产库 COMMIT 执行（TR-941，BUG-110 关闭）；PGlite 同构 scratch 24/24 PASS，smoke_b302 扩 T5e 21/21×2。来源：批307 交付评论 · 2026-12-16
 - **#28a 待核验**：`fn_material_update` 与 #28 verdict 版同编号并存，2026-12-13 实测产库 PGRST202；执行回执只报「#28\~#40 共 16 份」，未逐份点名，故不按已执行登记，待单独探测确认。
 - **执行期处置**：sql30 校验 `interviews.deleted_at` 不存在，改为只校验记录存在；sql32_a 附件过户原排在软删之后（0 命中、附件成孤儿），已挪到软删之前；sql40 守卫原查单参、实际二参签名，已改查二参；sql40 自检夹具在受限角色下写被拒，改在管理员上下文写夹具。另清理批次115 遗留 6 行测试夹具。
 
@@ -541,9 +583,9 @@ trashNode 等页面入口在提交前比对区块版本，stale 时直接报「�
 | 更新节奏 | 跟代码一起提交 | 跟补丁一起更新（每份 SQL 执行后回填） |
 | 冲突时 | 以本台账为准 | — |
 
-**互链状态**：手册文首已写明「字段级完整台账以云文档数据字典（`E1ZgdI3ZmodwWlxMpyUcsS5rnjg`）为准」，本节为反向入口；**本台账全文已同步落进仓库 `docs/DATA_DICTIONARY.md`（批288 · 2026-12-15），云文档与仓库文件互为镜像，改一处必须两处同写**。手册「二、接口手册」的 RPC 清单与本文第二节同源；手册「四、排错手册」的每条速查，对应本文第四节的一条红线全文。
+**互链状态**：手册文首已写明「字段级完整台账以云文档数据字典（`E1ZgdI3ZmodwWlxMpyUcsS5rnjg`）为准」，本节为反向入口；**本台账全文已同步落进仓库 `docs/DATA_DICTIONARY.md`（批288 · 2026-12-15），云文档与仓库文件互为镜像，改一处必须两处同写**。手册「5. 接口手册」的 RPC 清单与本文第二节同源；手册「8. 排错手册」的每条速查，对应本文第四节的一条红线全文；手册「3. 架构篇」「4.1 页面 × 模块对照」讲前端组织与改动落点，具体读/写路径回到本文 **§〇** 与 **§三**。
 
-**已登记的一处表述差异**：手册 SQL 台账把 #27 写作「关联三视图（`v_relations` 扩 `dimension`/`verdict`/`note_updated_at`）」，但 #27 原始脚本的对象是 `v_nodes` / `v_events` / `v_module_stats` 的**读权修复**，不改关联视图列；`v_relations` 的 `dimension` / `verdict` / `note_updated_at` 早在 3.9 基线视图里就有。**以本文第一节 #27 行为准**，手册该行建议下版修正。
+**原已登记的一处表述差异（批339 已消解）**：手册旧版 SQL 台账曾把 #27 写作「关联三视图（`v_relations` 扩 `dimension`/`verdict`/`note_updated_at`）」，与 #27 原始脚本（`v_nodes` / `v_events` / `v_module_stats` 的**读权修复**）不符。批339 手册重排后不再维护 SQL 台账行（补丁对象与版本一律以本文第一节为准），该行随重排删除，差异不再存在。
 
 ---
 
@@ -552,7 +594,7 @@ trashNode 等页面入口在提交前比对区块版本，stale 时直接报「�
 | 场景/主张 | 事实状态 | 数据风险与限制 | 置信度 | 核验方式 |
 |-|-|-|-|-|
 | #24 v2 / #25 / #26 v2 / #27 / #28 / #29 的对象清单、版本号、依赖闸 | 已核验事实 | 取自各补丁脚本头部与正文；仅代表脚本声明，不代表线上已执行到位 | 高 | 本次逐份下载原始脚本：`UFcOb7tQIoreF2xjvi3cx13InXe`(#26 v2)、`Dw65b06UCoWFATxQRLZcq3KUnoU`(#27)、`XvETb8Vfxo2ue2xdStrc1Uqjndd`(#28)、`MswHbJmfVowWtKxXPZfcTv5enEe`(#29)、`J4Yzbnc1Nonb6QxtcQJcMoLPnve`(#24 v2)、`LKJZb3lJuo1qgSxybRucAUfWn9d`(#25) |
-| 产库当前 `schema_version = 4.29`，#28→#47 全链已执行 | 已核验事实（执行侧回执 + QA 复验） | 4.27 及以前的版本值取自 2026-12-14 执行回执与 2026-12-15 #45 执行评论；#46（4.28）取自 13:09~13:10 执行回执、#47（4.29）取自批287 部署评论 7719435763611454406 的实查值；本次未再直接连库复探 `config.schema_version` | 中高 | 2026-12-14 执行回执；批258 交付评论；批278 关单（任务 7719349258553478407）；批287 部署评论；`config.schema_version` |
+| 产库当前 `schema_version`（台账最后记账 **#48 = 4.30**） | 待核验事实（执行侧回执已记，本批未连库复核） | 4.30 取自批307 执行回执（TR-941，2026-12-16 04:45 总调度直连 COMMIT）；本批 2026-12-16 用 publishable key 直连 `rpc/fn_stats` 回 401 / 42501，未取到线上读数；#48 的 `events.source_page` 列与 `v_events` 8 列形态亦未由本批复核 | 中高 | 执行回执 TR-941；`config.sql48_report`（含 `view_detail_strip_fix`）；复核方式：authenticated 会话调 `fn_stats` 读 `schemaVersion`、`select=source_page` 应 200 |
 | `fn_node_copy` `p_dry_run=true` 返回计划 JSON `{mode,dryRun,nodeCount,blockCount}`（真实节点 6/7）；`fn_material_delete` v2 两道守卫文案「请先解除全部关联」「确认串与资料名不一致」，二参空探 200 带 `already:true` | 已核验事实（执行回执 + QA 端到端复验） | 计划 JSON 的 6/7 来自一次真实节点实测，不代表所有节点规模；守卫文案取自批291 复验记录，复验为测试账号单账号、单轮端到端，未做并发与跨角色矩阵 | 高 | 批287 交付评论 7719429855086906377；批291 复验 6/6 PASS（TR-917）；探测码 P0001 / PGRST202 |
 | `fn_node_copy` 为 5 参、无 `p_expect_rev`；`fn_material_delete` 为二参 `(p_material, p_confirm)` | 已核验事实（产库只读复探） | 来自 BUG-266/267 的线上探测（空参 400 P0001、二参 null 200 `{already:true}`）；写路径未做全量回归 | 高 | 批278 交付评论 · 2026-12-15；探测码 PGRST202 / P0001 |
 | 基线 94 个可调函数 / 18 个视图 / 21 张表 | 待核验事实 | 这是 SQL #23 v2 之前的清点口径，本次未做 `pg_proc` / `information_schema` 全量盘点 | 中 | 原字典第二、八章清点；需一次线上目录盘点覆盖 |
@@ -569,3 +611,5 @@ trashNode 等页面入口在提交前比对区块版本，stale 时直接报「�
 **批次294 补记（2026-12-15，KM 增量更新）**：① 版本账目由 4.27 补到 **4.29**——#46（`fn_node_copy` 重写）13:09~13:10 执行记 4.27→4.28、#47（`fn_material_delete` v2）15:5x 执行记 4.28→4.29，两条均由总调度直连生产库执行并回读，当前**无待执行项**；② #47 的 v1→v2 差异是「有引用不硬拦」改为「存在 `material_links` 关联即 P0001 拦下」，二参签名不变，前端零改动（`mod-b112.js` 的 `probeMat` 二参空探 200+`already:true` 即按钮激活条件）；③ §3.1 `materials` 由 8 列补为 **9 列**，补录 `user_id uuid`（#39 归属印章列，此前字典漏记，批287 实查指认）；④ 本条目不连库复探，4.28 / 4.29 两个版本值分别取自 SQL #46 执行回执与批287 部署评论的实查回读。
 
 **批次236 补记**：① 4.24 取自 2026-12-14 执行回执，未在本次连库复探；② #30\~#40 的对象清单与返回体键名来自各 SQL 交付评论，未逐份重跑验证；③ `#28a`（`fn_material_update`）执行状态未见于回执，按待核验处理；④ #31 的 status 值域在批次114 待录稿（pending / resolved）与 SQL 交付（pending / assigned / dismissed）之间有出入，字典按 SQL 交付登记。
+
+**批次339 补记（2026-12-16，手册重排同步落档）**：① 新增 **§〇「按业务问题找路径」**——16 条高频问题的「读哪个 v_* / 写哪个 fn_* / 动哪几张表」+ 表-视图-RPC 三角关系四条规矩，与手册「7. 数据字典速查」互为入口；② 版本账目由 4.29 补到 **4.30**（#48，TR-941，2026-12-16 04:45 执行），本节为**唯一记账处**，手册已改为「引用不抄值」；③ 手册章节重排为 1\~10，§五 交叉引用同步改为新章号（架构篇=3、页面×模块=4.1、接口手册=5、字典速查=7、排错手册=8）；④ 本批只改文档，未连库复探：4.30 与 #48 的库侧形态以 TR-941 与 `config.sql48_report` 为证，复核动作已写进风险表。
