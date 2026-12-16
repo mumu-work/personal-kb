@@ -4,11 +4,12 @@
          再点无弹窗/无提示；跑 ZF_MOD.api.render() 全量重渲染才恢复。
    根因：zoRelHookInit 的 30ms setTimeout 只调 renderRelations（重克隆模板行 = disabled + 待接入），
          未像 renderAll 那样补 b13Fix（唯一会重新启用并打 data-zo-* 的函数）。
-   修复：zoRelHookInit 的 30ms 回调在 renderRelations() 后补 b13Fix()。
+   修复：①zoRelHookInit 的 30ms 回调在 renderRelations() 后补 b13Fix()；
+         ②renderRelations 渲染待连接行时直接挂好可用态（data-zo-* + enabled），根除坏态行。
 
-   夹具策略（重要）：产库 fn_node_create 不可用（schema cache 报错，属批外发现），
-   因此本探针**不新建节点**——直接复用库里已有的两个活跃节点（src / tgt）作为
-   「待连接」+「一键激活」的目标对，写一条待连接后走真实点击链路，结束即造即清。
+   夹具策略：产库造夹具不新建节点（新建节点只有软删接口，会留回收站残留）——
+   直接复用库里已有的两个活跃节点（src / tgt）作为「待连接」+「一键激活」的目标对，
+   写一条待连接后走真实点击链路，结束即造即清（关联 + 待连接双删，残留 0）。
 
    覆盖：
      T0 导航前基线：renderAll 路径下待连接行按钮 enabled 且 data-zo-* 有值
@@ -74,10 +75,12 @@ function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
   /* ---------- 步骤0：先清掉上一轮遗留的诊断夹具 ---------- */
   const stale = await p.evaluate(async (title) => {
     const A = window.ZF_API;
-    const res = { deleted: 0, errors: [] };
+    const res = { found: 0, deleted: 0, errors: [] };
     try {
       const ls = await A.links();
-      for (const l of (ls || []).filter(x => x.target_text === title)) {
+      const hit = (ls || []).filter(x => x.target_text === title);
+      res.found = hit.length;
+      for (const l of hit) {
         try { await A.linkDelete({ from: l.from_node, targetText: l.target_text, type: l.type }); res.deleted++; }
         catch (e) { res.errors.push('stale:' + String((e && e.message) || e).slice(0, 160)); }
       }
@@ -85,7 +88,9 @@ function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
     return res;
   }, STALE_TITLE);
   console.log('遗留诊断夹具清理:', JSON.stringify(stale));
-  check('T6a', '上一轮遗留的诊断待连接「' + STALE_TITLE + '」已清理', stale.deleted > 0 && stale.errors.length === 0, JSON.stringify(stale));
+  check('T6a', '上一轮遗留的诊断待连接「' + STALE_TITLE + '」残留为 0（found=0 或已清掉，errors 为空）',
+    stale.errors.length === 0 && (stale.found === 0 || stale.deleted === stale.found),
+    JSON.stringify(stale));
 
   /* ---------- 步骤1：选夹具对（复用已有活跃节点，不新建） ---------- */
   const pick = await p.evaluate(() => {
