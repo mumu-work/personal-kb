@@ -308,6 +308,12 @@
       A = api;
       /* 打开入口包装：init 先试一次（ZF_M6 此时尚未就位属预期），后续 render/激活自愈重包 */
       wrapOpeners();
+      /* 批次三四四（CP1 / BUG-278）：mod-project.js 在本模块之后执行，它建好 window.ZF_M6 后广播
+         zf:m6-ready —— boot 最后一轮 render 早于那次执行，只靠 ZM.on('render') 补包会永远错过。
+         收到广播立刻补包（wrapOpeners 幂等：已有 __zfb302 标记则跳过）。 */
+      document.addEventListener('zf:m6-ready', function () {
+        try { wrapOpeners(); } catch (e) { console.error('[mod-b302] zf:m6-ready 补包失败', e); }
+      });
       ZM.on('render', function () {
         var pg = q('#page-dashboard');
         wrapOpeners();

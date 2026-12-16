@@ -1519,5 +1519,14 @@
     _handleAct: handleAct
   };
 
+  /* 批次三四四（CP1 / BUG-278 线上仍复现的补修）：门面就绪广播。
+     mod-b302 靠 ZM.on('render') 自愈补包（wrapOpeners），但本模块脚本在 b302 之后才执行
+     （ZF_MOD_FILES 顺序），而 boot 最后一轮 renderAll 早于本文件执行——于是 b302 的补包窗口已过，
+     window.ZF_M6.openDetail 永远没被包上 __zfb302，真实点击走 openDetailViaFacade 时
+     等于直调私有 openDetail，project_open 事件不落库、「最近打开」不置首（BUG-278 原症状）。
+     此处广播 zf:m6-ready：b302 先执行时其 init 的 wrapOpeners 可先行包上，本文件后执行时
+     由 b302 的 zf:m6-ready 监听补包——两种加载顺序都覆盖。 */
+  try { document.dispatchEvent(new CustomEvent('zf:m6-ready')); } catch (e) {}
+
   init();
 })();
