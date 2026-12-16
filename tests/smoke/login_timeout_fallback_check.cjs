@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-/* tests/smoke/bug257.cjs — BUG-257（登录/请求层无超时兜底，平台抖动时静默卡死）专项冒烟
+/* [测什么] 登录/请求层超时兜底（18s ZF_TIMEOUT / 合成挂死 22s 内 lockError+busy 复位 / 慢 10s 504 不误触发 / 真实登录回归）
+ * [只读吗] 只读，零写入（拦截只发生在页内 fetch 层；真实登录为既有账号正常会话）｜[什么时候跑] sb.js 超时/刷新、登录流程、请求层改动后
+ * [失败看哪里] docs/QA_HANDBOOK.md §十二-1（专项脚本口径）；缺陷表 BUG-257
+ *
+ * tests/smoke/login_timeout_fallback_check.cjs — BUG-257（登录/请求层无超时兜底，平台抖动时静默卡死）专项冒烟
  *
  * 断言目标（批次265 修复口径）：
  *  1) 探针：window.SB.TIMEOUT_MS 存在且落在 15000~20000（可调常量 18s）；
@@ -14,7 +18,7 @@
  *     [BLOCKED] 不计 FAIL（派单口径：真实登录不通如实记录，不死等）。
  *
  * 只读边界：拦截仅发生在页内 fetch 层，不写库；真实登录为既有账号正常会话。
- * 用法：node tests/smoke/bug257.cjs
+ * 用法：node tests/smoke/login_timeout_fallback_check.cjs
  * 环境变量：SMOKE_BASE / SMOKE_EMAIL / SMOKE_PASSWORD / SMOKE_CHROME（默认同 smoke.cjs）
  */
 'use strict';

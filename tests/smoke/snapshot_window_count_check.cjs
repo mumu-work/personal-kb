@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-/* tests/smoke/bug239.cjs — BUG-239（M5 快照窗口挤出计数异常）专项冒烟（零配置、只读）
+/* [测什么] M5 快照窗口计数与满窗挤出（chips 恒等式 / 满窗新增 1 条自动 −1 / 窗口口径提示两态）
+ * [只读吗] 只读，零写入（满窗仅替换 #snapshotList 的内存 DOM，不点保存/删除/清理）｜[什么时候跑] M5 快照窗口计数、chips、窗口提示相关改动后；批次收工复核
+ * [失败看哪里] docs/QA_HANDBOOK.md §十二-1（门禁口径）、§十四-2（满 50 对账口径）；工作流 Base 缺陷表 BUG-239
+ *
+ * tests/smoke/snapshot_window_count_check.cjs — BUG-239（M5 快照窗口挤出计数异常）专项冒烟（零配置、只读）
  *
  * 断言目标（批次235 修复口径）：
  *  1) api.versions(null,50) 恒回 50 条（旧 fn_version_list off-by-one 回 49 条，前端 +1 取数兜底）；
@@ -8,7 +12,7 @@
  *  4) 窗口口径提示（#zfB103Win）在 loaded=49/50 两态都保持「本窗口…」文案，不退回「共 49 条」。
  *
  * 只读边界：不点保存/删除/清理，不写库。合成窗口仅替换 #snapshotList 的内存 DOM（页面随后即关闭）。
- * 用法：node tests/smoke/bug239.cjs
+ * 用法：node tests/smoke/snapshot_window_count_check.cjs
  * 环境变量：SMOKE_BASE / SMOKE_EMAIL / SMOKE_PASSWORD / SMOKE_CHROME（默认同 smoke.cjs）
  */
 'use strict';

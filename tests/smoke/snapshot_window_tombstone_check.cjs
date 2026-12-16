@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-/* tests/smoke/bug241.cjs — BUG-241（M5 快照窗口被墓碑占位）专项冒烟（零配置、只读）
+/* [测什么] M5 快照窗口墓碑回填（p_limit = n+1+tombstoned 放大系数 / 窗口回满 50 / 缺 SQL #35 与 401 降级）
+ * [只读吗] 只读，零写入（4)~6) 仅临时替换页内 window.SB.rpc 仿真，结束前还原）｜[什么时候跑] 快照删除、墓碑、窗口回填或 fn_version_retention_get 相关改动后
+ * [失败看哪里] docs/QA_HANDBOOK.md §十二-1、§十四-4（tombstones 计入 p_limit 的失败判据）；缺陷表 BUG-241
+ *
+ * tests/smoke/snapshot_window_tombstone_check.cjs — BUG-241（M5 快照窗口被墓碑占位）专项冒烟（零配置、只读）
  *
  * 断言的修复口径（批次242）：api.js versions() 按 fn_version_retention_get 的 tombstoned 动态放大
  * p_limit（n+1+tombstones）后本地 slice(0,n)，替代批235 的固定 n+1。
@@ -13,7 +17,7 @@
  *
  * 只读边界：不点保存/删除/清理，不写库；4)/5)/6) 只临时替换页内 window.SB.rpc（脚本结束前还原，
  * 页面随后关闭），不落任何数据。真实取数断言（1~3）不拦截、不改写响应。
- * 用法：node tests/smoke/bug241.cjs
+ * 用法：node tests/smoke/snapshot_window_tombstone_check.cjs
  * 环境变量：SMOKE_BASE / SMOKE_EMAIL / SMOKE_PASSWORD / SMOKE_CHROME（默认同 smoke.cjs）
  */
 'use strict';

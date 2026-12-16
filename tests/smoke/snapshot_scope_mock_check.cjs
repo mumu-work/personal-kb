@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-/* tests/smoke/bug246.cjs — BUG-246 专项冒烟（批次244：BUG-218 回退——模块页「存快照」不再自动打标）
+/* [测什么] M5 快照归属打标（模块页存快照发 fn_version_scope / b103 缺席窗口复现 / 里程碑·自动快照·双重闸零打标）
+ * [只读吗] 只读，零写入（全程本机 mock RPC，不碰产库、不打线上站；支持 B246_NO_B103 确定性红绿双控）｜[什么时候跑] 快照归属打标、模块装载链、api.js createVersion 改动后（可离线跑）
+ * [失败看哪里] docs/QA_HANDBOOK.md §十二-3、§十四-2（快照口径）；缺陷表 BUG-246（BUG-218 回退）/ DEV_HANDBOOK 四·缺陷模式第 19 条
+ *
+ * tests/smoke/snapshot_scope_mock_check.cjs — BUG-246 专项冒烟（批次244：BUG-218 回退——模块页「存快照」不再自动打标）
  *
  * 缺陷机理（批次243 QA 实测；本站点线上复现见交付评论）：
  *   自动归属打标原本只装在 mod-b103 的 wrapCreateVersion 里，而 b103 是 ZF_MOD_FILES 第 38 位；
@@ -25,10 +29,10 @@
  *
  * 零写入：全程走本机 mock RPC（不碰产库）。
  * 用法：
- *   node tests/smoke/bug246.cjs                # b103 正常装载
- *   B246_NO_B103=1 node tests/smoke/bug246.cjs # b103 缺席（复现装载窗口）
+ *   node tests/smoke/snapshot_scope_mock_check.cjs                # b103 正常装载
+ *   B246_NO_B103=1 node tests/smoke/snapshot_scope_mock_check.cjs # b103 缺席（复现装载窗口）
  * 红控：
- *   SMOKE_DIST=../dist_b246_pre B246_NO_B103=1 node tests/smoke/bug246.cjs   # 修复前 → U1/U2 红
+ *   SMOKE_DIST=../dist_b246_pre B246_NO_B103=1 node tests/smoke/snapshot_scope_mock_check.cjs   # 修复前 → U1/U2 红
  */
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');

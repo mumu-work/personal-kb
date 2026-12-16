@@ -1,0 +1,50 @@
+# tests/smoke — 只读冒烟目录索引
+
+**这个目录是什么**：`personal-kb` 线上只读冒烟脚本集合。这里的脚本回答「页面能开、核心区块渲染、关键按钮存在、无未捕获异常」，是每批开工/收工的门槛，不是功能验收；功能正确性仍按 `docs/QA_HANDBOOK.md` 各模块路径实测。
+
+**怎么命名**：文件名直接写「测什么」，不看脚本内容也能判断用途；**缺陷号只作溯源字段**，保留在索引表「前身缺陷号」列和脚本头部注释里，不再用来命名文件。
+
+**读写口径**：本目录默认只读。个别脚本含真实写入（或已因写入移出本目录），以本表「只读/写入」列**逐脚本标注**为准——不要再把「tests/smoke 全目录只读」当口径；判断某脚本会不会写库，只信这一列和脚本头部的 `[只读吗]` 行。
+
+**新建脚本的规矩**：头部按统一信息块写 3 行（`[测什么]` / `[只读吗]｜[什么时候跑]` / `[失败看哪里]`），并在本表登记一行，缺一不可。
+
+## 索引表
+
+| 脚本名 | 测什么模块 | 只读/写入 | 什么时候跑 | 失败看哪里 | 前身缺陷号 |
+|---|---|---|---|---|---|
+| `smoke.cjs` | 登录+九模块 44 条门禁（登录/仪表盘/M1M2/M3/M5/M7/M8/M9/搜索/回收站/全局守卫） | 只读（唯一副作用为 app 固有 `node_open` 遥测） | 每批开工/收工各一轮 | QA 手册 §十二-3（读输出）、§十二-4（RPC 白名单）、§十四 | — |
+| `snapshot_window_count_check.cjs` | M5 快照窗口计数与满窗挤出（chips 恒等式、满窗新增 1 条自动 −1、窗口口径提示两态） | 只读（满窗仅替换 `#snapshotList` 内存 DOM） | M5 窗口计数/chips/窗口提示改动后；批次收工复核 | QA 手册 §十二-1、§十四-2（满 50 对账）；缺陷表 BUG-239 | BUG-239 |
+| `snapshot_window_tombstone_check.cjs` | M5 快照窗口墓碑回填（`p_limit = n+1+tombstoned`、窗口回满 50、缺 SQL #35 / 401 降级） | 只读（页内 `window.SB.rpc` 临时仿真，结束还原） | 快照删除/墓碑/窗口回填、`fn_version_retention_get` 改动后 | QA 手册 §十二-1、§十四-4（tombstone 计入 `p_limit` 的判据）；缺陷表 BUG-241 | BUG-241 |
+| `snapshot_scope_mock_check.cjs` | M5 快照归属打标（模块页存快照发 `fn_version_scope`、b103 缺席窗口确定性复现、里程碑/自动快照/双重闸零打标） | 只读（全程本机 mock，不碰产库、不打线上站；`B246_NO_B103=1` 支持红绿双控） | 快照归属打标、模块装载链、`app/api.js createVersion` 改动后（可离线跑） | QA 手册 §十二-3、§十四-2；缺陷表 BUG-246（BUG-218 回退）；DEV 手册 缺陷模式第 19 条 | BUG-246 |
+| `login_timeout_fallback_check.cjs` | 登录/请求层超时兜底（18s `ZF_TIMEOUT`、合成挂死 22s 内 lockError+busy 复位、慢 10s 504 不误触发、真实登录回归） | 只读（拦截只在页内 fetch 层；真实登录为既有账号正常会话） | `sb.js` 超时/刷新、登录流程、请求层改动后 | QA 手册 §十二-1；缺陷表 BUG-257 | BUG-257 |
+
+## 已移出本目录的写入型脚本
+
+| 脚本名 | 测什么模块 | 只读/写入 | 什么时候跑 | 失败看哪里 | 前身缺陷号 |
+|---|---|---|---|---|---|
+| `../interactive/snapshot_save_button_check.cjs` | M5「保存进度快照」按钮复位（三入口共用处理器；成功/连点/失败/超时四分支复位；落库后 toast 版本号对账） | **写入**：真实写 1 条快照（其余分支桩化零写入） | 保存快照按钮、`zoSaveSnapshot`/`snapBusySet` 复位逻辑改动后 | QA 手册 §十二-3、§十四-5；缺陷表 BUG-242 | BUG-242 |
+
+> 移出原因：该脚本第 6 项断言会真实写入 1 条快照到产库，不配待在宣称「只读」的冒烟目录；放在 `tests/interactive/` 下，避免被当成只读门禁脚本在收工时无脑全跑。
+
+## 怎么跑
+
+```bash
+node tests/smoke/smoke.cjs                 # 门禁主脚本（44 条只读检查）
+node tests/smoke/snapshot_window_count_check.cjs
+node tests/smoke/snapshot_window_tombstone_check.cjs
+node tests/smoke/snapshot_scope_mock_check.cjs
+node tests/smoke/login_timeout_fallback_check.cjs
+node tests/interactive/snapshot_save_button_check.cjs   # 写入型，确认可写再跑
+```
+
+- 依赖：仓库零依赖；脚本自动探测运行环境的 `puppeteer-core`/`puppeteer`，chromium 默认 `/usr/bin/chromium-browser`。
+- 环境变量（均有默认值）：`SMOKE_BASE`（站点，默认线上站）、`SMOKE_EMAIL` / `SMOKE_PASSWORD`（测试账号）、`SMOKE_CHROME`（浏览器路径）。
+- 沙箱出口若封锁「携带有效 Supabase publishable key 的流量」，线上登录类脚本会跑不动（症状与判别见 `docs/DEV_HANDBOOK.md` 四·环境坑条），读输出时按 BLOCKED 记录，不要反复硬试。
+- `snapshot_scope_mock_check.cjs` 全程本机 mock，不依赖线上登录，出口受限时优先用它做回归。
+
+## 怎么读输出
+
+- 每条检查一行：`[PASS|FAIL] <模块>-<序号> <名称> | <失败时的证据摘要>`。
+- 主脚本 `smoke.cjs` 末尾三段：`console.error` 摘要（信息性，探针 404 会出现在此，不代表失败）、未捕获异常（`pageerror`，必须为空）、总结行 `SMOKE ALL PASS (N checks)` 或 `SMOKE FAILS: n/N`。
+- 失败即非零退出（任一 FAIL → `exit 1`），可直接挂批次门禁。
+- FAIL 排查顺序：先看证据摘要里的选择器/计数 → 对照 QA 手册该模块「已知坑」判是判据问题还是真缺陷 → 真缺陷进缺陷表，判据问题修脚本并注明批次。

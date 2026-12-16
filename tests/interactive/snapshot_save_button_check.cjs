@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-/* tests/smoke/bug242.cjs — BUG-242（M5 快照「保存进度快照」按钮首次保存后卡死 disabled+aria-busy）专项冒烟
+/* [测什么] M5「保存进度快照」按钮复位（三入口共用处理器 / 成功·连点·失败·超时四分支复位 / 落库后 toast 版本号对账）
+ * [只读吗] 写入，真实写 1 条快照（2)~5) 桩化 window.ZF_API.createVersion 零写入，仅 6) 真写 1 条）｜[什么时候跑] 保存快照按钮、zoSaveSnapshot/snapBusySet 复位逻辑改动后（写入型，已移至 tests/interactive/，不进只读冒烟门禁）
+ * [失败看哪里] docs/QA_HANDBOOK.md §十二-3（怎么读输出）、§十四-5（加载期/写后口径）；缺陷表 BUG-242（含 BUG-218 打标回退条目）
+ *
+ * tests/interactive/snapshot_save_button_check.cjs — BUG-242（M5 快照「保存进度快照」按钮首次保存后卡死 disabled+aria-busy）专项冒烟
  *
  * 断言的修复口径（批次244）：
  *  1) 入口盘点：三个 [data-save-snapshot]（#page-module / #page-knowledge / #page-snapshots）共用
@@ -16,7 +20,7 @@
  *
  * 写入边界：2)~5) 把 window.ZF_API.createVersion 临时替换为桩（零写入，结束前还原），
  *           只有 6) 真写 1 条快照（换来端到端证据；QA 既有副作用数据 76eeda59 等不动）。
- * 用法：node tests/smoke/bug242.cjs
+ * 用法：node tests/interactive/snapshot_save_button_check.cjs
  * 环境变量：SMOKE_BASE / SMOKE_EMAIL / SMOKE_PASSWORD / SMOKE_CHROME（默认同 smoke.cjs）
  */
 'use strict';
