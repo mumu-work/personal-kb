@@ -101,6 +101,17 @@ async function navTo(p, route, pageId) {
   return true;
 }
 
+/* 轮询等待条件成立（替代固定 sleep：线上数据/模块加载时延波动大，固定等待会误判） */
+async function waitFor(p, fn, timeout, label) {
+  try {
+    await p.waitForFunction(fn, { timeout: timeout, polling: 250 });
+    return true;
+  } catch (e) {
+    info('WAIT', label || '条件未满足', 'timeout=' + timeout + 'ms');
+    return false;
+  }
+}
+
 (async () => {
   const puppeteer = loadPuppeteer();
   const browser = await puppeteer.launch({
@@ -147,7 +158,8 @@ async function navTo(p, route, pageId) {
           inp.value = t;
           inp.dispatchEvent(new Event('input', { bubbles: true }));
         }, term);
-        await sleep(4000);
+        await waitFor(p, () => document.querySelectorAll('#searchResults .search-result:not([data-zf-tpl])').length > 0,
+          60000, 'CP1 搜索结果渲染');
         const rows = await p.evaluate(() => {
           const res = [];
           document.querySelectorAll('#searchResults .search-result').forEach(el => {
@@ -180,7 +192,10 @@ async function navTo(p, route, pageId) {
         const btn = document.querySelector('#page-snapshots .subnav-btn[data-tab-target="events"]');
         if (btn) btn.click();
       });
-      await sleep(3500);
+      await waitFor(p, () => {
+        const c = document.querySelector('#zfFlowCount');
+        return !!(c && c.textContent.trim());
+      }, 60000, 'CP2 事件流水面板读数就绪');
       const st = await p.evaluate(() => {
         const cnt = document.querySelector('#zfFlowCount');
         const empty = document.querySelector('#zfFlowEmpty');
@@ -213,7 +228,9 @@ async function navTo(p, route, pageId) {
     /* ---------- CP3 BUG-293：全库体检条带计数可点开明细 ---------- */
     {
       const navOk = await navTo(p, 'dashboard', '#page-dashboard');
-      await sleep(2500);
+      /* 等体检条带被 mod-b352 重铺成 chip（模块脚本加载有抖动，最多等 120s） */
+      await waitFor(p, () => document.querySelectorAll('#page-dashboard .coverage-strip [data-zf-b352-act="open"]').length >= 7,
+        120000, 'CP3 体检条带 chip 渲染');
       const cov = await p.evaluate(() => {
         const sc = document.querySelector('#page-dashboard .coverage-strip');
         if (!sc) return null;
@@ -236,7 +253,7 @@ async function navTo(p, route, pageId) {
           el.click();
           return { clicked: true, act: el.getAttribute('data-zf-b352-act'), key: el.getAttribute('data-zf-b352-key'), label: el.textContent.trim() };
         });
-        await sleep(1500);
+        await waitFor(p, () => !!document.querySelector('.zfmod-backdrop'), 15000, 'CP3 明细弹层打开');
         const modal = await p.evaluate(() => {
           const m = document.querySelector('.zfmod-backdrop');
           if (!m) return null;
@@ -260,7 +277,10 @@ async function navTo(p, route, pageId) {
             it.click();
             return { clicked: true, key: it.getAttribute('data-zf-b352-key') };
           });
-          await sleep(2500);
+          await waitFor(p, () => {
+            const ids = Array.prototype.slice.call(document.querySelectorAll('.page.active')).map(e => e.id).join(',');
+            return !document.querySelector('.zfmod-backdrop') && ids && !/dashboard/.test(ids);
+          }, 25000, 'CP3 条目点击后跳转');
           const after = await p.evaluate(() => ({
             active: Array.prototype.slice.call(document.querySelectorAll('.page.active')).map(e => e.id).join(','),
             hash: location.hash,
@@ -373,7 +393,8 @@ async function navTo(p, route, pageId) {
         await login(p);
       }
       const navOk = await navTo(p, 'projects', '#page-projects');
-      await sleep(1500);
+      await waitFor(p, () => document.querySelectorAll('#page-projects .zf-m6-row[data-zf-m6-open]').length > 0,
+        90000, 'CP5 第' + round + '次冷启动项目列表渲染');
       const rowInfo = await p.evaluate(() => {
         const rows = document.querySelectorAll('#page-projects .zf-m6-row[data-zf-m6-open]');
         if (!rows.length) return { n: 0 };
@@ -395,10 +416,18 @@ async function navTo(p, route, pageId) {
         await p.waitForFunction(() => {
           const el = document.querySelector('#zfM6Detail');
           return !!(el && el.querySelectorAll('.zf-m6-sec').length);
-        }, { timeout: 60000 });
+        }, { timeout: 90000 });
         opened = true;
       } catch (e) { opened = false; }
-      await sleep(6000);
+      /* 等「关键产出物」母区与产出物区（探测中占位 or 逐条追踪）就位——不再用固定 sleep 判成败 */
+      const hasDelivSec = await waitFor(p, () => {
+        const host = document.querySelector('#zfM6Detail');
+        const hasTarget = !!(host && Array.prototype.slice.call(host.querySelectorAll('.zf-m6-sec h3'))
+          .some(h => /关键产出物/.test(h.textContent)));
+        const hasRegion = !!(document.querySelector('#zfM6xDelivSecDb') || document.querySelector('#zfM6xDelivSec'));
+        return hasTarget && hasRegion;
+      }, 90000, 'CP5 第' + round + '次冷启动产出物区就位');
+      await sleep(1500);
       const res = await p.evaluate(() => {
         const db = document.querySelector('#zfM6xDelivSecDb');
         const prev = document.querySelector('#zfM6xDelivSec');
@@ -415,7 +444,7 @@ async function navTo(p, route, pageId) {
           probe: probe
         };
       });
-      info('CP5', '第' + round + '次冷启动读数', JSON.stringify({ opened, res }));
+      info('CP5', '第' + round + '次冷启动读数', JSON.stringify({ opened, hasDelivSec, res }));
       ok('CP5', '第' + round + '次冷启动：项目详情已打开（用例前提）', opened === true, 'opened=' + opened);
       ok('CP5', '第' + round + '次冷启动：DOM 全程未出现「SQL #30」陈旧文案', res.staleCount === 0,
         'stale=' + JSON.stringify(res.staleSample));
@@ -446,12 +475,27 @@ async function navTo(p, route, pageId) {
       await installStaleWatcher(p);
       await login(p);
       const navOk = await navTo(p, 'projects', '#page-projects');
+      /* 等项目行渲染（探测请求被延迟 45s 时，列表请求同样会慢，必须等而不是固定 sleep） */
+      await waitFor(p, () => document.querySelectorAll('#page-projects .zf-m6-row[data-zf-m6-open]').length > 0,
+        90000, 'CP5b 项目列表渲染');
       const rowN = await p.evaluate(() => document.querySelectorAll('#page-projects .zf-m6-row[data-zf-m6-open]').length);
       await p.evaluate(() => {
         const r = document.querySelector('#page-projects .zf-m6-row[data-zf-m6-open]');
         if (r) r.click();
       });
-      await sleep(9000);
+      /* 竞态窗口：探测 RPC 被延迟 45s，产出物区应落「探测中」占位（不得落陈旧预展） */
+      await waitFor(p, () => {
+        const host = document.querySelector('#zfM6Detail');
+        const hasTarget = !!(host && Array.prototype.slice.call(host.querySelectorAll('.zf-m6-sec h3'))
+          .some(h => /关键产出物/.test(h.textContent)));
+        const pending = (function () {
+          const el = document.querySelector('#zfM6xDelivSec');
+          return !!(el && (el.getAttribute('data-zf-m6x-state') === 'probing' || /探测中/.test(el.textContent)));
+        })();
+        const dbMode = !!document.querySelector('#zfM6xDelivSecDb');
+        return hasTarget && (pending || dbMode);
+      }, 60000, 'CP5b 竞态窗口产出物区就位');
+      await sleep(1000);
       const race = await p.evaluate(() => ({
         stale: (window.__B352_STALE || []).length,
         staleSample: (window.__B352_STALE || []).slice(0, 2),
@@ -480,7 +524,8 @@ async function navTo(p, route, pageId) {
         inp.focus(); inp.value = '一'; inp.dispatchEvent(new Event('input', { bubbles: true }));
         return '一';
       });
-      await sleep(4000);
+      await waitFor(p, () => document.querySelectorAll('#searchResults .search-result:not([data-zf-tpl])').length > 0,
+        60000, 'CP6 搜索结果渲染');
       const jumpRes = await p.evaluate(() => {
         const rows = document.querySelectorAll('#searchResults .search-result:not([data-zf-tpl])');
         if (!rows.length) return { n: 0 };

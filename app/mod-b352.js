@@ -33,11 +33,46 @@
   function q(s, r) { return (r || document).querySelector(s); }
   function qa(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
   function D() { return (ZM.api && ZM.api.D) || {}; }
-  function esc(s) { return U.esc ? U.esc(s) : String(s == null ? '' : s); }
+  function esc(s) {
+    if (U && typeof U.esc === 'function') return U.esc(s);
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* ---------- 兜底：基座 mod-core 未就绪时自建最小弹层（DOM 形状与基座一致） ----------
+     背景：ZM.u 由 app/mod-core.js 创建（`var U = ZM.u = {}`），app.js 基座不带 u。
+     实测存在模块脚本加载挂起（17/58 未就绪）的情况——一旦 mod-core 未就绪，
+     U.openModal / U.style 均不存在，BUG-293 的「计数→明细清单→跳转」链路会整条断掉。
+     故本模块自带同构兜底：同样的 .zfmod-backdrop/.zfmod-modal/.zfmod-body 结构与配色，
+     基座在位时完全走基座（不改既有行为），不在位时才用兜底。 */
+  function hasBaseModal() { return !!(U && typeof U.openModal === 'function'); }
+  function localStyle(id, css) {
+    var el = document.getElementById(id);
+    if (!el) {
+      el = document.createElement('style');
+      el.id = id;
+      (document.head || document.documentElement).appendChild(el);
+    }
+    el.textContent = css;
+  }
+  function localOpenModal(id, title, bodyHtml) {
+    var old = document.getElementById(id);
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var wrap = document.createElement('div');
+    wrap.className = 'zfmod-backdrop';
+    wrap.id = id;
+    wrap.innerHTML = '<div class="zfmod-modal" role="dialog" aria-modal="true" aria-labelledby="' + esc(id) + '-t">'
+      + '<div class="zfmod-head"><h2 id="' + esc(id) + '-t">' + esc(title) + '</h2>'
+      + '<button type="button" class="zfmod-x" data-zf-b352-act="close" aria-label="关闭">×</button></div>'
+      + '<div class="zfmod-body">' + (bodyHtml || '') + '</div></div>';
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) closeModal(); });
+    (document.body || document.documentElement).appendChild(wrap);
+    return wrap;
+  }
 
   /* ==================== BUG-294：布局钳制（CSS 注入，index.html 冻结不动） ==================== */
   function injectStyle() {
-    U.style('zfB352Style',
+    var css =
       /* 体检条带：chip 化后的可点计数（保持在原 span 内，不改条带自身的 flex 结构） */
       '.zf352-wrap{line-height:2;word-break:break-word}'
       + '.zf352-chip{display:inline-block;vertical-align:baseline;margin:0 1px;padding:1px 7px;'
@@ -62,7 +97,18 @@
       + '#page-snapshots .snapshot-layout{min-width:0}'
       + '#page-snapshots .snapshot-layout>*{min-width:0;max-width:100%}'
       /* BUG-294 ②：1440 右栏 325.6px → 钳到 320px（≤1080 的单列规则不覆盖） */
-      + '@media (min-width:1081px){.module-home-grid{grid-template-columns:minmax(0,1fr) 320px}}');
+      + '@media (min-width:1081px){.module-home-grid{grid-template-columns:minmax(0,1fr) 320px}}';
+    /* 兜底弹层样式：仅当基座 mod-core 未就绪（无 U.openModal）时随附，DOM 形状与基座一致 */
+    if (!hasBaseModal()) {
+      css += '.zfmod-backdrop{position:fixed;inset:0;z-index:80;background:rgba(15,23,42,.34);display:flex;justify-content:flex-end}'
+        + '.zfmod-modal{background:var(--surface,#fff);width:min(560px,100%);height:100%;overflow:auto;display:flex;flex-direction:column}'
+        + '.zfmod-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line,#e5e7eb)}'
+        + '.zfmod-head h2{margin:0;font-size:15px;flex:1}'
+        + '.zfmod-x{margin-left:auto;cursor:pointer;border:0;background:transparent;font-size:20px;line-height:1;color:var(--muted,#7b8781)}'
+        + '.zfmod-body{padding:16px 18px 22px;display:flex;flex-direction:column;gap:12px}';
+    }
+    if (typeof U.style === 'function') U.style('zfB352Style', css);
+    else localStyle('zfB352Style', css);
   }
 
   /* ==================== BUG-293：体检条带分组计数可点开明细 ==================== */
@@ -159,12 +205,19 @@
           + '</button>';
       }).join('') + '</div>';
     }
-    U.openModal('zfB352Detail', TITLE[key] || '明细', body);
+    U.openModal ? U.openModal('zfB352Detail', TITLE[key] || '明细', body)
+      : localOpenModal('zfB352Detail', TITLE[key] || '明细', body);
   }
 
   /* ---------- 跳转 ---------- */
   function toast(msg) { try { ZM.api.toast(msg); } catch (e) {} }
-  function closeModal() { try { U.close('zfB352Detail'); } catch (e) {} }
+  function closeModal() {
+    try {
+      if (typeof U.close === 'function') { U.close('zfB352Detail'); return; }
+      var el = document.getElementById('zfB352Detail');
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    } catch (e) {}
+  }
   function jump(it) {
     if (!it) return;
     if (it.kind === 'node') {
@@ -192,12 +245,17 @@
     }
   }
 
-  /* ---------- 条带重铺（幂等：标记在元素 dataset 上，innerHTML 覆写不影响） ---------- */
+  /* ---------- 条带重铺（幂等判据见 paintStrip 内注释：标记在位 且 chip 仍在 DOM） ---------- */
   var MARK = 'zfB352';
   function paintStrip() {
     var sc = q('#page-dashboard .coverage-strip');
     if (!sc) return;
-    if (sc.dataset.zfB352 === '1') return;
+    /* 幂等判据＝「标记在位 且 当前 DOM 仍是 chip 结构」。
+       不能只看标记：app.js 的 zoCov() 是对同一元素原地 innerHTML 覆写，
+       覆写后标记仍在（dataset 不随 innerHTML 重建）但 chip 已被抹掉——
+       只看标记会漏掉这次覆写，计数就退回纯文本（BUG-293 复发）。
+       以 chip 是否仍在 DOM 为准 → 覆写后由 MutationObserver 立即重铺，自愈且不自激。 */
+    if (sc.dataset.zfB352 === '1' && sc.querySelector('[data-zf-b352-act="open"]')) return;
     var c = counts();
     var html = stripHtml(c);
     if (sc.innerHTML !== html) sc.innerHTML = html;
@@ -217,20 +275,45 @@
     paintStrip();
   }
 
+  /* ---------- 动作分发（本地 capture 委派，自带 data-zf-b352-act 属性约定） ----------
+     批352 自查更正：曾用 U.onAct('b352', …) 搭配 data-zf-b352-act，
+     但基座 U.onAct(ns,fn) 匹配的是 [data-<ns>-act]（即 data-b352-act），
+     属性名对不上 → 计数 chip 渲染正常、点击无反应（线上实测 modal=null）。
+     故改为本模块自带 capture 委派 + data-zf-b352-act（与 mod-m6x 的 data-zf-m6x-act 同约定），
+     不依赖基座 onAct 是否已就绪（mod-core 晚注册也不会失效）。 */
+  function onAct(e) {
+    var t = e.target;
+    var el = t && t.closest ? t.closest('[data-zf-b352-act]') : null;
+    if (!el) return;
+    if (document.body && document.body.classList.contains('zf-locked')) return;
+    var act = el.getAttribute('data-zf-b352-act');
+    try {
+      if (act === 'close') {
+        e.preventDefault();
+        closeModal();
+        return;
+      }
+      if (act === 'open') {
+        e.preventDefault();
+        openDetail(el.getAttribute('data-zf-b352-key'));
+        return;
+      }
+      if (act === 'jump') {
+        e.preventDefault();
+        var key = el.getAttribute('data-zf-b352-key');
+        var idx = parseInt(el.getAttribute('data-zf-b352-idx') || '-1', 10);
+        var items = itemsFor(key);
+        if (idx >= 0 && items[idx]) jump(items[idx]);
+      }
+    } catch (err) { console.error('[mod:b352]', err); }
+  }
+
   ZM.define('b352', {
     init: function () {
       injectStyle();
       try {
-        U.onAct('b352', function (act, el) {
-          if (act === 'open') { openDetail(el.getAttribute('data-zf-b352-key')); return; }
-          if (act === 'jump') {
-            var key = el.getAttribute('data-zf-b352-key');
-            var idx = parseInt(el.getAttribute('data-zf-b352-idx') || '-1', 10);
-            var items = itemsFor(key);
-            if (idx >= 0 && items[idx]) jump(items[idx]);
-          }
-        });
-      } catch (e) { console.error('[mod:b352] 委派失败', e); }
+        document.addEventListener('click', onAct, true);
+      } catch (e) { console.error('[mod:b352] 委派绑定失败', e); }
       ZM.on('render', function () { try { watchStrip(); paintStrip(); } catch (e) { console.error(e); } });
       setTimeout(function () { try { watchStrip(); } catch (e) {} }, 0);
       setTimeout(function () { try { watchStrip(); } catch (e) {} }, 1200);
