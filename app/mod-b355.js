@@ -42,6 +42,7 @@
 
   var TABLE = 'mount_links';
   var CAT_KEY = 'zf.mountcats.v1'; /* 与 b272 同一键：大类清单（读）+ 折叠态（读写） */
+  var HINT_LOGIN = '登录后可使用云端链接清单'; /* 未登录提示原文（BUG-299 清文案时按原文精确比对） */
   var S = { rows: null, busy: null, at: 0, domSig: null, editId: null };
 
   /* ---------------- 服务端读写（REST 表直连 + 401 刷新重试一次） ---------------- */
@@ -210,8 +211,14 @@
   function syncAuthHint() {
     var btn = q('#zfB355Do');
     if (!btn) return;
-    if (!authed()) { btn.disabled = true; setMsg(q('#zfB355Msg'), '登录后可使用云端链接清单', null); }
-    else btn.disabled = false;
+    var msg = q('#zfB355Msg');
+    if (!authed()) { btn.disabled = true; setMsg(msg, HINT_LOGIN, null); return; }
+    btn.disabled = false;
+    /* BUG-299：登录态就绪时清掉未登录提示原文。旧实现只解禁按钮、不清文案，
+       登录后立即打开挂载面板仍显示「登录后可使用云端链接清单」，与按钮可用态
+       自相矛盾（误导用户以为功能不可用，实际可正常创建）。
+       仅当提示仍是这句原文时才清，避免抹掉「已挂载 / 挂载失败 / 已新建大类」等真实反馈。 */
+    if (msg && (msg.textContent || '').trim() === HINT_LOGIN) setMsg(msg, '', null);
   }
 
   /* ---------------- 行/芯片渲染 ---------------- */
@@ -391,7 +398,7 @@
   /* ---------------- 创建 ---------------- */
   function doCreate() {
     var msg = q('#zfB355Msg');
-    if (!authed()) { setMsg(msg, '登录后可使用云端链接清单', 'err'); return; }
+    if (!authed()) { setMsg(msg, HINT_LOGIN, 'err'); return; }
     var u = urlOk(q('#zfB355Url') ? q('#zfB355Url').value : '');
     if (!u) { setMsg(msg, '请填有效的网页地址或仓库内路径（https://… 或 xxx.html，不支持 javascript: 等协议）', 'err'); return; }
     var name = String(q('#zfB355Name') ? q('#zfB355Name').value : '').replace(/\s+/g, ' ').trim().slice(0, 60);
