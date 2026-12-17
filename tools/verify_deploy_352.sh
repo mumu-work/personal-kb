@@ -5,7 +5,7 @@ REPO="/home/gem/.aily/workdir/task_7720147661097012429/repo"
 OUT="/tmp/b352/deploy_check"
 mkdir -p "$OUT"
 cd "$REPO"
-FILES="app/app.js app/mod-b205.js app/mod-b352.js app/mod-it18.js app/mod-m6x.js docs/DEV_HANDBOOK.md tools/live_probe_b352.cjs tools/dbg_b352_deliv.cjs tools/probe_b352_cp6.cjs"
+FILES="app/app.js app/mod-b205.js app/mod-b352.js app/mod-it18.js app/mod-m6x.js docs/DEV_HANDBOOK.md tools/live_probe_b352.cjs tools/dbg_b352_deliv.cjs tools/probe_b352_cp6.cjs tools/probe_b352_jump.cjs tools/verify_deploy_352.sh"
 BASE="https://mumu-work.github.io/personal-kb"
 FAIL=0
 printf "%-28s %10s %10s %8s  %s\n" FILE REPO_LEN ONLINE_LEN SHA RESULT
