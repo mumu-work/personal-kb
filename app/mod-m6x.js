@@ -3,8 +3,11 @@
    模块化纪律：本文件经 ZF_MOD_FILES 注册（app.js 一行 'm6x'），不动 mod-m6.js / mod-project.js。
    三件事：
    ① F07 关键产出物独立关联：解析 deliverables 文本为逐条卡片，每条展示项目级引用者；
-      真正逐条独立引用需 SQL #30 的 fn_project_deliverable_* 与 deliverable_id 实体化——
-      当前只做前端卡片化 + 引用预展，缺后端时如实标注「待 SQL #30」。
+      逐条独立引用由 SQL #30 的 fn_project_deliverable_* + deliverable_id 实体化提供
+      （数据字典 schema_version 4.30 已落地）——本文件只做前端接线：探测到 RPC 即切
+      逐条追踪模式；探测未通过才降级为项目级引用预展（如实标注「降级」）。
+      批次三五二（BUG-297）：启动探测未完成时不再闪「待 SQL #30」陈旧文案——先落「探测中」占位，
+      探测回调后按真实结果重绘。
    ② F09 项目盲区回写：localStorage 化待确认清单（key: zf_m6_blind_items），每条回链源项目；
       持久跨设备需 SQL #31 的 fn_project_blind_* + v_project_blind_items 视图。
    ③ F10 项目归档不失效：归档项目详情页显示置顶归档横幅，关联知识与问题列表照常展示；
@@ -103,6 +106,11 @@
     if (!pid) return;
     /* 批次114：已接库则走逐条追踪模式 */
     if (S114.probe.deliv === true) { injectDeliverableDbSec(host, pid); return; }
+    /* 批次三五二（BUG-297）：启动探测未完成（probe.deliv === null）时禁止渲染「待 SQL #30」
+       预展陈旧文案——先落「探测中」占位，探测回调 scan() 回来后按真实结果重绘：
+       true → 逐条追踪（injectDeliverableDbSec，自身会移除本占位）；
+       false → 项目级引用预展（文案已按当前事实改写）。 */
+    if (S114.probe.deliv === null) { injectDeliverablePendingSec(host); return; }
     var oldDbSec = q('#zfM6xDelivSecDb', host);
     if (oldDbSec) oldDbSec.remove();
     if (q('#zfM6xDelivSec', host)) return;
@@ -134,7 +142,7 @@
     sec.className = 'zf-m6-sec';
     sec.id = 'zfM6xDelivSec';
     var html = '<h3>关键产出物（逐条）<span class="zf-m6-badge amber" id="zfM6xDelivBadge">项目级引用预展</span></h3>';
-    html += '<p class="zf-m6-hint">每条产出物目前展示项目级引用关系；逐条独立引用（可单独被某个节点标注为"使用了 X 产出物"）需 SQL #30 的 deliverable 实体化支持。<a href="javascript:void(0)" data-zf-m6x-act="deliv-reprobe" style="text-decoration:underline">重新探测</a></p>';
+    html += '<p class="zf-m6-hint">当前为降级模式：每条产出物共享同一组项目级引用关系。逐条追踪（每条产出物可被单个知识节点/面试问题独立标注为「使用了 X 产出物」）依赖 fn_project_deliverable_* RPC，本环境当前探测未通过，故暂用项目级引用预展。<a href="javascript:void(0)" data-zf-m6x-act="deliv-reprobe" style="text-decoration:underline">重新探测</a></p>';
 
     items.forEach(function (item, i) {
       html += '<div class="zf-m6-item" style="flex-direction:column;align-items:stretch;padding:12px 0">' +
@@ -173,7 +181,7 @@
       html += '</div>';
     });
 
-    html += '<p class="zf-m6-hint" style="margin-top:8px">⚠ 以上为项目级引用预展（所有产出物共享同一组关联）。SQL #30 落地后每条产出物可独立被引用，届时本卡片区自动切换为逐条追踪模式。</p>';
+    html += '<p class="zf-m6-hint" style="margin-top:8px">⚠ 以上为项目级引用预展（所有产出物共享同一组关联）。逐条追踪模式依赖 fn_project_deliverable_* RPC，当前探测未通过；权限/网络恢复后点击上方「重新探测」，本卡片区会自动切换为逐条追踪模式。</p>';
     sec.innerHTML = html;
 
     if (targetSec.nextSibling) {
@@ -181,6 +189,35 @@
     } else {
       targetSec.parentNode.appendChild(sec);
     }
+  }
+
+
+  /* 批次三五二（BUG-297）：产出物逐条追踪「探测中」占位。
+     探测未完成时不渲染任何「待 SQL #30」陈旧预展文案，只落一句探测说明；
+     探测回调（probeDeliv → scan）后由 injectDeliverableDbSec（接库）或
+     injectDeliverableSection 降级分支覆盖本占位。 */
+  function injectDeliverablePendingSec(host) {
+    var oldDbSec = q('#zfM6xDelivSecDb', host);
+    if (oldDbSec) oldDbSec.remove();
+    var secs = qa('.zf-m6-sec', host);
+    var targetSec = null;
+    for (var i = 0; i < secs.length; i++) {
+      var h3 = q('h3', secs[i]);
+      if (h3 && /关键产出物/.test(h3.textContent)) { targetSec = secs[i]; break; }
+    }
+    if (!targetSec) return;
+    var sec = q('#zfM6xDelivSec', host);
+    if (!sec) {
+      sec = document.createElement('div');
+      sec.className = 'zf-m6-sec';
+      sec.id = 'zfM6xDelivSec';
+      if (targetSec.nextSibling) targetSec.parentNode.insertBefore(sec, targetSec.nextSibling);
+      else targetSec.parentNode.appendChild(sec);
+    }
+    sec.setAttribute('data-zf-m6x-state', 'probing');
+    sec.innerHTML = '<h3>关键产出物（逐条）<span class="zf-m6-badge amber" id="zfM6xDelivBadge">探测中</span></h3>' +
+      '<p class="zf-m6-hint">正在探测逐条追踪能力（fn_project_deliverable_* RPC）…探测完成后本区自动切换为逐条追踪模式，无需刷新。' +
+      '<a href="javascript:void(0)" data-zf-m6x-act="deliv-reprobe" style="text-decoration:underline">重新探测</a></p>';
   }
 
 

@@ -474,16 +474,46 @@
       var note = document.createElement('div');
       note.className = 'position-note';
       note.id = 'zfFlowEmpty';
-      note.innerHTML = rows.length
-        ? '<span><strong>当前筛选无匹配</strong> 调整节点、状态类型或日期区间后再看。</span>'
-        : '<span><strong>暂无状态变更记录</strong> 节点整理状态的每次变更（含旧值 → 新值）都会记入本流水；写入、打开等其它事件不在此展示。</span>';
+      /* 批352（BUG-296）：空态不得在「窗口非全量」时断言「暂无状态变更记录」——
+         状态类事件在库中密度低（实测最近一条状态事件落在倒序第 548 位），
+         默认窗口（现 200 条）内可能一条都没有；此时必须说清是窗口口径，
+         并把「加载更早 200 条」入口直接摆到空态里，别让用户以为库里没有记录。 */
+      var b205 = (window.ZF_B205 && typeof window.ZF_B205.probe === 'function') ? window.ZF_B205.probe() : null;
+      var atEnd = b205 ? !!b205.atEnd : null;
+      var winSize = (D().events || []).length;
+      if (rows.length) {
+        note.innerHTML = '<span><strong>当前筛选无匹配</strong> 调整节点、状态类型或日期区间后再看。</span>';
+      } else if (atEnd === true) {
+        note.innerHTML = '<span><strong>暂无状态变更记录</strong> 节点整理状态的每次变更（含旧值 → 新值）都会记入本流水；写入、打开等其它事件不在此展示。</span>';
+      } else {
+        note.innerHTML = '<span><strong>当前窗口内没有状态变更记录</strong> 已载入最近 ' + winSize
+          + ' 条事件（状态类事件在库中密度较低）。点下面的「加载更早 200 条」继续向前翻，或用节点 / 状态类型 / 日期区间缩小范围。</span>';
+        var more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'mini-btn';
+        more.style.margin = '8px 0 0';
+        more.textContent = '加载更早 200 条';
+        more.addEventListener('click', function () {
+          try {
+            if (window.ZF_B205 && typeof window.ZF_B205.loadOlder === 'function') window.ZF_B205.loadOlder();
+          } catch (e) { console.error(e); }
+        });
+        note.appendChild(more);
+      }
       sec.appendChild(note);
     }
     if (bar) {
       var cnt = q('#zfFlowCount', bar);
-      if (cnt) cnt.textContent = filtered.length === rows.length
-        ? ('共 ' + filtered.length + ' 条')
-        : ('筛出 ' + filtered.length + ' / 共 ' + rows.length + ' 条');
+      if (cnt) {
+        var tail = '';
+        try {
+          var pb = (window.ZF_B205 && typeof window.ZF_B205.probe === 'function') ? window.ZF_B205.probe() : null;
+          if (pb && pb.atEnd === false) tail = '（当前窗口 ' + ((D().events || []).length) + ' 条事件，可继续向前翻）';
+        } catch (e) {}
+        cnt.textContent = filtered.length === rows.length
+          ? ('共 ' + filtered.length + ' 条' + tail)
+          : ('筛出 ' + filtered.length + ' / 共 ' + rows.length + ' 条' + tail);
+      }
     }
   }
 

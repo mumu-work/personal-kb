@@ -286,7 +286,7 @@
   async function loadAll() {
     var r = await Promise.all([
       API.modules(), API.nodes(), API.allBlocks(), API.relations(), API.pending(),
-      API.materials(), API.events(40), API.stats(), API.versions(null, ZO_VER_LIMIT), API.batches(), API.links()
+      API.materials(), API.events(200), /* 批次三五二（BUG-296）：事件默认窗口 40 → 200 条，状态类事件不再被挤出窗口 */ API.stats(), API.versions(null, ZO_VER_LIMIT), API.batches(), API.links()
     ]);
     D.modules = r[0] || []; D.nodes = r[1] || [];
     D.blocks = {};
@@ -3357,6 +3357,7 @@
     if (path) {
       var dest = it.type === '模块' ? '模块页'
         : it.nodeId ? '节点页'
+        : it.route === 'interview-question' ? '问题详情'
         : it.route === 'projects' ? '项目案例'
         : it.route === 'interviews' ? '面试复盘'
         : it.route === 'inbox' ? '收件箱与资料' : '搜索结果';
@@ -11342,6 +11343,7 @@ window.ZF_M7 = {
     ,'b290'                                     /* 批次三四五（BUG-290 / M4-F13-①）：跨端建链后被引用组不实时——v_relations 轻量轮询（默认 4s，ZF_B290_MS 可调），签名有差才替换 D.relations 并精准重渲关联域（renderRelations 本体 + 导航计数 + emit('render')）；数据未就绪/上一拍未归自动跳过，页面隐藏不跳过（对端常是后台页签）。零 SQL，index.html 不动 */
     ,'b274'                                     /* 批次三〇八：BUG-274 节点编辑入口寄生修复——生产库 19 存活节点中 12 无「我的理解」区块（含 12-04 种子，真实可达：UI 新建空白骨架/导入模板无该区块/直接 API），#editNodeBtn 寄生该区块头、无区块时 0×0 恒不可达；在节点操作栏 .node-title-actions（固定区块）注入恒可达入口 #zfB274EditBtn，点击委派 #editNodeBtn 原处理器（单一逻辑源），MutationObserver 同步编辑/保存标签态。零新 SQL，index.html 不动 */
     ,'m2'                                       /* 批次三四四（CP2 / M2-F03）：节点结构路径口径统一——包装 ZF_API.createNode，调用方未给 path 时按「模块名 / 祖先链(parent_id) / 自身」派生 p_path 落库（只认结构，绝不取用户填的「位置说明」文本）；修前建节点固定传 path:null、线上新节点落库 path=null，M2-F03「路径正确」不成立。零新 SQL、index.html 不动 */
+    ,'b352'                                     /* 批次三五二（BUG-293 全库体检条带分组计数可点开明细 + BUG-294 快照卡/右栏响应式）：体检条带 7 个分组计数 chip 化（计数口径与 zoCov 同源不另立），点计数开明细清单、条目名可点跳转（节点/资料/待确认）；快照卡 max-width:100% 修 320px 文档级横向滚动，≥1081px 右栏钳 320px。零 SQL、index.html 不动 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

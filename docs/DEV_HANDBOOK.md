@@ -1174,6 +1174,19 @@ RPC 清单(写函数均 security definer):
 - b75/b205·排序事件去重（批234/BUG-194）｜`function dedupSortConsecutive(events)`（按文件限定 mod-b75.js / mod-b205.js / mod-it18.js）｜按 object_id 维护锚点 lastKept：同对象 ±10s 且 changed 仅 sortIndex 时丢弃当前行，不再要求相邻；b205 `function universeAll()` 返回去重后的统一仓库，全部视图计数/操作条按 probe.uniCount
 - app.js·面试问答合并分支（批234/BUG-061）｜`Array.isArray(iv.items)`（判 RPC 返回 jsonb 对象而非数组）+ `var snip = qitem.snippet`（摘要取 snippet，RPC 无 answer 字段）｜命中并入 groups.others，映射 type='面试问题'、route='interview-question'、field='面试问答'
 
+### 批次352 新增锚（BUG-293 全库体检条带可点开明细 + BUG-294 快照卡/右栏响应式 + BUG-295 搜索落点文案 + BUG-296 事件基窗 200 + BUG-297 产出物探测竞态 · 2026-12-17）
+
+- app.js·搜索落点文案链（**全仓唯一**）｜`var dest = it.type === '模块' ? '模块页'`（app.js `function searchRow(` 内）｜三元链顺序固定：`模块` → `it.nodeId` → **`it.route === 'interview-question'`（批352 补入，文案「问题详情」）** → `projects` → `interviews` → `inbox` → 默认「搜索结果」。面试问答合并项带 `route='interview-question'` 且无 `nodeId`（批234/BUG-061 合并分支 `Array.isArray(iv.items)`），修前因此落默认分支显示「前往：搜索结果」，而 `function gotoHit(` 实际落 V3 具体题页 → 文案与落点不符
+- app.js·事件基窗（**全仓唯一**）｜`API.events(200)`（app.js `function loadAll()` 内）｜批352 由 `API.events(40)` 改为 200（api.js `events: function (limit)` 默认 40，仅此处显式传参）；基窗从 40 → 200 后，mod-b205 `function baseList()` 的「库内不足一页」阈值必须同步（`st.initCount < 200`，mod-b205.js 两处：判据与 `initCount` 注释），否则会误判「已到最早记录」
+- mod-b205.js·见底判据（**全仓唯一**）｜`if (!st.older.length && st.initCount != null && st.initCount < 200) return true;`（mod-b205.js `function baseList()`）｜**批352 起 200 是基窗常量**；改基窗必须同改 mod-b205 两处 + mod-it18 空态口径
+- mod-it18.js·状态流水空态口径（**全仓唯一**）｜`function paintFlow(` 内 `var b205 = (window.ZF_B205 && typeof window.ZF_B205.probe === 'function') ? window.ZF_B205.probe() : null;`｜空态三分支：① 有行但当前筛选无匹配 → 「当前筛选无匹配」；② `atEnd === true` → 「暂无状态变更记录」；③ 其余（窗口未到头）→ 「当前窗口内没有状态变更记录 + 已载入最近 N 条事件」并附「加载更早 200 条」按钮（`window.ZF_B205.loadOlder()`）。**窗口未到头时不得写「暂无状态变更记录」**——这是批352 修前的误导点（40 条窗口内状态类事件密度过低，事件面板显示「共 0 条」）
+- mod-b352.js·体检条带重铺（**全仓唯一**）｜`function paintStrip()`（mod-b352.js 内唯一）｜**时序铁律**：`zoCov()`（app.js）由 `function b13Fix()` 调用，而 b13Fix 挂在 `function renderAll()` 的 `setTimeout(0)` 里 → **晚于** `emit('render')`；因此「只在 `ZM.on('render')` 里改一次」会被 b13Fix 覆写回纯文本。批352 用 `function watchStrip()` 的 MutationObserver + 元素上的 `dataset.zfB352='1'` 做幂等重铺（innerHTML 覆写不影响 dataset，不会自激循环）。计数口径与 `zoCov()` 逐项同源（`fn_stats` 优先、D 缓存兜底），**不另立口径**
+- mod-b352.js·体检明细跳转（**全仓唯一**）｜`function jump(`（mod-b352.js 内唯一）｜节点类 → `ZM.api.openNode`；待确认类 → 有 nodeId 直开节点、否则 `ZM.api.nav('pending')`；资料类 → `ZM.api.nav('inbox')` + 260ms 后按 `[data-zf-material-open="<id>"]` 定位并 click（找不到则如实 toast，不假装跳到）
+- mod-b352.js·布局钳制（**全仓唯一**）｜`@media (min-width:1081px){.module-home-grid{grid-template-columns:minmax(0,1fr) 320px}}`（mod-b352.js `function injectStyle()`）｜**必须带 min-width:1081px 门槛**：≤1080 的单列规则属既有拍板行为；≤1380 收起大纲（`.outline-panel{display:none}`，index.html 冻结页内）本模块不碰（用户拍板，决策卡 7719842958358399943）。快照卡修法为 `#page-snapshots .snapshot-card{max-width:100%}`（index.html 冻结，CSS 只能经 `ZM.u.style` 注入）
+- mod-m6x.js·产出物探测竞态（**全仓唯一**）｜`function injectDeliverablePendingSec(host)`（mod-m6x.js 内唯一）｜`S114.probe.deliv` 三态：`null`=探测未完成 → 落「探测中」占位（批352 新增，**不得落任何「待 SQL #30」文案**）；`true`=RPC 可用 → `function injectDeliverableDbSec(` 逐条追踪模式；`false`=RPC 缺失 → 项目级引用预展（降级），文案按当前事实改写为「依赖 fn_project_deliverable_* RPC，当前探测未通过」。**事实依据**：数据字典 §schema_version **4.30** 已记 SQL #30 落地（旧文案称「需 SQL #30 支持」与事实不符）
+- 修前事实（批352 线上实测，2026-12-17 同一探针 tools/live_probe_b352.cjs，改前版本）｜① 面试问答命中行「前往：搜索结果」（应为「问题详情」）；② 体检条带可点元素 **0 个**（`[data-zf-b352-act]` 计数为 0，条带仍是纯文本）；③ 1440px 模块页右栏实测 **327.97px**（`.module-home-grid` 模板 `782.031px 327.969px`），越 280–320 区间；④ 事件基窗 `devLen=40`；⑤ 320px 快照页溢出须在「进度快照」页签下量（events 页签下快照卡宽 0，量不到真实溢出）
+- 教训：**「竞态分支的文案」不会自己过期**——RPC 早已落地，而降级分支的文案仍写着「等 SQL 落地后自动切换」；凡是按「探测结果三态」分支的 UI，三态都要有当前事实的文案，探测未完成必须有自己的占位态，不能借用降级态的文案
+
 ## 数据风险与置信度说明
 
 本手册批次339（2026-12-16）结构性重排与新写章节的证据状态如下。凡标「待核验」的，不得单独当作能力判断依据——线上能力以函数/视图探测与 `config.schema_version` 为准。

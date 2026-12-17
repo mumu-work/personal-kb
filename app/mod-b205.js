@@ -80,7 +80,7 @@
     reachedEnd: false,   // 库内已无更早记录
     fetching: false,
     err: '',
-    initCount: null,     // 首次观察到的基窗长度（<40 说明库内不足一页）
+    initCount: null,     // 首次观察到的基窗长度（<200 说明库内不足一页；批352 基窗 40→200）
     sigFlow: '',         // 状态视图续接渲染签名（幂等）
     sigAll: '',          // 全部视图续接渲染签名（幂等）
     fetches: 0           // 探针计数：loadOlder 成功次数
@@ -215,7 +215,7 @@
       var b = window.ZF_B75 && ZF_B75.state;
       if (b && Array.isArray(b.events) && b.events.length > 0 && b.events.length < 500) return true; // 大窗未拉满 = 库内就这么多
     } catch (e) {}
-    if (!st.older.length && st.initCount != null && st.initCount < 40) return true; // 库内不足一页
+    if (!st.older.length && st.initCount != null && st.initCount < 200) return true; // 库内不足一页（批352：基窗由 40 改 200，阈值同步）
     return false;
   }
   /* 翻页完成后的原生重绘：原生行与计数同步扩到全量口径（包装链会带出 afterPaint） */
