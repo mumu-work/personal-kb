@@ -347,9 +347,15 @@
       if (cnt.textContent !== t) cnt.textContent = t;
     });
     var cnt2 = q('#zfExtCount');
-    if (cnt2 && (S.rows || []).length) {
+    /* BUG-298：云端行删到 0 条时，「· 云端 N 个」后缀必须回落。
+       旧实现把 (S.rows||[]).length 当成写入门槛，最后一条云端链接删掉后计数条
+       永远停在「…（内置 1 个） · 云端 1 个」（纯展示层错值，整页重载才恢复）。
+       现在恒写：无云端行时剥掉后缀，只留 b272 fixCount() 写的基线文案。 */
+    if (cnt2) {
       var base = cnt2.textContent.replace(/ · 云端 \d+ 个$/, '');
-      cnt2.textContent = base + ' · 云端 ' + S.rows.length + ' 个';
+      var nCloud = (S.rows || []).length;
+      var t2 = nCloud ? base + ' · 云端 ' + nCloud + ' 个' : base;
+      if (cnt2.textContent !== t2) cnt2.textContent = t2;
     }
   }
   /* 总览条 + 资料架 chip 补绘（extPaint 每次整片重铺，缺席即补，幂等） */
