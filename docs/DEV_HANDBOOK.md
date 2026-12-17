@@ -591,6 +591,9 @@ RPC 清单(写函数均 security definer):
 27. **「页面已切、数据未切」静默错位**（批311 补录 · 2026-12-16，候选 BUG-277）：页面级切换（模块→节点）要同时校验「树节点数」与「正文 `data-block-id` 归属」，否则会出现标题已切、树已空、正文还留着上一节点内容的错位页——看着像「新页面没数据」，实为渲染残留。案例：M3-F26③ 切模块后 `tree-node=0`、正文残留 `0201`。自查：①切换后断言树节点计数 > 0 且等于目标模块节点数；②断言正文每个区块的 `data-block-id` 都属于当前 `nodeId`；③本条与七·21（切节点时 DOM 区块数 = 数据条数）并跑：七·21 管「节点→区块」层，本条管「模块→节点」层，两层都要有断言。
 28. **「服务端已提交 ≠ 客户端当帧收敛」**（批316 补录 · 2026-12-16，候选 BUG-280/281 核查裁定不属实）：服务端落库（v_events 可见）只证明事务已提交，**响应回程 + 前端成功分支 + 刷新链（extLoad→loadAll→renderAll→render 广播→模块 paint）全部走完之前**，弹窗未关、徽标未换都属合法窗口，不得据此挂「缺关闭/缺重绘」缺陷。自查：①观察「成功后 UI 收敛」必须轮询到收敛或超上限（建议 ≥10s）再判，禁止当帧采样；②判「缺关闭」前先看成功分支 `.then` 首行是否已有 close（mod-b74 applyBookmark 即如此）；③判「缺重绘」先沿 refresh 链确认 render 广播会触发目标 paint（it10 角色徽标即如此，收敛在链尾）。
 
+29. **「计数/摘要的写入门槛 = 数据非空」**（批356 补录 · 2026-12-17，源自 BUG-298）：把「有数据」当成「要不要更新文案」的开关，导致数据归零那一刻恰恰是必须回写文案的时刻——计数条永远停在最后一条数据的值。案例：mod-b355 `function updateCounts(` 用 `if (cnt2 && (S.rows||[]).length)` 当门槛，删掉最后一条云端链接后 `#zfExtCount` 停在「1 个（内置 1 个） · 云端 1 个」，行与 chip 已即时消失、等 12 秒不变、关面板重开也不变，只有整页重载恢复。自查：任何摘要/计数/徽标文案更新先问「数据归零/为空时这条文案该显示什么」，把空态写进断言集；写前比对目标串，避免重复 DOM 写喂出渲染回环。
+30. **「按钮解禁 ≠ 不可用文案同步清」**（批356 补录 · 2026-12-17，源自 BUG-299）：状态提示与控件可用态不同源——登录成功后只解禁按钮、保留「登录后可使用…」提示，界面自相矛盾。案例：mod-b355 `function syncAuthHint(` 登录后立即开挂载面板，区块仍显示未登录提示而「挂载到云端清单」已可用（随后创建成功），整页重载后文案才为空。自查：状态翻转时同时校验「控件可用态 + 提示文案」两处；清理提示按**原文精确比对**，避免抹掉真实反馈（已挂载/失败原因等）。
+
 ## 10. 运维与数据一致性教训
 
 （批次238 补录 · 2026-12-14；批300 迁回与补录 · 2026-12-15；批339 只改章号并把批次锚移入附C。）
@@ -919,6 +922,7 @@ RPC 清单(写函数均 security definer):
 
 | 批次 | 锚节（按标题下翻） |
 |-|-|
+| 356 | 批次356 新增锚（BUG-298 + BUG-299 修复 · 2026-12-17） |
 | 355 | 批次355 新增锚（批355b mount_links 服务端链接挂载 UI（方案A）· 2026-12-17） |
 | 344 | 批次344 新增锚（M2-F03 建节点结构路径口径派生 · 2026-12-16） |
 | 336 | 批次336 新增锚（BUG-277 切模块不同步 + BUG-286 面试入口绕 b302 门面 + BUG-287 附件不同步资料库 · 2026-12-16） |
@@ -1205,6 +1209,14 @@ RPC 清单(写函数均 security definer):
 - mod-b355·REST 表直连｜`function srvList(` + `function srvCreate(` + `function srvUpdate(` + `function srvRemove(`（均唯一）｜SB.table/insert/update/remove 四件套，insert/update 带 Prefer return=representation 回读行；401 → SB.refresh() 重试一次（`function req(` 内）。对齐 attachments 先例，无 RPC 无视图
 - 冒烟｜tools/smoke_b355.cjs（30 断言）｜本地 HTTP 桩（/rest/v1/mount_links GET/POST/PATCH/DELETE 全真模拟：DB.rows 服务端状态+posts/patches/deletes 写操作记录）+ app/config.js 覆盖指向 localhost；**跨浏览器=第二个 puppeteer.launch 独立实例**（evaluateOnNewDocument 种 zf.mountcats.v1 只含自建大类「资料夹甲」无三预置）→ 服务端行经 REST 回读可见+adhoc 分组兜底+桩库状态回读三重佐证。**冒烟坑：①`Array.prototype.indexOf` 是全等比较不是子串查找**——断言 DOM `strong.textContent`（名称+「云端」tag 子元素文本拼接）时必须取 `childNodes[0].textContent`（首文本节点）剥离 tag 文本，否则「码点完全一致却 indexOf===-1」的假红；②evaluate 闭包不能引用 node 侧变量（`document is not defined`），跨侧数据一律收进 evaluate 返回值对象回 node 侧比对；③http.createServer 结尾 `});` 别写成 `};`
 - 红控｜dist_b355_pre（git archive 05cc0f0=基线 40a2efb）32 红 ×2 全程不中断｜T1 创建区块缺位/T2 四要素不落桩/T3 chips 缺位/T4 编辑链断/T5 打开缺位/T6 跨浏览器不可见/T7 删除缺位——全部字面复现「无 mod-b355 时功能不存在」
+
+### 批次356 新增锚（BUG-298 + BUG-299 修复 · 2026-12-17）
+
+- mod-b355·计数后缀回落｜`function updateCounts(`（mod-b355.js 内唯一）+ 剥后缀正则 `/ · 云端 \d+ 个$/`｜**坑：把 `(S.rows||[]).length` 当成「要不要写计数文案」的门槛——最后一条云端链接删掉后 rows 变空 → 整个 if 跳过 → `#zfExtCount` 永远停在「1 个（内置 1 个） · 云端 1 个」（BUG-298，纯展示层：行与 chip 已即时消失、chip 已即时移除、等 12 秒不变、关面板重开也不变，只有整页重载才回落）**。修法=恒写计数条：先 `replace(/ · 云端 \d+ 个$/,'')` 剥掉旧后缀，再按当前云端行数决定是否拼「 · 云端 N 个」；写前比 `textContent !== t2` 免掉重复 DOM 写（重复写会喂给本模块 MutationObserver → `schedulePaint` → `enhanceAll` 回环）。**教训：计数/摘要文案不能用「有数据才写」当门槛——数据归零那一刻恰恰是必须回写文案的时刻**
+- mod-b355·未登录提示按原文精确清｜`function syncAuthHint(`（唯一）+ `var HINT_LOGIN`（唯一）+ 清空判定 `(msg.textContent||'').trim() === HINT_LOGIN`｜**坑：旧实现只在 `!authed()` 时写「登录后可使用云端链接清单」，登录成功后只解禁按钮、不清文案 → 登录后立即打开挂载面板，云端区块仍挂着未登录提示，而「挂载到云端清单」已是可用态（随后创建成功），提示与按钮自相矛盾（BUG-299，QA 两次复现；整页重载后文案才为空）**。修法=登录态就绪时**只在提示仍是这句原文时**清空（`setMsg(msg,'',null)`），不抹「已挂载到云端清单… / 挂载失败：… / 已新建大类… / 云端清单加载失败：…」等真实反馈。**教训：状态提示与控件可用态必须同源收敛——按钮解禁时同步清掉「不可用」文案；清理提示按原文精确比对，不能无条件清空**
+- 调用链（影响面）｜`updateCounts(` ← `function paintAll(` ← `function maybeLoad(`；`syncAuthHint(` ← `function paintAll(` ← `function maybeLoad(`；`maybeLoad(false)` ← `ZF_MOD.on('render', …)` ← app.js `renderAll()` 末尾 `window.ZF_MOD.emit('render')`（app.js:5765）｜**因此「登录完成」「面板开合」「列表重载」三条路径都会过这两个函数**——改这两个函数须回归：登录后立即开面板、删除最后一条云端链接、关面板重开、整页刷新后首开面板（BUG-264 防线：b272 本地挂载四组标题计数不得回归）
+- 基线文案来源｜b272 `function fixCount(`（mod-b272.js 内唯一）写基线「N 个（内置 M 个）」；app.js `function extPaint(` 写「N 个（内置 M 个）」｜**两者都不含「 · 云端 N 个」后缀**，故剥后缀正则只需匹配本模块自己追加的那一段，不误伤基线文案
+- 自测｜workdir 内 `verify_b356.cjs`（13 断言，**不入库**：本批禁止新建仓库文件）｜本地 HTTP 桩（/rest/v1/mount_links 全 CRUD + /auth/v1/token）+ puppeteer 双 profile：A=已登录建 1 条云端链接→删除→读 `#zfExtCount` 是否还有「 · 云端 N 个」；B=走站内退出按钮（`#zfLogoutBtn`）→ `body.zf-locked` → 真登录表单（`#lockEmailInput`/`#lockPasswordInput`/`#unlockBtn`）→ 读 `#zfB355Msg` 是否为空且按钮可用 → 再建一条确认「已挂载…」真实反馈未被误清。**红控：基线 mod-b355.js（sha256 前缀 0f9e4c3b649b2f9e）T298-B / T299-B / T299-B2 三红，修后全绿**
 
 ## 数据风险与置信度说明
 
