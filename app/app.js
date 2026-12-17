@@ -11344,6 +11344,7 @@ window.ZF_M7 = {
     ,'b274'                                     /* 批次三〇八：BUG-274 节点编辑入口寄生修复——生产库 19 存活节点中 12 无「我的理解」区块（含 12-04 种子，真实可达：UI 新建空白骨架/导入模板无该区块/直接 API），#editNodeBtn 寄生该区块头、无区块时 0×0 恒不可达；在节点操作栏 .node-title-actions（固定区块）注入恒可达入口 #zfB274EditBtn，点击委派 #editNodeBtn 原处理器（单一逻辑源），MutationObserver 同步编辑/保存标签态。零新 SQL，index.html 不动 */
     ,'m2'                                       /* 批次三四四（CP2 / M2-F03）：节点结构路径口径统一——包装 ZF_API.createNode，调用方未给 path 时按「模块名 / 祖先链(parent_id) / 自身」派生 p_path 落库（只认结构，绝不取用户填的「位置说明」文本）；修前建节点固定传 path:null、线上新节点落库 path=null，M2-F03「路径正确」不成立。零新 SQL、index.html 不动 */
     ,'b352'                                     /* 批次三五二（BUG-293 全库体检条带分组计数可点开明细 + BUG-294 快照卡/右栏响应式）：体检条带 7 个分组计数 chip 化（计数口径与 zoCov 同源不另立），点计数开明细清单、条目名可点跳转（节点/资料/待确认）；快照卡 max-width:100% 修 320px 文档级横向滚动，≥1081px 右栏钳 320px。零 SQL、index.html 不动 */
+    ,'b355'                                     /* 批次三五五（批355b·方案A）：挂载 HTML 服务端链接清单 mount_links 前端接线——REST 表直连（零 RPC 零视图）；#zfExtPanel 注入「云端链接清单」创建区块（URL+名称+描述+大类四要素写服务端）；服务端条目并入 b272 分组渲染（按大类名匹配，无同名本地大类补临时分组）；知识总览 #zfExtChips 与资料架 #zfExtShelfList 同步追加云端 chip，点击即跳转；行内编辑弹窗（z:145 压面板）改名称/URL/描述/大类，删除两次点击确认；与 b272 本地挂载并存零改动。零新 SQL、index.html 不动 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';
