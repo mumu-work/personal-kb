@@ -12,8 +12,8 @@
 | --- | --- | --- |
 | 页面入口 | `index.html` 289,862 B，冻结文件，只引 `app/` 五件 | `wc -c index.html` |
 | 全局样式 | `styles.css` 37,458 B | `wc -c styles.css` |
-| 前端代码 | `app/` 58 个 `.js` = 5 个基座（`api/app/config/parser/sb`）+ 53 个 `mod-*.js` | `ls app/*.js \| wc -l`、`ls app/mod-*.js \| wc -l` |
-| 模块注册表 | `ZF_MOD_FILES` 52 项（在 `app/app.js` 尾部；`mod-project.js` 由 `app.js` 末尾单独 append，不在注册表内） | 解析 `app/app.js` 数组去注释后计数 |
+| 前端代码 | `app/` 63 个 `.js` = 5 个基座（`api/app/config/parser/sb`）+ 58 个 `mod-*.js` | `ls app/*.js \| wc -l`、`ls app/mod-*.js \| wc -l` |
+| 模块注册表 | `ZF_MOD_FILES` 57 项（在 `app/app.js` 尾部；`mod-project.js` 由 `app.js` 末尾单独 append，不在注册表内） | 解析 `app/app.js` 数组去注释后计数 |
 | 运行配置 | `app/config.js` 265 B，键名 `SUPABASE_URL` / `SUPABASE_KEY` | `wc -c app/config.js`、读文件 |
 | 已停用目录 | `js/` 5 个文件（config/parser/sb/api/app 的遗留副本），零生效、`index.html` 不引用 | `ls js/`、grep `index.html` |
 | 仓库 SQL | `supabase/` 3 件：`schema.sql` 740 行（14 张表含 config / 13 个函数 / 1 视图 `v_module_stats`）、`migration_v3.2.sql` 952 行、`seed.sql` 146 行 | `wc -l`、正则计数 |
@@ -104,12 +104,12 @@ Pages 显示 build 绿 ≠ 产物完整（历史事故：build 成功但产物�
 
 | 数字/结论 | 值 | 取数时点 | 来源 |
 | --- | --- | --- | --- |
-| 入口/样式字节数 | 289,862 B / 37,458 B | 2026-12-15 | 仓库 `wc -c index.html styles.css` |
-| 前端文件数 | 58 个 `.js`（5 基座 + 53 `mod-*`） | 2026-12-15 | 仓库 `ls app/*.js`、`ls app/mod-*.js` |
-| 注册表项数 | 52 项 | 2026-12-15 | 解析 `app/app.js` 的 `ZF_MOD_FILES` 数组（去注释后计数） |
-| 关键文件字节数 | `app/app.js` 643,317 / `api.js` 41,678 / `sb.js` 12,972 / `parser.js` 10,497 / `config.js` 265 | 2026-12-15 | 仓库 `wc -c`（与 README §二/§八 同口径） |
-| 仓库 SQL 规模 | 740 / 952 / 146 行；14 表 / 13 函数 / 1 视图 | 2026-12-15 | 仓库 `wc -l` + 正则在 `supabase/*.sql` 计数 |
-| 产库版本 | `schema_version = 4.29` | 2026-12-15 15:5x 执行记录 | `docs/DATA_DICTIONARY.md` §一 + `#47` 条目（批287 交付评论、批291 复验 TR-916/917） |
+| 入口/样式字节数 | 289,862 B / 37,458 B | 2026-12-17 | 仓库 `wc -c index.html styles.css` |
+| 前端文件数 | 63 个 `.js`（5 基座 + 58 `mod-*`） | 2026-12-17 | 仓库 `ls app/*.js`、`ls app/mod-*.js` |
+| 注册表项数 | 57 项（仓库另有 1 个未注册的 `mod-project.js`） | 2026-12-17 | 解析 `app/app.js` 的 `ZF_MOD_FILES` 数组（去注释后计数） |
+| 关键文件字节数 | `app/app.js` 656,254 / `api.js` 43,415 / `sb.js` 12,972 / `parser.js` 10,497 / `config.js` 265 | 2026-12-17 | 仓库 `wc -c`（与 README §二/§八 同口径） |
+| 仓库 SQL 规模 | 740 / 951 / 145 行；14 表 / 13 函数 / 1 视图 | 2026-12-17 | 仓库 `wc -l` + 正则在 `supabase/*.sql` 计数 |
+| 产库版本 | `schema_version = 4.30` | 2026-12-16 04:45 执行记录（TR-941） | `docs/DATA_DICTIONARY.md` §一 + `#48` 条目（SQL #48：`events.source_page` 列） |
 | 冒烟项数 | 45 个调用点 / 干净跑 44 项 | 2026-12-15 | `tests/smoke/smoke.cjs` 源码统计（`RUNTIME` 在 catch 内） |
 | 脚本数量 | 28 专项冒烟 / 11 只读探针 / 1 核验脚本 | 2026-12-15 | `ls tools/` 分类计数 |
 | 历史行数与断言 | 738 行 / 80 条语句 / 83 项断言 | 当时批次记录 | 本文件第八节，属历史值，未在 2026-12-15 复跑 |

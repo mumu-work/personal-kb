@@ -1,6 +1,13 @@
 -- ============================================================
 -- 个人知识与复盘库 · Supabase 数据层
 -- 用法：Supabase 控制台 → SQL Editor → 整段粘贴执行（一次即可）
+-- ⚠️ 本文件是建库基线（schema 3.1：14 表 + 13 函数 + 1 视图），**不是线上最新契约**：
+--    1. 线上现状 = 本基线 + 30 余份 SQL 补丁逐份叠加，最新 schema_version 见数据字典 §一；
+--    2. 本文件里查不到的列 / 函数不代表线上没有。fn_node_copy / fn_node_move /
+--       fn_node_merge / fn_material_delete 在本基线中整段缺失（不是「只剩签名」），
+--       由补丁 #32（move/copy/merge）、#39 / #46（copy 重写）、#47（material_delete v2）补齐；
+--    3. pending_items 在本基线只有 7 列，线上为 13 列（另 #38 增 created_by），见数据字典 §三。
+--    契约唯一记账处：数据字典 §一 SQL 台账 / §二 函数字典 / §三 字段字典；本文件只作历史起点。
 -- 设计原则：
 --   1. 所有业务数据落 Postgres，前端只做展示与解析
 --   2. anon 角色零授权：未登录（未通过 Supabase Auth 校验）时 REST/PostgREST
@@ -84,6 +91,10 @@ create table if not exists public.pending_links (
   created_at timestamptz not null default now()
 );
 
+-- 注意：以下定义只有 7 列，是 schema 3.1 基线；线上 pending_items 为 13 列
+-- （source_type 含 attachment 取值、source_note、deleted_at、delete_reason、
+--  handled_as / handled_node_id / handled_at），另 #38 增 created_by。
+-- 改动前先按数据字典 §三 核对线上列，不要以本段为准。
 create table if not exists public.pending_items (
   id uuid primary key default gen_random_uuid(),
   source_type text not null check (source_type in ('block','status','inbox')),

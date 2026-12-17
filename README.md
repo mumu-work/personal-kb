@@ -14,18 +14,18 @@
 
 ---
 
-## 二、真实目录结构（2026-12-15 按仓库实测）
+## 二、真实目录结构（2026-12-17 按仓库实测；字节数与文件数以 `DEPLOY.md` 七 为唯一维护点，本表随实查同步）
 
 ```
 index.html            289,862 B   页面入口，冻结文件（配置/登录/主界面 三道屏）；只引 app/ 五件
 styles.css             37,458 B   全局样式
-app/                  59 个 .js   线上唯一生效的前端目录
+app/                  63 个 .js   线上唯一生效的前端目录（2026-12-17 实查 = 5 基座 + 58 mod-*）
   ├ config.js            265 B    SUPABASE_URL + publishable key（公开可嵌入，不是秘密）
   ├ sb.js             12,972 B    会话与 REST/Auth 裸调；请求层 18s 超时兜底（ZF_TIMEOUT）
   ├ parser.js         10,497 B    模板解析纯函数（可单测）
-  ├ api.js            41,678 B    全部 RPC/视图包装，唯一数据口
-  ├ app.js           643,959 B    16 页面路由 + 渲染 + 启动链 + 模块加载器；尾部 ZF_MOD_FILES 注册表 53 项
-  └ mod-*.js          54 个文件   每个功能域一个 IIFE，用 ZM.define 注册；其中 mod-project.js 由 app.js 末尾单独 append，不在注册表内
+  ├ api.js            43,415 B    全部 RPC/视图包装，唯一数据口
+  ├ app.js           656,254 B    16 页面路由 + 渲染 + 启动链 + 模块加载器；尾部 ZF_MOD_FILES 注册表 57 项
+  └ mod-*.js          58 个文件   每个功能域一个 IIFE，用 ZM.define 注册；其中 mod-project.js 由 app.js 末尾单独 append，不在注册表内
 js/                                早期五文件结构（config/parser/sb/api/app）的遗留副本，index.html 已不再引用，线上零生效
 preview/                           早期静态预览副本（引 js/ 且带 ?v=20261205b），只作历史对照
 supabase/                          schema.sql / migration_v3.2.sql / seed.sql（建库与增量，执行链见 DATA_DICTIONARY 一）
