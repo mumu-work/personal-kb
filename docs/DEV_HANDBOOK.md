@@ -670,7 +670,7 @@ RPC 清单(写函数均 security definer):
 | 冒烟脚本写死 Chromium 路径 | `tests/smoke/*.cjs` 与 `tests/interactive/snapshot_save_button_check.cjs` 均写 `process.env.SMOKE_CHROME || '/usr/bin/chromium-browser'` | 非 Linux、或 Chromium 不在该路径的机器直接启动失败；虽有 `SMOKE_CHROME` 可覆盖，但文档没写，等于没人知道要设 | 跑前设 `SMOKE_CHROME=<本机 chrome 路径>`；macOS 常见 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` |
 | 无 CI | 仓库无 `.github/`，无任何 CI 配置 | 冒烟 / 交互脚本只能靠人记得跑，漏跑没有任何拦截，回归靠自觉 | 每批交付前手工跑 `tests/smoke` 并在提交信息写明结果 |
 
-### 10.7 仓库建库脚本非最新契约（2026-12-17 补）
+### 10.7 仓库建库脚本非最新契约，以数据字典函数台账为准（2026-12-17 补）
 
 - `supabase/schema.sql`（基线 3.1）与 `supabase/migration_v3.2.sql` 是**建库起点**，不是线上现状：基线只有 14 表 + 13 函数 + 1 视图，`pending_items` 也只有 7 列，后续 30 余份 SQL 补丁在线上逐份叠加，仓库里没有整套补丁的合并快照。
 - 所以：仓库脚本里查不到的列 / 函数，不等于线上没有。`fn_node_copy` / `fn_node_move` / `fn_node_merge` / `fn_material_delete` 在本仓库基线脚本中**整段缺失**（不是「只剩签名」），均由 SQL 补丁 #32 / #39 / #46 / #47 在线上补齐。
