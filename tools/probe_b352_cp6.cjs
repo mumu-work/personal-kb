@@ -144,7 +144,7 @@ async function waitFor(p, fn, timeout, label) {
         60000, 'CP6 面试检索结果渲染');
       const ivPaths = await p.evaluate(() => Array.prototype.slice
         .call(document.querySelectorAll('#searchResults .search-result:not([data-zf-tpl])'))
-        .map(e => String(e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)));
+        .map(e => String(e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200)));
       const ivHit = ivPaths.filter(t => t.indexOf('面试问答') >= 0);
       info('CP6b', '面试问答命中行文案', JSON.stringify(ivHit.slice(0, 3)));
       ok('CP6b', '面试问答命中行「前往：问题详情」且无「前往：搜索结果」',
