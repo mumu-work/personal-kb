@@ -5916,6 +5916,9 @@
 
   function extRows() {
     var user = (EXT.userRows || []).slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    /* 批次三五九：内置条目收编进云端清单后由 b359 置 ZF_B359_HIDE_BUILTIN，
+       此处整体隐藏硬编码内置项（DOM 零残留），b262/b272 的 builtin 分支随之成为休眠代码 */
+    if (window.ZF_B359_HIDE_BUILTIN) return user;
     return ZF_EXT_BUILTIN.concat(user);
   }
   function extFind(id) {
@@ -5991,8 +5994,15 @@
     if (chips) { chips.innerHTML = ''; for (var i = 0; i < list.length; i++) chips.appendChild(extChip(list[i])); }
     if (shelf) { shelf.innerHTML = ''; for (var j = 0; j < list.length; j++) shelf.appendChild(extChip(list[j])); }
     if (rows) { rows.innerHTML = ''; for (var k = 0; k < list.length; k++) rows.appendChild(extRowEl(list[k])); }
-    if (cnt) cnt.textContent = list.length + ' 个（内置 ' + ZF_EXT_BUILTIN.length + ' 个）';
+    if (cnt) {
+      /* 批次三五九：内置项隐藏后计数不再写「内置 1 个」（BUG-298 教训：空态也要写实口径） */
+      var biN = 0;
+      for (var bi = 0; bi < list.length; bi++) { if (list[bi] && list[bi].builtin) biN++; }
+      cnt.textContent = list.length + ' 个' + (biN ? '（内置 ' + biN + ' 个）' : '');
+    }
   }
+  /* 批次三五九：暴露给 b359（隐藏内置项后需即时重绘三处总览区） */
+  window.ZF_EXT_PAINT = extPaint;
   function extInitDom() {
     if (EXT.init) return;
     EXT.init = true;
@@ -11345,6 +11355,7 @@ window.ZF_M7 = {
     ,'m2'                                       /* 批次三四四（CP2 / M2-F03）：节点结构路径口径统一——包装 ZF_API.createNode，调用方未给 path 时按「模块名 / 祖先链(parent_id) / 自身」派生 p_path 落库（只认结构，绝不取用户填的「位置说明」文本）；修前建节点固定传 path:null、线上新节点落库 path=null，M2-F03「路径正确」不成立。零新 SQL、index.html 不动 */
     ,'b352'                                     /* 批次三五二（BUG-293 全库体检条带分组计数可点开明细 + BUG-294 快照卡/右栏响应式）：体检条带 7 个分组计数 chip 化（计数口径与 zoCov 同源不另立），点计数开明细清单、条目名可点跳转（节点/资料/待确认）；快照卡 max-width:100% 修 320px 文档级横向滚动，≥1081px 右栏钳 320px。零 SQL、index.html 不动 */
     ,'b355'                                     /* 批次三五五（批355b·方案A）：挂载 HTML 服务端链接清单 mount_links 前端接线——REST 表直连（零 RPC 零视图）；#zfExtPanel 注入「云端链接清单」创建区块（URL+名称+描述+大类四要素写服务端）；服务端条目并入 b272 分组渲染（按大类名匹配，无同名本地大类补临时分组）；知识总览 #zfExtChips 与资料架 #zfExtShelfList 同步追加云端 chip，点击即跳转；行内编辑弹窗（z:145 压面板）改名称/URL/描述/大类，删除两次点击确认；与 b272 本地挂载并存零改动。零新 SQL、index.html 不动 */
+    ,'b359'                                     /* 批次三五九（功能增强）：挂载条目分类/描述体验三件修——①内置条目（builtin:six-sigma-ch1）收编进云端清单（首登自动播种 mount_links 行，随后置 ZF_B359_HIDE_BUILTIN 隐藏硬编码内置项，用户删了云端行则回退显示内置、不重播种）；②b272 编辑表单补「描述」字段（与挂载时 desc 同字段）；③#zfExtChips/#zfExtShelfList 总览 chips 按大类分组渲染（组序=zf.mountcats.v1，未分类兜底最后，云端按大类名并入/补临时组）。零新 SQL、index.html 不动 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

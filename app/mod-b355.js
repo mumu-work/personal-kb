@@ -633,6 +633,8 @@
       window.ZF_B355 = {
         version: 'b355',
         rows: function () { return (S.rows || []).map(function (r) { return { id: r.id, name: r.name, url: r.url, category: r.category }; }); },
+        /* 批次三五九：区分「从未拉取」与「已拉取为空」——b359 播种判据，防首轮拉取完成前抢跑重复播种 */
+        loaded: function () { return S.rows !== null; },
         reload: function () { return maybeLoad(true); },
         paint: function () { S.domSig = null; paintAll(); }
       };

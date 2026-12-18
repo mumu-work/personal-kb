@@ -207,6 +207,8 @@
       'body #zfB272UrlWrap label{font-size:11.5px;color:var(--muted,#7b8781)}',
       'body #zfB272Url,body #zfB272UrlName{width:100%;padding:8px 10px;border:1px solid var(--line,#e3e6df);border-radius:9px;background:var(--surface,#fffefa);color:var(--text,#20302a);font-size:12.5px;font-family:inherit}',
       'body #zfB272UrlDesc{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line,#e3e6df);border-radius:9px;background:var(--surface,#fffefa);color:var(--text,#20302a);font-size:12.5px;line-height:1.55;resize:vertical;font-family:inherit}',
+      /* 批次三五九：详情层编辑表单补描述字段（与挂载时 #zfB272UrlDesc 同字段 rec.desc） */
+      'body #zfB272EdDesc{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line,#e3e6df);border-radius:9px;background:var(--surface-2,#f8f8f3);color:var(--text,#20302a);font-size:12.5px;line-height:1.55;resize:vertical;font-family:inherit}',
       'body #zfB272UrlWrap .zf-b272-urlact{display:flex;justify-content:flex-end}',
       'body #zfB272Cats{display:flex;flex-direction:column;gap:6px}',
       'body #zfB272CatsHead{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line,#e3e6df);border-radius:8px;background:var(--surface,#fffefa);color:var(--muted,#7b8781);font-size:11.5px;cursor:pointer}',
@@ -631,7 +633,8 @@
       var rec = map[id];
       if (rec && rec.url) links++;
     });
-    var t = total + ' 个（内置 ' + builtin + ' 个' + (links ? ' · 链接 ' + links + ' 个' : '') + '）';
+    /* 批次三五九：内置收编后计数段随真实值伸缩（builtin 0 时不再写「内置 0 个」） */
+    var t = total + ' 个' + (builtin ? '（内置 ' + builtin + ' 个' + (links ? ' · 链接 ' + links + ' 个' : '') + '）' : (links ? '（链接 ' + links + ' 个）' : ''));
     if (cnt.textContent !== t) cnt.textContent = t;
   }
   function toggleGroup(catId, headEl) {
@@ -660,7 +663,9 @@
         + '<input id="zfB272EdName" type="text" maxlength="60">'
         + '<span class="zf-b262-lab">所属大类（改这里即移动分组）</span>'
         + '<select id="zfB272EdCat"></select>'
-        + '<div class="zf-b272-edact"><button type="button" class="btn btn-sm" id="zfB272EdSave">保存名称与大类</button></div>'
+        + '<span class="zf-b262-lab">知识说明（可选，与挂载时同一字段）</span>'
+        + '<textarea id="zfB272EdDesc" maxlength="200" placeholder="知识说明（可选）"></textarea>'
+        + '<div class="zf-b272-edact"><button type="button" class="btn btn-sm" id="zfB272EdSave">保存名称、大类与说明</button></div>'
         + '<div id="zfB272EdMsg"></div>';
       var act = q('.zf-b262-actions', pn);
       if (act) pn.insertBefore(ew, act);
@@ -699,6 +704,9 @@
       var ni = q('#zfB272EdName');
       if (ni && ni.value !== (rec.name || '')) ni.value = rec.name || '';
       fillCatSelect(q('#zfB272EdCat'), rec.cat || '', false);
+      /* 批次三五九：描述字段回填 */
+      var di = q('#zfB272EdDesc');
+      if (di) di.value = rec.desc || '';
       setMsg(q('#zfB272EdMsg'), '', null);
       var b262open = q('#zfB262Open'), b272open = q('#zfB272Open');
       if (rec.url) {
@@ -720,6 +728,9 @@
     var name = normName(q('#zfB272EdName') ? q('#zfB272EdName').value : '');
     var catSel = q('#zfB272EdCat');
     var cat = catSel ? catSel.value : '';
+    /* 批次三五九：描述与挂载时同一字段 rec.desc，空串即清除 */
+    var descEl = q('#zfB272EdDesc');
+    var desc = descEl ? String(descEl.value || '').trim().slice(0, 200) : '';
     var msg = q('#zfB272EdMsg');
     if (!name) { setMsg(msg, '名称不能为空', 'err'); return; }
     metaAll().then(function (rows) {
@@ -729,10 +740,14 @@
       return metaUpdate(id, function (r2) {
         r2.name = name;
         if (cat) r2.cat = cat; else delete r2.cat;
+        if (desc) r2.desc = desc; else delete r2.desc;
       }).then(function () {
-        setMsg(msg, '已保存：「' + name + '」归入「' + catNameOf(cat) + '」', 'ok');
+        setMsg(msg, '已保存：「' + name + '」归入「' + catNameOf(cat) + '」' + (desc ? '，说明已更新' : ''), 'ok');
         var dn = q('#zfB262Name');
         if (dn) dn.textContent = name;
+        /* 批次三五九：b262 详情层的说明输入框同步新值，避免两处口径不一 */
+        var dd = q('#zfB262Desc');
+        if (dd) dd.value = desc;
         regroup(true);
       });
     }).catch(function (err) {

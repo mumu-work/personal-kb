@@ -226,7 +226,9 @@ function groupSnap() {
     await wait(1400);
     const t2 = await pA.evaluate(groupSnap);
     const gIv = t2.groups.filter(g => g.cat === 'cat-preset-interview')[0];
-    ok('T2a post-four-fields', posts.length === 1 && posts[0].body.name === '批355云端链接A' && posts[0].body.url === 'courseware/a.html' && posts[0].body.description === '批355冒烟说明' && posts[0].body.category === '面试文件', JSON.stringify(posts));
+    /* 批359：b359 会先播种「六西格玛 · 第一章」一条（url=six-sigma-ch1.html），按 url 剔除后再数业务 POST */
+    const userPosts = posts.filter(x => x.body && x.body.url !== 'six-sigma-ch1.html');
+    ok('T2a post-four-fields', userPosts.length === 1 && userPosts[0].body.name === '批355云端链接A' && userPosts[0].body.url === 'courseware/a.html' && userPosts[0].body.description === '批355冒烟说明' && userPosts[0].body.category === '面试文件', JSON.stringify(posts));
     ok('T2b rows-coexist-same-group', !!gIv && gIv.rows.indexOf('批355本地挂载A') >= 0 && gIv.cloud.indexOf('批355云端链接A') >= 0 && gIv.cnt === '2 条', JSON.stringify(gIv).slice(0, 260));
     const t2c = await pA.evaluate(() => {
       const g = document.querySelector('.zf-b272-group[data-cat="cat-preset-interview"]');
@@ -236,7 +238,7 @@ function groupSnap() {
       const small = row ? row.querySelector('.zf-ext-rowcopy small') : null;
       return { tag: tag ? tag.textContent : null, desc: desc ? desc.textContent : null, small: small ? small.textContent : null, count: document.querySelector('#zfExtCount') ? document.querySelector('#zfExtCount').textContent : null, msg: (document.querySelector('#zfB355Msg') || {}).textContent, tone: document.querySelector('#zfB355Msg') ? document.querySelector('#zfB355Msg').getAttribute('data-tone') : null, urlLeft: (document.querySelector('#zfB355Url') || {}).value };
     });
-    ok('T2c cloud-tag-desc-count', t2c.tag === '云端' && t2c.desc === '批355冒烟说明' && /云端链接 · courseware\/a\.html/.test(t2c.small || '') && / · 云端 1 个$/.test(t2c.count || ''), JSON.stringify(t2c).slice(0, 260));
+    ok('T2c cloud-tag-desc-count', t2c.tag === '云端' && t2c.desc === '批355冒烟说明' && /云端链接 · courseware\/a\.html/.test(t2c.small || '') && / · 云端 2 个$/.test(t2c.count || ''), JSON.stringify(t2c).slice(0, 260)); /* 批359：播种行计入云端计数 → 2 个 */
     ok('T2d create-msg-and-form-cleared', t2c.tone === 'ok' && /已挂载到云端清单/.test(t2c.msg || '') && t2c.urlLeft === '', JSON.stringify({ msg: t2c.msg, urlLeft: t2c.urlLeft }));
 
     /* ---- T3 总览 chip + 资料架 chip（验收2·本地侧） ---- */
@@ -317,7 +319,8 @@ function groupSnap() {
     });
     await pA.click('#zfB355Do');
     await wait(1400);
-    ok('T6a second-row-posted', posts.length === 2 && posts[1].body.name === '批355云端链接B' && posts[1].body.category === '未分类', JSON.stringify(posts.map(x => x.body.name)));
+    const userPosts6 = posts.filter(x => x.body && x.body.url !== 'six-sigma-ch1.html');
+    ok('T6a second-row-posted', userPosts6.length === 2 && userPosts6[1].body.name === '批355云端链接B' && userPosts6[1].body.category === '未分类', JSON.stringify(posts.map(x => x.body.name)));
     const bB = await puppeteer.launch({ executablePath: '/usr/bin/chromium-browser', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'], protocolTimeout: 900000 });
     const pB = await bB.newPage(); await pB.setViewport({ width: 1440, height: 900 });
     const errsB = []; mkErrs(pB, errsB);
@@ -336,12 +339,15 @@ function groupSnap() {
     ok('T6b profileB-sees-server-rows', !!adhocProj && adhocProj.cloud.indexOf('批355云端链接A2') >= 0 && gUncatB.cloud.indexOf('批355云端链接B') >= 0, JSON.stringify(t6.groups.map(g => ({ cat: g.cat, adhoc: g.adhoc, cloud: g.cloud }))));
     ok('T6c adhoc-group-reuses-b272-shell', !!(adhocProj && adhocProj.name === '项目文件' && adhocProj.cnt === '1 条'), JSON.stringify(adhocProj).slice(0, 200));
     const t6d = await pB.evaluate(() => {
-      const chip = document.querySelector('#zfExtChips .zf-ext-chip[data-b355="1"] span');
-      return { chip: chip ? chip.textContent : null, wrap: !!document.querySelector('#zfB355Wrap') };
+      /* 批359：播种行也在 chips 里，按名字找 A2 的 chip（首取不再稳定） */
+      const spans = Array.from(document.querySelectorAll('#zfExtChips .zf-ext-chip[data-b355="1"] span'));
+      const hit = spans.filter(s => /批355云端链接A2/.test(s.textContent));
+      return { chip: hit.length === 1 ? hit[0].textContent : null, wrap: !!document.querySelector('#zfB355Wrap') };
     });
     ok('T6d profileB-overview-chip', t6d.chip === '批355云端链接A2' && t6d.wrap, JSON.stringify(t6d));
-    /* REST 回读双重证据：桩库服务端状态与 profile A 写入一致 */
-    ok('T6e server-state-rest-readback', DB.rows.length === 2 && DB.rows.filter(r => r.name === '批355云端链接A2' && r.category === '项目文件').length === 1 && DB.rows.filter(r => r.name === '批355云端链接B' && r.category === '未分类').length === 1, JSON.stringify(DB.rows.map(r => ({ n: r.name, c: r.category }))));
+    /* REST 回读双重证据：桩库服务端状态与 profile A 写入一致（批359 播种行按 url 剔除） */
+    const userRows6 = DB.rows.filter(r => r.url !== 'six-sigma-ch1.html');
+    ok('T6e server-state-rest-readback', userRows6.length === 2 && userRows6.filter(r => r.name === '批355云端链接A2' && r.category === '项目文件').length === 1 && userRows6.filter(r => r.name === '批355云端链接B' && r.category === '未分类').length === 1, JSON.stringify(DB.rows.map(r => ({ n: r.name, c: r.category }))));
     await bB.close();
 
     /* ---- T7 删除：两次点击 armed + 桩收 DELETE（验收3） ---- */
@@ -367,7 +373,7 @@ function groupSnap() {
       shelfChips: Array.from(document.querySelectorAll('#zfExtShelfList .zf-ext-chip[data-b355="1"]')).length,
       count: document.querySelector('#zfExtCount') ? document.querySelector('#zfExtCount').textContent : null
     }));
-    ok('T7c chips-and-count-updated', t7c.chips.length === 1 && /批355云端链接A2/.test(t7c.chips[0] || '') && t7c.shelfChips === 1 && / · 云端 1 个$/.test(t7c.count || ''), JSON.stringify(t7c));
+    ok('T7c chips-and-count-updated', t7c.chips.length === 2 && t7c.chips.some(c => /批355云端链接A2/.test(c || '')) && t7c.shelfChips === 2 && / · 云端 2 个$/.test(t7c.count || ''), JSON.stringify(t7c)); /* 批359：播种行 chip 常驻 → 2 条云端 */
 
     /* ---- T8 b272 本地挂载不回退（验收5·现场不变量） ---- */
     const t8 = await pA.evaluate(() => {
@@ -381,7 +387,7 @@ function groupSnap() {
         urlWrap: !!document.querySelector('#zfB272UrlWrap')
       };
     });
-    ok('T8a local-mount-intact', t8.flat === 0 && t8.gheads >= 4 && t8.localRow && t8.localRow.indexOf('批355本地挂载A') >= 0, JSON.stringify(t8));
+    ok('T8a local-mount-intact', t8.flat === 0 && t8.gheads >= 3 && t8.localRow && t8.localRow.indexOf('批355本地挂载A') >= 0, JSON.stringify(t8)); /* 批359：builtin 隐藏后未分类组常空不渲染 → 组数 3（本地面试 + 云端项目 + 云端学习·播种行） */
     ok('T8b b272-ui-intact', t8.catsBtn && t8.urlWrap, JSON.stringify(t8));
 
     /* ---- T9 零 JS 异常（两实例合计） ---- */
