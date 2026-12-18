@@ -385,6 +385,29 @@ function chipCat(sel, name) {
     ok('T7b profileB-builtin-hidden-grouped', t7b.hidden === true && !t7b.builtinChip && t7b.loose === 0, JSON.stringify(t7b));
     await bB.close();
 
+    /* ---- T7e 双播种竞态自愈：桩库注入第二条 seed 行（模拟两浏览器并发各播一条），profile D 登录应自愈去重 ---- */
+    const deletesBeforeE = deletes.length;
+    const dupRow = rowFull({ id: 'ml359-dup-0000-4000-8000-00000000000a', name: '六西格玛 · 第一章', url: 'six-sigma-ch1.html', description: '', category: '项目文件', sort: 0, created_at: '2026-12-18T09:00:00.000Z' });
+    const seedRow0 = DB.rows.filter(r => r.url === 'six-sigma-ch1.html')[0];
+    if (seedRow0 && !seedRow0.created_at) seedRow0.created_at = '2026-12-18T08:00:00.000Z'; /* 既有 seed 更早 → 保留既有（改名后的（绪）行），删 dup */
+    DB.rows.push(dupRow);
+    const bD = await puppeteer.launch({ executablePath: '/usr/bin/chromium-browser', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'], protocolTimeout: 900000 });
+    const pD = await bD.newPage(); await pD.setViewport({ width: 1440, height: 900 });
+    const errsD = []; mkErrs(pD, errsD);
+    await pD.evaluateOnNewDocument(() => {
+      localStorage.setItem('zf.session.v1', JSON.stringify({ access_token: 'tok', refresh_token: 'r', expires_at: Date.now() + 86400000, user: { id: 'u1', email: 'a@b.c' } }));
+    });
+    await pD.goto('http://localhost:' + PORT + '/#dashboard', { waitUntil: 'networkidle2', timeout: 30000 });
+    await ready(pD); await wait(3000);
+    const seedCountE = DB.rows.filter(r => r.url === 'six-sigma-ch1.html').length;
+    const dupGone = DB.rows.filter(r => r.id === 'ml359-dup-0000-4000-8000-00000000000a').length === 0;
+    const t7e = await pD.evaluate(() => ({
+      hidden: window.ZF_B359 ? window.ZF_B359.hidden() : null,
+      chipDup: Array.from(document.querySelectorAll('#zfExtChips .zf-ext-chip[data-b355="1"]')).filter(c => /六西格玛 · 第一章$/.test(c.textContent.replace(/\s+/g, ' ').trim())).length
+    }));
+    ok('T7e dedupe-selfheal', seedCountE === 1 && dupGone && deletes.length === deletesBeforeE + 1 && t7e.hidden === true && t7e.chipDup === 0, JSON.stringify({ seedCountE, dupGone, deletes: deletes.length - deletesBeforeE, t7e }));
+    await bD.close();
+
     const postsBeforeC = posts.length;
     const bC = await puppeteer.launch({ executablePath: '/usr/bin/chromium-browser', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'], protocolTimeout: 900000 });
     const pC = await bC.newPage(); await pC.setViewport({ width: 1440, height: 900 });
@@ -417,7 +440,7 @@ function chipCat(sel, name) {
     /* ---- T8 零 JS 异常（三实例合计） ---- */
     ok('T8 zero-js-errors', errsA.length === 0 && errsB.length === 0 && errsC.length === 0, (errsA.join(' || ') + ' ## ' + errsB.join(' || ') + ' ## ' + errsC.join(' || ')).slice(0, 300));
   } else {
-    ['T1a seed-auto-posted','T1b builtin-hidden-dom-zero','T1c seed-flag-set','T1d count-no-builtin-seg','T2a seed-row-in-study-group','T2b edit-modal-prefilled','T2c patch-rename-desc-cat','T2d seed-row-moved-to-project','T3a local-mount-in-panel','T3b local-chip-grouped-interview','T4a detail-form-has-desc','T4b desc-save-msg-ok','T4c desc-persist-after-reload','T5a chips-grouped-cat-order','T5b chips-content','T5c group-caption-visible','T5d shelf-grouped-same','T6a recat-chip-moves-group','T6b regroup-still-consistent','T7a profileB-sees-seed','T7b profileB-builtin-hidden-grouped','T7c unauthed-builtin-fallback','T7d unauthed-no-reseed','T8 zero-js-errors'].forEach(function (n) {
+    ['T1a seed-auto-posted','T1b builtin-hidden-dom-zero','T1c seed-flag-set','T1d count-no-builtin-seg','T2a seed-row-in-study-group','T2b edit-modal-prefilled','T2c patch-rename-desc-cat','T2d seed-row-moved-to-project','T3a local-mount-in-panel','T3b local-chip-grouped-interview','T4a detail-form-has-desc','T4b desc-save-msg-ok','T4c desc-persist-after-reload','T5a chips-grouped-cat-order','T5b chips-content','T5c group-caption-visible','T5d shelf-grouped-same','T6a recat-chip-moves-group','T6b regroup-still-consistent','T7a profileB-sees-seed','T7b profileB-builtin-hidden-grouped','T7c unauthed-builtin-fallback','T7d unauthed-no-reseed','T7e dedupe-selfheal','T8 zero-js-errors'].forEach(function (n) {
       ok(n, false, '红控基线无 b359 模块（预期红）');
     });
   }

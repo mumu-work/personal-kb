@@ -74,10 +74,6 @@
   function isSeedUrl(u) {
     return !u || u === SEED_URL || /(^|\/)six-sigma-ch1\.html$/i.test(String(u || ''));
   }
-  function findSeed(rows) {
-    for (var i = 0; i < rows.length; i++) if (isSeedUrl(rows[i] && rows[i].url)) return rows[i];
-    return null;
-  }
 
   /* ================= ① 内置条目收编 ================= */
   function applyHide(on) {
@@ -109,6 +105,32 @@
       });
   }
 
+  function dedupeNow(seeds) {
+    /* 多端并发首开竞态自愈：保留 created_at 最早一条，其余走产品自身 REST DELETE（b355 srvRemove 同路） */
+    S.busy = true;
+    var keep = seeds[0];
+    for (var i = 1; i < seeds.length; i++) {
+      if (String(seeds[i].created_at || '') < String(keep.created_at || '')) keep = seeds[i];
+    }
+    var rest = seeds.filter(function (r) { return r !== keep; });
+    Promise.all(rest.map(function (r) {
+      return req(function () { return SB().remove(TABLE, 'id=eq.' + encodeURIComponent(r.id)); });
+    }))
+      .then(function () {
+        S.busy = false;
+        console.warn('[mod-b359] 检测到 ' + seeds.length + ' 条重复播种的内置条目，已自愈保留最早一条');
+        var p = window.ZF_B355;
+        if (p && typeof p.reload === 'function') {
+          Promise.resolve(p.reload()).then(function () { evaluate(); }).catch(function () { evaluate(); });
+        } else evaluate();
+      })
+      .catch(function (err) {
+        S.busy = false;
+        console.warn('[mod-b359] 重复条目去重失败（下轮触发会再试）：' + (err && err.message ? err.message : err));
+      });
+    return true;
+  }
+
   function evaluate() {
     if (!authed()) { applyHide(false); return; } /* 未登录：硬编码内置项照常显示（本地渲染链不动） */
     if (!loadedNow()) {
@@ -121,7 +143,14 @@
     }
     S.evalTries = 0;
     var rows = rowsNow();
-    if (findSeed(rows)) {
+    var seeds = [];
+    for (var ri = 0; ri < rows.length; ri++) if (isSeedUrl(rows[ri] && rows[ri].url)) seeds.push(rows[ri]);
+    if (seeds.length > 1) {
+      /* 多端并发首开竞态：各自 POST 过一条（本机 flag 只防本端）——自愈去重，保留 created_at 最早一条 */
+      if (S.busy) return;
+      if (dedupeNow(seeds)) return;
+    }
+    if (seeds.length === 1) {
       var f = loadFlag();
       if (!f.seeded) saveFlag({ seeded: true }); /* 其他浏览器播的：本机也记位，防本机误再播 */
       applyHide(true);
