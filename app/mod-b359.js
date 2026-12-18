@@ -88,7 +88,19 @@
   function seedNow() {
     if (S.busy) return;
     S.busy = true;
-    req(function () { return SB().insert(TABLE, { name: SEED.name, url: SEED.url, description: SEED.description, category: SEED.category, sort: SEED.sort }, '*'); })
+    /* 批368：播种即私有口径（visibility+storage_path，SQL #51 字段）。SQL #51 未执行的
+       窗口期列不存在（PGRST204/42703）→ 自动回落旧五要素载荷重试一次；
+       SQL #51 执行时其 §3 回填会把该行补成私有，两条路径殊途同归。 */
+    var legacy = { name: SEED.name, url: SEED.url, description: SEED.description, category: SEED.category, sort: SEED.sort };
+    var payload = Object.assign({}, legacy, { visibility: 'private', storage_path: SEED.url });
+    var ins = function (p) { return req(function () { return SB().insert(TABLE, p, '*'); }); };
+    ins(payload)
+      .catch(function (err) {
+        var code = String((err && err.body && err.body.code) || '');
+        var msg = String((err && err.message) || '') + ' ' + String((err && err.body && err.body.message) || '');
+        if (code === 'PGRST204' || code === '42703' || (err && err.status === 400 && /visibility|storage_path/i.test(msg))) return ins(legacy);
+        throw err;
+      })
       .then(function (res) {
         S.busy = false;
         var rec = Array.isArray(res) ? res[0] : res;
@@ -223,7 +235,7 @@
     var nameById = {};
     st.cats.forEach(function (c) { nameById[c.id] = c.name; });
     var entries = chips.map(function (el) {
-      var key = el.getAttribute('data-b355-open') || el.getAttribute('data-ext-open') || '';
+      var key = el.getAttribute('data-b355-open') || el.getAttribute('data-b368-open') || el.getAttribute('data-ext-open') || ''; /* 批368：私有 chip 打开属性分流到 data-b368-open，分组键同步认 */
       var cat;
       if (el.getAttribute('data-b355') === '1') cat = cloud[key] || '未分类';       /* 云端 chip：服务端 category 名 */
       else if (/^builtin:/.test(key)) cat = '未分类';                                 /* 硬编码内置（收编前/回归兜底期） */

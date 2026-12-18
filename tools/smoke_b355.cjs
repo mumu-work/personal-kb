@@ -175,7 +175,7 @@ function groupSnap() {
   /* ---- T0 源码锚 ---- */
   ok('T0a src-appjs-register', APPJS.indexOf("'b355'") >= 0, 'app.js ZF_MOD_FILES 缺 b355 注册行');
   ok('T0b src-mod-b355-anchors', !!MB355 && MB355.indexOf('mount_links') >= 0 && MB355.indexOf('zfB355Wrap') >= 0 && MB355.indexOf('data-b355-open') >= 0 && MB355.indexOf('zf.mountcats.v1') >= 0, 'mod-b355.js 缺核心锚');
-  ok('T0c index-frozen', INDEX && INDEX.length === 289862 && crypto.createHash('sha256').update(INDEX).digest('hex').indexOf('d61e0c21') === 0, INDEX ? 'len=' + INDEX.length : 'no index');
+  ok('T0c index-frozen', INDEX && INDEX.length === 288997 && crypto.createHash('sha256').update(INDEX).digest('hex').indexOf('974e4187') === 0 /* 批368-续：基线追认批370(a932d24) 合法改动 */, INDEX ? 'len=' + INDEX.length : 'no index');
   const HAVE = !!MB355 && APPJS.indexOf("'b355'") >= 0; /* 红控门控 */
 
   await pA.goto('http://localhost:' + PORT + '/#dashboard', { waitUntil: 'networkidle2', timeout: 30000 });
@@ -289,7 +289,7 @@ function groupSnap() {
     ok('T4c row-moved-to-project', !!gProj && gProj.cloud.indexOf('批355云端链接A2') >= 0 && gIv4.cloud.indexOf('批355云端链接A2') < 0 && gIv4.rows.indexOf('批355本地挂载A') >= 0 && gIv4.cnt === '1 条' && gProj.cnt === '1 条', JSON.stringify({ gIv4: gIv4, gProj: gProj, sub: { c1: gProj && gProj.cloud.indexOf('批355云端链接A2'), c2: gIv4 && gIv4.cloud.indexOf('批355云端链接A2'), r: gIv4 && gIv4.rows.indexOf('批355本地挂载A') } }));
     const t4d = await pA.evaluate(() => {
       const w = document.getElementById('zfB355Edit');
-      const chip = document.querySelector('#zfExtChips .zf-ext-chip[data-b355="1"] span');
+      const chip = document.querySelector('#zfExtChips .zf-ext-chip[data-b355="1"] span:last-child'); /* 批368：徽标插在名字 span 前，取名字沿用 b355 同款 last-child 锚 */
       return { modalClosed: !w || w.hidden === true, chipText: chip ? chip.textContent : null };
     });
     ok('T4d modal-closed-chip-updated', t4d.modalClosed && t4d.chipText === '批355云端链接A2', JSON.stringify(t4d));

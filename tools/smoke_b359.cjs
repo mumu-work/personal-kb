@@ -169,7 +169,7 @@ function ovSnap() {
       cat: g.getAttribute('data-b359-cat') || '',
       head: g.querySelector('.zf-b359-ghead') ? g.querySelector('.zf-b359-ghead').textContent : null,
       headH: g.querySelector('.zf-b359-ghead') ? g.querySelector('.zf-b359-ghead').getBoundingClientRect().height : 0,
-      chips: Array.from(g.querySelectorAll('.zf-ext-chip')).map(c => c.textContent.trim())
+      chips: Array.from(g.querySelectorAll('.zf-ext-chip')).map(c => { const sp = c.querySelector('span:last-child'); return (sp ? sp.textContent : c.textContent).trim(); }) /* 批368：徽标插在名字 span 前，文本取名字 span（b355 同款锚） */
     }));
     return { total: chips.length, loose: loose, groups: groups };
   }
@@ -203,7 +203,7 @@ function chipCat(sel, name) {
   ok('T0c src-mod-b359-anchors', !!MB359 && MB359.indexOf('six-sigma-ch1.html') >= 0 && MB359.indexOf('zf.b359.v1') >= 0 && MB359.indexOf('zf-b359-group') >= 0 && MB359.indexOf('ZF_B359_HIDE_BUILTIN') >= 0, 'mod-b359.js 缺核心锚');
   ok('T0d src-mod-b272-desc-field', !!MB272 && MB272.indexOf('zfB272EdDesc') >= 0, 'mod-b272.js 缺 #zfB272EdDesc 描述字段');
   ok('T0e src-mod-b355-loaded-probe', !!MB355 && MB355.indexOf('loaded: function () { return S.rows !== null; }') >= 0, 'mod-b355.js 缺 loaded 探针');
-  ok('T0f index-frozen', INDEX && INDEX.length === 289862 && crypto.createHash('sha256').update(INDEX).digest('hex').indexOf('d61e0c21') === 0, INDEX ? 'len=' + INDEX.length : 'no index');
+  ok('T0f index-frozen', INDEX && INDEX.length === 288997 && crypto.createHash('sha256').update(INDEX).digest('hex').indexOf('974e4187') === 0 /* 批368-续：基线追认批370(a932d24) 合法改动 */, INDEX ? 'len=' + INDEX.length : 'no index');
   const HAVE = !!MB359 && APPJS.indexOf("'b359'") >= 0 && !!MB272 && MB272.indexOf('zfB272EdDesc') >= 0;
 
   /* ================= profile A：播种 + 收编编辑 + 描述编辑 + 分组 ================= */
@@ -257,7 +257,10 @@ function chipCat(sel, name) {
       document.querySelector('#zfB355EdDesc').value = '六西格玛入门：第一章绪论与基本框架';
       document.querySelector('#zfB355EdCat').value = '项目文件';
     });
-    await pA.click('#zfB355EdSave');
+    /* 批368：种子行转私有后编辑弹窗由 b368 装饰（b355 保存钮隐藏、b368 保存钮接管，PATCH 同为三字段）；
+       无 b368 的基线树回落原生钮 */
+    await pA.waitForFunction(() => !!document.querySelector('#zfB355Edit #zfB368EdSave'), { timeout: 3000 }).catch(() => {});
+    await pA.evaluate(() => { const b = document.querySelector('#zfB368EdSave') || document.querySelector('#zfB355EdSave'); if (b) b.click(); });
     await wait(1400);
     const t2c = await pA.evaluate(groupSnap);
     const gProj = t2c.groups.filter(g => g.cat === 'cat-preset-project')[0];

@@ -300,7 +300,7 @@
         ta.value = descOf(r);
       }
       var meta = r.builtin
-        ? '内置 · 仓库文件 six-sigma-ch1.html · 随站点更新'
+        ? '内置 · 私有存储 kb-materials/six-sigma-ch1.html · 登录后可取（批368 迁移）'
         : ('本地挂载 · ' + fmtBytes(r.size) + ' · 上传于 ' + fmtTime(r.at) + ' · 仅存本机浏览器（IndexedDB）');
       q('#zfB262Meta').textContent = meta;
       detailMsg('', null);
@@ -342,7 +342,11 @@
     var id = B262.detailId;
     if (!id) return;
     var bi = builtinRec(id);
-    if (bi) { window.open(bi.url, '_blank', 'noopener'); return; }
+    /* 批368：内置素材已挪私有存储——优先走 b368 登录态签名链路；b368 未加载时回落旧口径 */
+    if (bi) {
+      if (window.ZF_B368 && typeof window.ZF_B368.openBuiltin === 'function') { window.ZF_B368.openBuiltin(); return; }
+      window.open(bi.url, '_blank', 'noopener'); return;
+    }
     refreshMetaMap().then(function (map) {
       var r = map[id];
       if (!r) { toast('这条挂载记录已不存在'); return; }

@@ -372,13 +372,13 @@
       var box = q(sel);
       if (!box) return;
       qa('[data-b355="1"]', box).forEach(function (el) {
-        var id = el.getAttribute('data-b355-open');
+        var id = el.getAttribute('data-b355-open') || el.getAttribute('data-b368-open'); /* 批368：b368 装饰把私有 chip 打开键分流到 data-b368-open，清扫认活防三方自激循环（实测 mutPerSec=264） */
         var alive = false;
         for (var i = 0; i < rows.length; i++) if (rows[i].id === id) { alive = true; break; }
         if (!alive) el.parentNode.removeChild(el);
       });
       rows.forEach(function (rec) {
-        var ex = box.querySelector('[data-b355-open="' + rec.id + '"]');
+        var ex = box.querySelector('[data-b355-open="' + rec.id + '"],[data-b368-open="' + rec.id + '"]'); /* 批368：私有 chip 装饰态同样认活，就地刷新不重建 */
         if (!ex) { box.appendChild(buildChip(rec)); return; }
         /* 编辑改名后同步刷新既有 chip 标签（同名 id 幂等补绘不会重建，须就地更新文本） */
         var sp = ex.querySelector('span:last-child') || ex.querySelector('span');
