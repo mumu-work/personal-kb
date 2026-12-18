@@ -513,6 +513,8 @@ node tests/smoke/smoke.cjs
 
 五条都对应「断言看着通过、实际没验住」的坑，按「现象→正确口径→失败判据」写，设计用例时直接照抄（第 5 条批次264 补录 · 2026-12-14）。
 
+第 11~14 条为批次372 补录（2026-12-18），来源=批361 / 批363 / 批367 的 QA 实测记录与总调度当日变更清单；这四条**未在本批复跑线上复现**（知识管理批只做文档增量），证据状态见文末「数据风险与置信度说明」。
+
 ### 1. `v_nodes.title` 服务端过滤静默失效——先拉全量，再客户端过滤断言
 
 - **现象**：对 `v_nodes` 发 `?title=eq./like./in.` 请求，HTTP 200、无 error，但返回的是**整张节点表**。前端若把「服务端已筛过」当正确性前提，用例必假绿。
@@ -575,6 +577,30 @@ node tests/smoke/smoke.cjs
 - **正确做法**：三层都用 hook 把阈值压到 3s 内取证，断言「占位 → 副文案 → 横幅」各自出现与退场；**判真挂起必须扣住单个模块请求（HOLD 不响应）**，不能靠「等过 30s 没到齐」——冷启动实测 25.2s / 38.9s，后者本就越线（BUG-269 已判为阈值校准问题、决策暂缓，不改默认值）。
 - **失败判据**：加载窗内提前露出原生空态（「尚无快照」/「全部 0」/「—」）= BUG-250/251 回归；横幅计数当实时进度用（「49/51」而 done=4）= 判据错误；用默认 30s 越线直接记「挂起」= 假红。
 
+### 11. 合并弹窗 0×0 卡点——先按真实 UI 链路绕开，再判功能（批372 补录 · 2026-12-18，批361 实测）
+
+- **现象**：合并流程自动化里停在「弹窗渲染盒 0×0 / 点确定无反应」，看着像合并不可用；实为弹窗未真正浮出（没被激活或被上层遮住），而元素存在性断言对 0×0 元素**恒过**，脚本一路绿或一路假红。
+- **正确口径**：①先按**真实 UI 链路**把合并弹窗走到台前（模块 / 节点操作入口 → 合并 → 按真实坐标点确定），把 0×0 卡点绕过去——**卡点本身不是功能结论**；②进入后先过 DEV 手册 §10.4 四项判据（computed display / visibility / opacity、rect 宽高 > 0、`elementFromPoint` 命中弹窗本体与层内首控件），再点；③结果断言放数据侧：被合并方节点消失 / 资产（区块、关联）过户到保留方 / `relations` 行变化。
+- **失败判据**：只凭「按钮或弹窗 rect 0×0」判「合并入口缺失」= 判据错误（属 UI 假 FAIL，同族见 DEV 手册 §9 第 20 条与 §10.4）；点了确定但库内零变化，才是真 FAIL。
+
+### 12. 回收站对账口径——`API.trashNodes` 全量取，`v_nodes` 过滤双核（批372 补录 · 2026-12-18，批363 实测）
+
+- **现象**：按「分页 / 窗口」假设取回收站行，条数总对不上；想用 `v_nodes?title=eq.…` 精确捞夹具行，返回的却是整表。
+- **正确口径**：①`API.trashNodes` 一次返回**全量、没有 limit 参数**——对账一律与「全量集合」比，不得假设分页或窗口；②`v_nodes` 的 `title` 服务端过滤**静默失效**（同速查 1 与 DEV 手册 §10.1），因此**客户端 filter 必须保留**，形成「服务端结果 + 客户端结果」双核，两口径不等即判「过滤未生效」，**不得拿服务端条数下结论**；③回收站行与 `v_nodes`（`deleted_at is null`）分开对账，别把两套口径混成一条断言。
+- **失败判据**：删掉客户端 filter、只信服务端筛选结果 → 用例本身错；全量集合比对差 1 行以上且已排除夹具前缀 → 先按墓碑 / 软删口径排查（速查 2、4），再判差距。
+
+### 13. 「更多节点操作」是假按钮——单节点删除的唯一真实 UI 链路=模块删除（批372 补录 · 2026-12-18，批367 实测）
+
+- **现象**：节点行上的「更多节点操作」点下去有提示（`data-toast`），但**没有任何真实动作**——它是占位假按钮，与 DEV 手册 §9 第 23 条「跳转按钮 data-toast 占位未接线」同族（这一例连跳转都没有）。
+- **正确口径**：①判「按钮可用」只看行为（路由变了 / RPC 发了 / 库行变了），只捕获到一条 toast 一律记「未接线」（先 `grep` 该按钮是否只有 `data-toast`）；②**单节点删除的唯一真实 UI 链路 = 模块删除**——节点行自身没有可用的删除入口；要删单节点，要么走模块层删除（连带删该模块节点，需先确认再动手），要么走 `fn_node_trash` 实测路径并在用例里注明「非 UI 链路」；③夹具优先用 `QA-` 前缀模块整模块删除，删后回读 `v_nodes`（`deleted_at is null`）基线。
+- **失败判据**：拿「更多节点操作」菜单点删除当唯一链路去验节点删除 = 用例不成立（必假红或假绿）；把 toast 当成功证据 = 判据错误。
+
+### 14. M4-F11 既有关系编辑弹窗入口未定位（`editEntryMissing` · 遗留待补验）
+
+- **状态**：批372 汇总时点（2026-12-18），批361 记录 `editEntryMissing`——M4-F11「既有关系编辑」的**弹窗入口没定位到**：b236 族链路里的编辑弹窗（`#zfRelEditModal`）与关系行编辑触发（`[data-zf-rel-edit]`）在源码/文档里都有，但「从界面哪个入口进入编辑既有关系」这条路径尚未走通取证。**这是补验缺口，不是缺陷结论。**
+- **正确口径**：①**不得据「找不到入口」直接判功能缺失**——先按 DEV 手册 §9 第 24 条（编辑入口寄生于可缺失区块）与第 25 条（空态专属入口假可用）排除「入口只在别的形态下出现」，再排除前置条件「库内本来没有既有关系时，编辑入口本就不该出现」；②补验顺序：先造一条既有关系 → 逐个候选入口（关联枢纽编辑钮 / 关系行悬停 / 详情页）真实坐标点开 → 断言弹窗 `hidden` 由 true 翻 false + 改动真的落库；③结论要么给出可复现的入口锚，要么如实记「入口未定位 · 待补验」。
+- **失败判据**：把「入口未定位」写成「功能缺失 / 缺陷」= 事实越界；把 `[data-zf-rel-edit]` 元素存在当成「编辑入口可用」= 只验了元素存在、没验可达（同族口径见 DEV 手册 §9 第 26 条：弹层验收必须看弹层自身显隐翻转）。
+
 ## 十五、慢网就绪窗复验方法论（批次293 实测口径 · 2026-12-15）
 
 适用：BUG-271 家族（数据未就绪窗口内打开节点报错 / 守卫空转）、以及任何「慢网 + 立即操作」类缺陷。
@@ -620,7 +646,7 @@ node tests/smoke/smoke.cjs
 | 模块 | 入口选择器 | 可观测探针/状态 | 主体文件 |
 |---|---|---|---|
 | 仪表盘 | `#page-dashboard`、`#heroDonePct` | `ZF_MOD.api.D.modules` | app.js `renderDashboard` |
-| 目录树 | `#page-module`、`.directory-row` | `ZF_MOD.api.D` | app.js `renderModule` |
+| 目录树 | `#page-module`、`.directory-row` | `ZF_MOD.api.D`；节点行「更多节点操作」是 `data-toast` **假按钮**（批367），单节点删除唯一真实 UI 链路=模块删除（速查 13） | app.js `renderModule` |
 | 节点详情 | `#page-knowledge`、`.block-content[data-block-id]` | `ZF_B91.state`（拖拽/复制/合并闸门） | app.js `openNode`、mod-b91 |
 | 项目库 | `#page-projects`、`#zfM6Rows .zf-m6-row` | `window.ZF_M6` | mod-project、mod-m6x |
 | 面试库 | `#page-interviews`、`#interviewMain` | `ZF_M7._state`、`ZF_B133.probe()`、`ZF_B131.state`、`ZF_B134.state`（**ZO_M7 闭包不可达**） | app.js M7 段、mod-b121/127/131/133/134 |
@@ -632,8 +658,22 @@ node tests/smoke/smoke.cjs
 | 搜索·面试问答桶 | `#page-search`、`.zf-search-group`（`.zf-sg-name`/`.zf-sg-count`） | `api.ivSearch()` 返回 `{items,total,limit,offset}` | app.js `renderSearch` 合并分支、mod-b77、RPC `fn_interview_search` |
 | 挂载大类面板（M8-F13） | `#zfExtRows`、`.zf-b272-ghead`、`.zf-b272-group`、`.zf-ext-row` | `ZF_B272={version,cats,collapsed,state,populate}`；分组守卫 `domGrouped` 结果 | mod-b272 `regroup`/`populateDetail`/`domGrouped`；app.js 批次十二段（`var EXT_KEY = 'zf.mounts.v1'`） |
 | 挂载面板 · 云端链接清单（M8-F13 增强②，批355b） | 挂载 HTML 面板内「云端链接清单」区块（`#zfB355Wra` 前缀元素）、`#zfExtCount` 计数条 | 建/改/删链接（名称/链接/描述/分类）后回读列表行与计数同步变化；已知陷阱：BUG-298 删空后计数文案不回落（整页重载才恢复）、BUG-299 登录后提示文案残留（批356 修复中），均展示层不影响数据；本地文件挂载存 IndexedDB（`zf.mounts.v1`）跨浏览器不可见属正常口径，勿当缺陷 | mod-b355（`srvList`/`srvCreate`/`srvUpdate`/`srvRemove`/`updateCounts`/`syncAuthHint`）；服务端 mount_links 表（SQL #49，4.30→4.31，TR-1006） |
-| 合并 / 复制（节点树） | 合并弹窗（`mergeTargetOptions`/`paintMergeSummary`/`doMerge`）、复制弹窗 `openCopyModal` | `ZF_B91.state.probe` 与 `probeWhy`（move/copy/merge：ready/missing/signature/db）；合并侧 `S.mergeKeep` | mod-b91 `doMerge`（grep `zfConflict`）、`liveCopyProbe`；SQL #46 未执行前 copy 预检=400 21000 |
+| 合并 / 复制（节点树） | 合并弹窗（`mergeTargetOptions`/`paintMergeSummary`/`doMerge`）、复制弹窗 `openCopyModal` | `ZF_B91.state.probe` 与 `probeWhy`（move/copy/merge：ready/missing/signature/db）；合并侧 `S.mergeKeep`；**0×0 卡点按速查 11 先走真实 UI 链路，禁据 rect 判「入口缺失」** | mod-b91 `doMerge`（grep `zfConflict`）、`liveCopyProbe`；SQL #46 未执行前 copy 预检=400 21000 |
+| 关联枢纽（M4） | 关系行编辑触发 `[data-zf-rel-edit]`、编辑弹窗 `#zfRelEditModal`（b236 族已知锚，DEV §8 关联枢纽条） | `editEntryMissing`：M4-F11「既有关系编辑」**入口未定位 · 待补验**（批361，判据见速查 14；不得据此判功能缺失） | it14（`editing` 闭包 + `lastEditRelId` 捕获）、mod-core `U.openModal`（弹层提层）、app.js `GROUP_OF` |
 | 模板导入（含二次导入） | `#page-import`、`#importText`、`#parseImportBtn`、`#zf22LoadTplBtn`、`#importBatchList` 回执 | 回执 `updated`/`skipped`/`created`；`v_batches.receipt` | app.js 渲染、mod-b74（模板按钮运行时注入）、mod-b84 `rebuildPlan`；SQL 侧 `fn_apply_import`（update 分支 tmp 映射） |
 | 加载期与启动窗 | `#page-snapshots` 三处占位、页顶 `#zfModSlowBanner`、`#commandModal`/`#commandInput` | `ZF_B256.state`（paintedAt/slowShown）、`MF.ready`、横幅存在性；启动窗内 `.modal-backdrop` hidden 采样 | mod-b256；app.js `loadMods`/`bootNavKeepModals` |
-| 回收站 | `#page-recycle`、`.recycle-row` | — | app.js `renderRecycle` |
+| 回收站 | `#page-recycle`、`.recycle-row` | 对账走 `API.trashNodes`（**全量返回、无 limit 参数**）与 `v_nodes` 分开比；`v_nodes` 的 `title` 服务端过滤静默失效 → **客户端 filter 必须保留（双核）**（速查 12）；已知 BUG-303：`index.html` 硬编码 3 条原型演示行 + 启动空窗静态快照（修复批370 在途，判据=未就绪态只许加载占位 / DEV §9 第 37 条） | app.js `renderRecycle` |
 | 弹窗守卫 | `.modal-backdrop`、`.zfmod-backdrop` | `ZF_B134X.guardOn`/`delegated`、`U.pickerArmed`、`U.pickerBackdropGuard`(b138 起拦截在 core，早期窗口探针) | mod-core、mod-b134x |
+
+## 数据风险与置信度说明（批次372 补录 · 2026-12-18）
+
+本手册原有条目的证据状态沿用各自条内标注；下表只记批次372 新增 / 改动内容的证据状态。凡标「待核验」的，不得单独当作能力判断或缺陷结论的依据。
+
+| 场景/主张 | 事实状态 | 数据风险与限制 | 置信度 | 核验方式 |
+|-|-|-|-|-|
+| 速查 11：合并弹窗 0×0 卡点按真实 UI 链路绕开再判功能 | 待核验事实（口径来自批361 QA 实测记录） | 本批（知识管理批）只做文档增量，未复跑线上复现；「真实 UI 链路」的具体点击序列以批361 记录与当次脚本为准，本手册未逐行复核脚本源码 | 中 | 批361 QA 实测记录（派单清单 2026-12-18）；交叉引用 DEV_HANDBOOK §10.4 四项判据 |
+| 速查 12：`API.trashNodes` 全量无 limit、`v_nodes.title` 过滤须客户端双核 | 已核验事实（条款级）/ 待核验事实（当次行数） | 「全量无 limit」取自批363 QA 对账口径与 DEV 手册 `blockTrashList` 词条；具体行数随时点漂移，本手册不抄任何行数 | 中高 | 派单清单 2026-12-18；DEV_HANDBOOK §10.1（视图列过滤静默失效）与附B `blockTrashList` 词条 |
+| 速查 13：「更多节点操作」为 `data-toast` 假按钮、单节点删除唯一真实 UI 链路=模块删除 | 待核验事实 | 取自批367 QA 实测记录；本批未复核该按钮处理器，也未验「模块删除」是否真为唯一链路（属记录口径） | 中 | 派单清单 2026-12-18；同族纪律见 DEV_HANDBOOK §9 第 23 条 |
+| 速查 14 / 定位表「关联枢纽（M4）」：`editEntryMissing`，M4-F11 既有关系编辑入口未定位 | 待核验事实（明确的补验缺口） | **不是缺陷结论**；缺口成因未查（未排除「无既有关系时入口本不该出现」这一前置），入口锚未取证 | 低（结论未成立，仅记录缺口） | 批361 QA 记录；`#zfRelEditModal` / `[data-zf-rel-edit]` 锚见 DEV_HANDBOOK §8 关联枢纽条；待补验动作见速查 14「正确口径」② |
+| 定位表「回收站」：BUG-303 原型演示行（3 条）+ 启动空窗 | 待核验事实 | 缺陷与行数取自 2026-12-18 缺陷登记清单；修复（批370）当时在途未上线，**不得据此判「已修复」** | 中 | 派单清单 2026-12-18；修复状态以批370 交付评论为待核来源 |
+
