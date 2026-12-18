@@ -44,6 +44,21 @@
 
   function list(r) { return (r && r.items) || []; }
 
+  /* 批364（M8-F04①）：标签入参归一化——接受数组或字符串（逗号/中文逗号/分号/换行/空格分隔），
+     逐项 trim、去空、去重；undefined/null/'' → []（= 不带 p_tags，旧调用零影响）。
+     服务端 fn_material_add p_tags / fn_material_tags_set 做同样归一化（SQL #50），两侧口径一致。 */
+  function zfTagsParse(tags) {
+    var out = [];
+    function push(s) {
+      s = String(s == null ? '' : s).trim();
+      if (s && out.indexOf(s) < 0) out.push(s);
+    }
+    if (tags == null) return out;
+    if (Array.isArray(tags)) { tags.forEach(push); return out; }
+    String(tags).split(/[\n\r,，;；]+|\s+/).forEach(push);
+    return out;
+  }
+
   /* BUG-241（批次242）：快照窗口的墓碑计数。fn_version_list 旧实现先按 p_limit 取行再排除软删快照，
      墓碑（fn_version_delete 留下的 tombstone）白占窗口位 → versions() 需按此数放大 p_limit。
      取值来源 fn_version_retention_get 的 tombstoned（SQL #35 起才有）；缺 SQL/401/网络失败一律退 0，
@@ -334,12 +349,35 @@
     },
     revealMaterial: function (id) { return call('fn_material_reveal', { p_id: id }); },
     /* 批次三十五（BUG-085）：整篇进资料库（不解析）——fn_material_add 已在库，前端此前没有入口 */
-    materialAdd: function (title, body, isSensitive, type) {
+    /* 批364（M8-F04①）：可选第 5 参 tags——未传/为空时 payload 逐位与旧版一致（旧链路零影响）；
+       非空才带 p_tags。SQL #50 未执行时库侧还是旧四参签名，不认 p_tags（PGRST202
+       "Could not find the function"）——降级重发一次不带 p_tags：资料照常入库、标签丢弃，
+       返回体挂 __b364TagsDropped 标记，由调用方如实提示，不假装挂签成功。 */
+    materialAdd: function (title, body, isSensitive, type, tags) {
       var t = String(title == null ? '' : title).trim();
       if (!t) return Promise.reject(new Error('资料标题不能为空'));
-      return call('fn_material_add', {
+      var p = {
         p_title: t, p_body: String(body == null ? '' : body),
         p_is_sensitive: !!isSensitive, p_type: type || 'doc'
+      };
+      var arr = zfTagsParse(tags);
+      if (!arr.length) return call('fn_material_add', p);
+      p.p_tags = arr;
+      return call('fn_material_add', p).catch(function (e) {
+        if (!(e && (e.code === 'PGRST202' || (e.body && e.body.code === 'PGRST202') || /Could not find the function/i.test(String(e && e.message || ''))))) throw e;
+        delete p.p_tags;
+        return call('fn_material_add', p).then(function (r) {
+          if (r && typeof r === 'object') r.__b364TagsDropped = true;
+          return r;
+        });
+      });
+    },
+    /* 批364（M8-F04①）：补挂/改既有资料标签——fn_material_tags_set（SQL #50，全量覆盖式）。
+       库侧未执行时的 PGRST202 由调用方（mod-b364）按「缺函数」降级，这里不做静默兜底——
+       改标签失败必须如实报，不冒充保存成功。 */
+    materialTagsSet: function (id, tags) {
+      return call('fn_material_tags_set', {
+        p_material: id, p_tags: zfTagsParse(tags)
       });
     },
 

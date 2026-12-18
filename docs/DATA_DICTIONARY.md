@@ -151,7 +151,7 @@
 
 **补录（批次119 · 2026-12-13，KM 统一收录）**
 
-- **批次号承载口径**：`fn_material_add` 无 batch / tags 参数；导入原稿标题写「导入原稿·批次 <短8位>」、正文写「导入批次号：<完整 uuid>」，反查走 `fn_search` 或 `v_materials` ilike。来源：批次113 · 2026-12-13
+- **批次号承载口径**：`fn_material_add` 无 batch 参数（tags 自批364 起前端可带 p_tags，后端接线见 SQL #50 草稿）；导入原稿标题写「导入原稿·批次 <短8位>」、正文写「导入批次号：<完整 uuid>」，反查走 `fn_search` 或 `v_materials` ilike。来源：批次113 · 2026-12-13；tags 口径批364 修订 · 2026-12-18
 - **`fn_apply_import` 合成 update op 契约**：mode='update'；targetId 必须是已存在的 uuid；blocks 禁带 tags；按 (node_id, type, coalesce(title,'')) 命中即 append；同名须前端去重。来源：批次113 · 2026-12-13
 - **`fn_apply_import` update 分支必须登记 tmp 映射（BUG-258 / #45，4.26→4.27）**：tmp 是导入计划里跨段寻址的唯一键（模块段、节点段、关联段共用）；create 分支登记（仓库 `supabase/schema.sql:425`，update 分支自 `:377` 起、425 在 `else`=create 分支；模块段同形状登记在 `:372`，grep 须带 `r_node`）、update 分支也必须拿 `targetId` 回登，否则同模板二次导入的 `[关联]` 行会因 `fromTmp` 解析成 NULL 而被 400 拦下。**凡新增 `mode`，都要回答「这个分支要不要登记 tmp 映射」**。来源：批258 交付评论 · 2026-12-15
 - **`batches.receipt.undoneAt` 撤销语义**：撤销标记只写在 receipt JSON 内，表列 `undone_at` 恒为 null；`fn_batch_list` 结果含已撤销批次。来源：批次113 · 2026-12-13
@@ -230,7 +230,8 @@
 
 | 函数 | 参数 | 用途 | 被调用模块 |
 |-|-|-|-|
-| `fn_material_add` | p_title text, p_body text, p_is_sensitive boolean, p_type text | 新增一份资料 | app / mod-b76 |
+| `fn_material_add` | p_title text, p_body text, p_is_sensitive boolean, p_type text **+ p_tags text[] default '{}'（SQL #50 草稿，4.31→4.32，待总调度执行；执行前旧四参签名在库，前端带 p_tags 会被拒后降级重发）** | 新增一份资料（可挂 0~N 标签，归一化 trim/去空/去重后落 materials.tags） | app / mod-b76 / mod-b364 |
+| `fn_material_tags_set` | p_material uuid, p_tags text[]（全量覆盖式；**SQL #50 草稿待执行**） | 补挂/改/清空既有资料的标签（校验归属；内容一致返回 {updated:false,already:true}） | mod-b364 |
 | `fn_material_link` | p_material uuid, p_node uuid, p_relation text, p_note text | 把资料挂到节点（派生或引用） | mod-b86 / mod-it14 |
 | `fn_material_unlink` | p_material uuid, p_node uuid | 解掉一条资料挂载 | api（统一封装层） |
 | `fn_material_split` | p_material uuid, p_node_ids uuid[], p_force boolean | 一份资料拆给多个节点（引用式） | mod-b86 |

@@ -5582,6 +5582,7 @@
       + '<div class="zf-mat-whole-body">'
       + '<input id="zfMatWholeTitle" type="text" maxlength="120" placeholder="资料标题（必填，例如：某次评审的完整记录）" />'
       + '<textarea id="zfMatWholeBody" placeholder="整篇原文粘贴到这里（可留空，只存标题）"></textarea>'
+      + '<input id="zfMatWholeTags" type="text" maxlength="200" placeholder="标签（可选，逗号/空格分隔，可多个；入库后也可在资料库补挂）" list="zfB364TagList" />'
       + '<div class="zf-mat-whole-foot"><label><input type="checkbox" id="zfMatWholeSensitive" /> 含敏感内容（导出按占位过滤）</label>'
       + '<button type="button" class="btn btn-primary" id="zfMatWholeSave">整篇进资料库</button></div>'
       + '<small class="zf-mat-whole-last" id="zfMatWholeLast">只写 materials 一行（fn_material_add）：不解析、不建节点、不改节点关联；拆解仍在资料库「资料血缘」里做。</small>'
@@ -5596,14 +5597,18 @@
     if (el) el.textContent = '材料库 ' + ((D.materials || []).length) + ' 条';
   }
   function zoMatWholeSubmit() {
-    var tEl = q('#zfMatWholeTitle'), bEl = q('#zfMatWholeBody'), sEl = q('#zfMatWholeSensitive'), btn = q('#zfMatWholeSave');
+    var tEl = q('#zfMatWholeTitle'), bEl = q('#zfMatWholeBody'), sEl = q('#zfMatWholeSensitive'),
+        gEl = q('#zfMatWholeTags'), btn = q('#zfMatWholeSave');
     var title = tEl ? (tEl.value || '').trim() : '';
     if (!title) { toast('先写资料标题，再整篇入库'); if (tEl) tEl.focus(); return; }
     var before = (D.materials || []).length;
     if (btn) setBusy(btn, true);
-    API.materialAdd(title, bEl ? (bEl.value || '') : '', !!(sEl && sEl.checked), 'doc')
-      .then(function () {
-        if (tEl) tEl.value = ''; if (bEl) bEl.value = ''; if (sEl) sEl.checked = false;
+    /* 批364（M8-F04①）：标签输入随行——api.materialAdd 空标签时 payload 与旧版逐位一致；
+       SQL #50 未执行时降级重发不带 p_tags，返回体挂 __b364TagsDropped（如实提示，不假装挂签成功） */
+    API.materialAdd(title, bEl ? (bEl.value || '') : '', !!(sEl && sEl.checked), 'doc', gEl ? gEl.value : '')
+      .then(function (r) {
+        if (r && r.__b364TagsDropped) toast('资料已入库；标签未保存（数据库脚本 #50 未执行）');
+        if (tEl) tEl.value = ''; if (bEl) bEl.value = ''; if (sEl) sEl.checked = false; if (gEl) gEl.value = '';
         return loadAll().then(function () {
           renderAll();
           var after = (D.materials || []).length;
@@ -11356,6 +11361,7 @@ window.ZF_M7 = {
     ,'b352'                                     /* 批次三五二（BUG-293 全库体检条带分组计数可点开明细 + BUG-294 快照卡/右栏响应式）：体检条带 7 个分组计数 chip 化（计数口径与 zoCov 同源不另立），点计数开明细清单、条目名可点跳转（节点/资料/待确认）；快照卡 max-width:100% 修 320px 文档级横向滚动，≥1081px 右栏钳 320px。零 SQL、index.html 不动 */
     ,'b355'                                     /* 批次三五五（批355b·方案A）：挂载 HTML 服务端链接清单 mount_links 前端接线——REST 表直连（零 RPC 零视图）；#zfExtPanel 注入「云端链接清单」创建区块（URL+名称+描述+大类四要素写服务端）；服务端条目并入 b272 分组渲染（按大类名匹配，无同名本地大类补临时分组）；知识总览 #zfExtChips 与资料架 #zfExtShelfList 同步追加云端 chip，点击即跳转；行内编辑弹窗（z:145 压面板）改名称/URL/描述/大类，删除两次点击确认；与 b272 本地挂载并存零改动。零新 SQL、index.html 不动 */
     ,'b359'                                     /* 批次三五九（功能增强）：挂载条目分类/描述体验三件修——①内置条目（builtin:six-sigma-ch1）收编进云端清单（首登自动播种 mount_links 行，随后置 ZF_B359_HIDE_BUILTIN 隐藏硬编码内置项，用户删了云端行则回退显示内置、不重播种）；②b272 编辑表单补「描述」字段（与挂载时 desc 同字段）；③#zfExtChips/#zfExtShelfList 总览 chips 按大类分组渲染（组序=zf.mountcats.v1，未分类兜底最后，云端按大类名并入/补临时组）。零新 SQL、index.html 不动 */
+    ,'b364'                                     /* 批次三六四（M8-F04① 口径升级）：原始资料库「挂标签 + 按标签筛选」真功能——①导入中心「整篇进资料库」面板 + b76 只存原始资料弹窗加标签输入（逗号/空格分隔，datalist 建议词=节点标签词典∪现有资料标签）；②资料卡 .zf-mat-meta 显示标签 chips + 「标签」编辑钮（弹窗一行一签，保存走 fn_material_tags_set，PGRST202 如实降级不冒充）；③#resourceView 注入标签筛选条（与类型 chips 并存可组合，DOM 隐藏式过滤）；④b76 raw 弹窗标签随行提交。api.js materialAdd 加可选第 5 参（空=旧 payload 逐位不变）。SQL #50 草稿交总调度 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';

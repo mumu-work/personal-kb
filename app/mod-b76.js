@@ -524,6 +524,7 @@
       '<span>' + esc(note || '不解析、不拆节点：整篇进资料库，资料库 +1、节点数不变；之后可在资料血缘里再拆解。') + '</span></div>' +
       '<div class="zf-b76-row"><label>资料标题</label><input id="zfB76RawTitle" type="text" maxlength="120" value="' + esc(title) + '" /></div>' +
       '<div class="zf-b76-row"><label>正文</label><textarea id="zfB76RawBody" rows="8">' + esc(body) + '</textarea></div>' +
+      '<div class="zf-b76-row"><label>标签</label><input id="zfB76RawTags" type="text" maxlength="200" list="zfB364TagList" placeholder="可选，逗号/空格分隔，可多个；入库后也可在资料库补挂" /></div>' +
       '<div class="zf-b76-row"><label>敏感</label><label class="zf-b76-inline"><input type="checkbox" id="zfB76RawSensitive"' + (sensitive ? ' checked' : '') + ' /> 含敏感内容（导出按占位过滤）</label></div>' +
       '<div class="zf-b76-actions"><button type="button" class="btn btn-sm" data-b76-act="raw-cancel">取消</button>' +
       '<button type="button" class="btn btn-sm btn-primary" data-b76-act="raw-save">只存为原始资料</button></div></div>';
@@ -537,10 +538,12 @@
     var title = String(val('#zfB76RawTitle') || '').trim();
     var body = val('#zfB76RawBody');
     var sensEl = q('#zfB76RawSensitive');
+    var tagsEl = q('#zfB76RawTags');   /* 批364（M8-F04①）：标签随行——空=旧 payload 逐位不变 */
     if (!title) { toast('先写资料标题'); return; }
     btn.disabled = true;
     var before = ((api().D && api().D.materials) || []).length;
-    API().materialAdd(title, body, !!(sensEl && sensEl.checked), 'doc').then(function () {
+    API().materialAdd(title, body, !!(sensEl && sensEl.checked), 'doc', tagsEl ? tagsEl.value : '').then(function (r) {
+      if (r && r.__b364TagsDropped) toast('资料已入库；标签未保存（数据库脚本 #50 未执行）');
       U.close('zfB76Raw');
       toast('已整篇进资料库：资料库 ' + before + ' → ' + (before + 1) + ' 条，节点数不变（不解析）');
       return api().refresh();
