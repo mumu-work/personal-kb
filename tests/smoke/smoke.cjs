@@ -472,20 +472,28 @@ function check(mod, id, name, cond, detail) {
     check('RECYCLE', 1, '回收站页可打开（#page-recycle 激活）', await navClick('recycle', '#page-recycle'));
     const r1 = await p.evaluate(() => {
       const pg = document.querySelector('#page-recycle');
+      const rows = pg ? pg.querySelectorAll('.recycle-row') : [];
+      let firstVisible = null;
+      if (rows.length) {
+        var el = rows[0], cs = window.getComputedStyle(el), rect = el.getBoundingClientRect();
+        firstVisible = cs.display !== 'none' && rect.height > 0;
+      }
       return {
         heading: !!(pg && pg.querySelector('h1')),
-        rows: pg ? pg.querySelectorAll('.recycle-row').length : -1,
+        rows: rows.length,
+        firstVisible: firstVisible,
         restores: pg ? pg.querySelectorAll('[data-restore]').length : -1
       };
     });
-    check('RECYCLE', 2, '回收站列表区渲染（标题 + .recycle-row 容器内容）',
-      r1.heading && r1.rows >= 0, JSON.stringify(r1));
+    check('RECYCLE', 2, '回收站列表区渲染（标题 + .recycle-row 容器内容 + 首条可见）',
+      r1.heading && r1.rows >= 0 && (r1.rows === 0 || r1.firstVisible === true), JSON.stringify(r1));
     const r2 = await p.evaluate(() => {
-      const btns = Array.prototype.slice.call(document.querySelectorAll('#page-recycle button'));
-      /* 批370（BUG-303）把按钮改为 disabled「清空（暂未开放）」——判据按「清空」前缀匹配新旧文案 */
+      const pg = document.querySelector('#page-recycle');
+      if (!pg) return false;
+      const btns = Array.prototype.slice.call(pg.querySelectorAll('button'));
       return btns.some(b => (b.textContent || '').indexOf('清空') >= 0);
     });
-    check('RECYCLE', 3, '「清空回收站」入口存在（批370 起文案=清空（暂未开放）disabled，仅存在性，绝不点击）', r2, '清空按钮缺失');
+    check('RECYCLE', 3, '「清空（暂未开放）」按钮存在（disabled 态，仅存在性，绝不点击）', r2, '清空按钮缺失');
 
     /* ---------- 11. 全局错误守卫 ---------- */
     check('ERRGUARD', 1, '全程零未捕获 JS 异常（pageerror = 0）',

@@ -3187,6 +3187,7 @@
     loadingEl.innerHTML = '<span><svg><use href="#i-trash"/></svg></span><span><strong>正在加载回收站…</strong></span>';
     host.appendChild(loadingEl);
     API.trashNodes().then(function (rows) {
+      loadingEl.remove();
       rows = Array.isArray(rows) ? rows : [];
       if (!rows.length) {
         var note = document.createElement('div');
