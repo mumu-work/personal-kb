@@ -10,6 +10,11 @@
      回归兜底——条目永不丢失。已知边界（交付已披露）：换全新浏览器且用户已删除过播种行时
      会再播种一次（无新 SQL 不做服务端墓碑）；把播种行的 URL 改走时内置项同样回归，
      与被改的行并存（用户主动行为，非数据丢失）。
+   批381 BUG-308 加固：播种决策改看服务端实况（srvSeedRows 直读 mount_links + isSeedUrl
+     同口径过滤），不再只信 rowsNow() 的 ZF_B355 本地缓存（竞态窗口未映出他端种子行=
+     双播种根因）——插入前先查（已有直接收编/转 dedupeNow，实况查询失败不盲播），
+     插入后立即回读对账（>1 转既有 dedupeNow 撤多余，含己方刚插行）；dedupeNow 与
+     canonical 种子行（保留 created_at 最早一条）语义均不动。
    ② b272 编辑表单补「描述」字段（#zfB272EdDesc，与挂载时 #zfB272UrlDesc 同字段 rec.desc，
      空串即清除）——改动在 mod-b272.js 本体，本模块只负责详情层同步兜底（无）。
    ③ 总览区按大类分组：#zfExtChips（知识总览横条）与 #zfExtShelfList（资料架）的 chips
@@ -85,6 +90,19 @@
     if (typeof window.ZF_EXT_PAINT === 'function') { try { window.ZF_EXT_PAINT(); } catch (e) { console.error(e); } }
   }
 
+  /* ---------------- 批381 BUG-308 加固：播种决策看服务端实况，不看本地缓存 ---------------- */
+  /* 直读服务端 mount_links 再按 isSeedUrl 客户端过滤（与 evaluate 的播种判定同口径）。
+     rowsNow() 读的是 ZF_B355 本地缓存——新鲜浏览器/多标签竞态窗口内缓存可能尚未映出
+     他端刚 POST 的种子行（BUG-308 双播种根因），故播种与对账都必须查服务端实况。 */
+  function srvSeedRows() {
+    return req(function () { return SB().table(TABLE, 'select=id,name,url,category,sort,created_at&order=created_at.asc'); })
+      .then(function (rows) {
+        var out = [];
+        (rows || []).forEach(function (r) { if (r && isSeedUrl(r.url)) out.push(r); });
+        return out;
+      });
+  }
+
   function seedNow() {
     if (S.busy) return;
     S.busy = true;
@@ -94,27 +112,62 @@
     var legacy = { name: SEED.name, url: SEED.url, description: SEED.description, category: SEED.category, sort: SEED.sort };
     var payload = Object.assign({}, legacy, { visibility: 'private', storage_path: SEED.url });
     var ins = function (p) { return req(function () { return SB().insert(TABLE, p, '*'); }); };
-    ins(payload)
-      .catch(function (err) {
-        var code = String((err && err.body && err.body.code) || '');
-        var msg = String((err && err.message) || '') + ' ' + String((err && err.body && err.body.message) || '');
-        if (code === 'PGRST204' || code === '42703' || (err && err.status === 400 && /visibility|storage_path/i.test(msg))) return ins(legacy);
-        throw err;
-      })
-      .then(function (res) {
+    /* 批381 BUG-308 幂等加固①：插入前先查服务端实况——已有种子行直接收编（>1 转既有
+       dedupeNow 自愈），不再插入；实况查询失败则不盲播（盲播正是 BUG-308 缺口），下轮再试 */
+    srvSeedRows().then(function (seeds) {
+      if (seeds.length > 1) {
         S.busy = false;
-        var rec = Array.isArray(res) ? res[0] : res;
+        console.warn('[mod-b359] 服务端已有 ' + seeds.length + ' 条种子行，转既有去重自愈（未插入）');
+        dedupeNow(seeds);
+        return;
+      }
+      if (seeds.length === 1) {
+        /* 服务端已有（本地缓存竞态窗口未映出）：收编即可，不重复播种 */
+        S.busy = false;
         saveFlag({ seeded: true });
-        try { toast('已把「六西格玛 · 第一章」收编进云端清单——现在可改名称、说明与大类，换浏览器也同步'); } catch (e) {}
-        var p = window.ZF_B355;
-        if (p && typeof p.reload === 'function') {
-          Promise.resolve(p.reload()).then(function () { evaluate(); }).catch(function () { evaluate(); });
+        applyHide(true);
+        var p0 = window.ZF_B355;
+        if (p0 && typeof p0.reload === 'function') {
+          Promise.resolve(p0.reload()).then(function () { evaluate(); }).catch(function () { evaluate(); });
         } else evaluate();
-      })
-      .catch(function (err) {
-        S.busy = false;
-        console.warn('[mod-b359] 内置条目播种失败（下轮触发会再试）：' + (err && err.message ? err.message : err));
-      });
+        return;
+      }
+      ins(payload)
+        .catch(function (err) {
+          var code = String((err && err.body && err.body.code) || '');
+          var msg = String((err && err.message) || '') + ' ' + String((err && err.body && err.body.message) || '');
+          if (code === 'PGRST204' || code === '42703' || (err && err.status === 400 && /visibility|storage_path/i.test(msg))) return ins(legacy);
+          throw err;
+        })
+        .then(function (res) {
+          /* 批381 BUG-308 幂等加固②：插入落库后立即回读服务端实况对账——竞态窗口内他端
+             同播时此刻会看到 >1 条，转既有 dedupeNow 保留 created_at 最早一条、撤销多余
+             （含己方刚插的行），多标签/新鲜浏览器并发首开不再残留重复种子 */
+          return srvSeedRows().then(function (after) {
+            if (after.length > 1) {
+              S.busy = false;
+              console.warn('[mod-b359] 播种后回读检出 ' + after.length + ' 条种子行（竞态同播），转去重自愈');
+              dedupeNow(after);
+              return;
+            }
+            S.busy = false;
+            var rec = Array.isArray(res) ? res[0] : res;
+            saveFlag({ seeded: true });
+            try { toast('已把「六西格玛 · 第一章」收编进云端清单——现在可改名称、说明与大类，换浏览器也同步'); } catch (e) {}
+            var p = window.ZF_B355;
+            if (p && typeof p.reload === 'function') {
+              Promise.resolve(p.reload()).then(function () { evaluate(); }).catch(function () { evaluate(); });
+            } else evaluate();
+          });
+        })
+        .catch(function (err) {
+          S.busy = false;
+          console.warn('[mod-b359] 内置条目播种失败（下轮触发会再试）：' + (err && err.message ? err.message : err));
+        });
+    }, function (err) {
+      S.busy = false;
+      console.warn('[mod-b359] 播种前服务端实况查询失败（不盲播，下轮触发会再试）：' + (err && err.message ? err.message : err));
+    });
   }
 
   function dedupeNow(seeds) {
