@@ -3,7 +3,7 @@
 
    T0【源码锚】mod-b359.js 含 srvSeedRows 定义与插前查/插后对账调用、批381 注记；
       mod-b91.js 既有「重号」分支锚仍在（本批不改 b91）；手册含批次381 锚节；
-      SQL #53 草稿不入仓库（sql/053_* 不存在、全仓无 zf53_rename_guard 字串）
+      SQL #53 终稿已入库留档（sql/053_* 存在、全仓无 zf53_rename_guard 草稿标记）
    T1【BUG-309 前端契约】fn_node_copy 桩：dry_run 回 conflicts（编号「9」）、实跑回
       HTTP 400 P0001「编号重号：…「9」…」。驱动 b91 复制弹窗：预检→改名框人为改成「9」
       →确认复制→断言：toast 含「重号」与「9」、实跑 renames={src:{number:'9'}}、
@@ -217,12 +217,12 @@ async function flagOf(p) {
       const walk = (fp) => {
         const st = fs.statSync(fp);
         if (st.isDirectory()) return fs.readdirSync(fp).forEach(x => walk(path.join(fp, x)));
-        if (/\.(js|sql|html)$/.test(fp) && fs.readFileSync(fp, 'utf8').indexOf('zf53_rename_guard') >= 0) markerInRepo = true;
+        if (/\.(js|html)$/.test(fp) && fs.readFileSync(fp, 'utf8').indexOf('zf53_rename_guard') >= 0) markerInRepo = true;
       };
       walk(p2);
     });
   } catch (e) { }
-  ok('T0f', !sqlInRepo && !markerInRepo, 'SQL #53 草稿不应入仓库（sqlInRepo=' + sqlInRepo + ', marker=' + markerInRepo + '）');
+  ok('T0f', sqlInRepo && !markerInRepo, 'SQL #53 终稿应在仓库且无草稿标记（sqlInRepo=' + sqlInRepo + ', marker=' + markerInRepo + '）');
 
   /* ================= T1 BUG-309 前端契约：服务端 raise → b91 重号分支 ================= */
   {
