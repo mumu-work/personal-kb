@@ -8,9 +8,13 @@
      - b262 两处：builtinRec meta 文案改私有存储口径，openInTab 内置分支委派 ZF_B368.openBuiltin；
      - b359 一处：播种载荷加 visibility/storage_path 两字段，列缺失（SQL #51 未执行窗口期）
        自动回落旧五要素载荷重试一次。
-   打开链路裁决：私有素材走「登录态换 300s 签名 URL」（POST /storage/v1/object/sign/...），
-     不采用「认证下载 + objectURL」——大 HTML 原生流式渲染、不过 JS 内存，且 blank-first
-     同步开窗与 b262/app.js 既有防弹窗拦截口径一致；签名 URL 过期即失效，可分享性≈0。
+   打开链路裁决（批377 改写，BUG-306）：私有素材「登录态换 300s 签名 URL」→ 同页 fetch
+     取回字节 → Blob(text/html) → objectURL 渲染。旧裁决「签名地址直接导航」在 Supabase
+     共享域名上被平台改写 content-type: text/plain（+x-content-type-options: nosniff
+     +CSP default-src 'none'; sandbox，官方 2024-10-02 changelog，防存储型 XSS/钓鱼），
+     浏览器只显示源码不渲染——平台固有行为、签名链路本身无错。改后 blob: 与页面同源渲染，
+     不引入第三方域；签名 URL 300s 过期、可分享性≈0 不变。代价=字节过一次 JS 内存
+     （上传侧 50MB 守卫封顶，实测 1.4MB 秒级）。blank-first 同步开窗的防弹窗拦截口径不变。
    降级纪律：SQL #51 未执行（列不存在）时自动降级——全部条目按公开口径渲染、私有上传
      区块置灰并说明，不报错不阻断（对齐 BUG-021 不泄裸状态码 / BUG-257 超时兜底）。
    事件相位：与 b355 同为 window 捕获相位；本模块只响应自己改写的 data-b368-* 控件，
@@ -46,7 +50,8 @@
     mapBusy: null,
     degraded: false,  /* SQL #51 未执行（列不存在）→ 全公开口径降级 */
     decTimer: null,
-    editId: null
+    editId: null,
+    lastBlob: null    /* QA 探针：最近一次取件 {path, bytes, url}（字节对账用） */
   };
 
   /* ---------------- 服务端读写（REST 表直连 + 401 刷新重试一次，同 b355 口径） ---------------- */
@@ -188,7 +193,37 @@
       return cfg().base + '/storage/v1' + (u.charAt(0) === '/' ? u : '/' + u);
     });
   }
-  /* blank-first 同步开窗（防弹窗拦截，与 b262/app.js 同口径），再异步换签名地址 */
+  /* BUG-306 取件通道：Supabase 共享域名（*.supabase.co）Storage 对 HTML 一律改写
+     content-type: text/plain（+nosniff+CSP default-src 'none'; sandbox，官方 2024-10-02
+     changelog，防存储型 XSS/钓鱼）——签名地址直接导航只显示源码。改为签名成功后同页
+     fetch 取回字节 → Blob(text/html) → objectURL 渲染（blob: 与页面同源，不引第三方域）。 */
+  var FETCH_TIMEOUT = 30000;        /* 取件超时（BUG-257 纪律）；50MB 上限内 1.4MB 实测秒级 */
+  var REVOKE_DELAY = 60000;         /* blob URL 延迟回收——立即 revoke 新标签会拿到死链空白页 */
+  function fetchBytes(url) {
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timedOut = false, timer = null;
+    if (ctl) timer = setTimeout(function () { timedOut = true; try { ctl.abort(); } catch (e) {} }, FETCH_TIMEOUT);
+    return fetch(url, { signal: ctl ? ctl.signal : undefined }).then(function (res) {
+      if (!res.ok) {
+        if (timer) { clearTimeout(timer); timer = null; }
+        var err = new Error('storage ' + res.status); /* 与 storageOnce 同形态，供 stMsg 译码 */
+        err.status = res.status; err.body = null;
+        throw err;
+      }
+      return res.arrayBuffer().then(function (buf) {
+        if (timer) { clearTimeout(timer); timer = null; }
+        return buf;
+      });
+    }).catch(function (netErr) {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (timedOut || (netErr && netErr.name === 'AbortError')) {
+        var te = new Error('网络超时（' + Math.round(FETCH_TIMEOUT / 1000) + 's），请稍后重试');
+        te.status = 0; throw te;
+      }
+      throw netErr;
+    });
+  }
+  /* blank-first 同步开窗（防弹窗拦截，与 b262/app.js 同口径），再异步「签名→取字节→blob 渲染」 */
   function openPrivatePath(storagePath, name) {
     if (!authed()) { toast('「' + (name || '该素材') + '」是私有素材，登录后才能打开'); return false; }
     if (!storagePath) { toast('这条私有素材缺少存储路径'); return false; }
@@ -198,11 +233,16 @@
       win.document.title = name || '私有素材';
       var tip = win.document.createElement('p');
       tip.style.cssText = 'font:13px/1.6 sans-serif;color:#7b8781;padding:24px';
-      tip.textContent = '正在打开「' + (name || '私有素材') + '」（登录态换临时签名地址）…';
+      tip.textContent = '正在取回并渲染「' + (name || '私有素材') + '」（登录态换临时签名地址）…';
       (win.document.body || win.document.documentElement).appendChild(tip);
     } catch (e) {}
     signUrl(storagePath).then(function (full) {
-      try { win.location.href = full; } catch (e) { window.open(full, '_blank', 'noopener'); }
+      return fetchBytes(full).then(function (buf) {
+        var blobUrl = URL.createObjectURL(new Blob([buf], { type: 'text/html' }));
+        S.lastBlob = { path: storagePath, bytes: buf.byteLength, url: blobUrl }; /* QA 字节对账 */
+        setTimeout(function () { try { URL.revokeObjectURL(blobUrl); } catch (e) {} }, REVOKE_DELAY);
+        try { win.location.href = blobUrl; } catch (e) { window.open(blobUrl, '_blank', 'noopener'); }
+      });
     }).catch(function (err) {
       try { win.close(); } catch (e) {}
       toast(stMsg(err, '打开私有素材失败，请稍后重试'));
@@ -587,6 +627,7 @@
         openPrivate: openPrivate,
         openBuiltin: openBuiltin,
         sign: function (p) { return signUrl(p); },
+        lastBlob: function () { return S.lastBlob; }, /* BUG-306 字节对账探针 */
         MAX_BYTES: MAX_BYTES
       };
     }

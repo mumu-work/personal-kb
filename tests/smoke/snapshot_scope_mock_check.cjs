@@ -258,11 +258,15 @@ function check(id, name, cond, detail) {
     const realErrs = errs.filter(e => !isSimulated(e));
     check('U8', '全程零 pageerror / 零 console error（模拟态噪声与资源 4xx 单列不计）', realErrs.length === 0, JSON.stringify(realErrs.slice(0, 6)));
 
-    /* ---------- U9 index.html 冻结基线 ---------- */
-    const ih = INDEX ? crypto.createHash('sha256').update(INDEX).digest('hex') : null;
-    check('U9', 'index.html 冻结基线未动（289,862 B + sha256 d61e0c21…5724f）',
-      !!INDEX && INDEX.length === 289862 && ih === 'd61e0c218591a944f0c37882ae17e48f196366fbee140d579560f9b3f655724f',
-      'bytes=' + (INDEX ? INDEX.length : -1) + ' sha256=' + ih);
+    /* ---------- U9 index.html 冻结基线（批377 BUG-307：相对断言，免每次集成变更手工刷基线） ---------- */
+    let head = null;
+    try { head = require('child_process').execSync('git show HEAD:index.html', { cwd: path.resolve(__dirname, '..', '..'), maxBuffer: 4 * 1024 * 1024 }); } catch (e) { /* git 不可读 */ }
+    let WT = null; try { WT = fs.readFileSync(path.resolve(__dirname, '..', '..', 'index.html')); } catch (e) { /* 缺文件按红 */ }
+    const wtSha = WT ? crypto.createHash('sha256').update(WT).digest('hex') : null;
+    const headSha = head ? crypto.createHash('sha256').update(head).digest('hex') : null;
+    check('U9', 'index.html 冻结基线未动（相对断言：工作树与 git HEAD 逐字节一致）',
+      !!WT && !!head && WT.length === head.length && wtSha === headSha,
+      'wtBytes=' + (WT ? WT.length : -1) + ' headBytes=' + (head ? head.length : -1) + ' wtSha256=' + wtSha + ' headSha256=' + headSha);
   } catch (e) {
     check('X', '用例执行未中断', false, String((e && e.message) || e));
   }

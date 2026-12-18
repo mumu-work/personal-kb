@@ -607,6 +607,13 @@ node tests/smoke/smoke.cjs
 - **正确口径**：①这是**设计口径**——关联页=节点间关系总账，材料血缘看资料库血缘面板（DEV_HANDBOOK「批次366 新增锚」有完整定论）；②实测（2026-12-18 REST）：relations 基表 22 行（12 行 invalidated_at 置位），v_relations 3 行 = 「未失效 且 双端点均在 v_nodes 现役集」的子集，7 条被排除行的端点全部 MISSING 于 v_nodes——视图过滤行为符合口径，不得按「基表 22 行 vs 页面 3 行」判数据丢失；③材料↔节点归属由 material_links 基表承载（authenticated 42501 未授权），经 v_material_links / v_node_materials 两视图暴露，验材料血缘去资料库血缘面板，不在关联页找。
 - **失败判据**：拿基表行数对账关联页条数 → 口径错（基表含失效行+端点不在现役集的行）；在关联页断言材料↔节点归属可见 → 用例本身错（该信息在资料库血缘面板）。
 
+### 16. 签名 URL 打开私有 HTML 显示源码——平台改写 text/plain 是固有行为，正确渲染口径=blob 通道（BUG-306 · 批377 补录 · 2026-12-18）
+
+- **现象**：登录态打开私有 HTML 素材（签名 URL 直开），浏览器显示整页 HTML 源码而非渲染页。
+- **判读**：①这**不是应用 bug，也不是签名/权限失败**——是 Supabase 平台对共享域名 Storage 的固有改写：签名 URL 响应被强制 `content-type: text/plain` + `x-content-type-options: nosniff` + CSP `default-src 'none'; sandbox`（官方 changelog 2024-10-02，防存储型 XSS/钓鱼），任何 text/html 都按纯文本呈现；②取证命令：对签名 URL 跑 `curl -sS -D - -o /dev/null <signedURL>`，看到上述三头即坐实平台行为；字节数与源文件一致（six-sigma-ch1.html=1,390,728B）说明取件鉴权与字节完整性无问题，**只是渲染呈现降级**。
+- **正确渲染口径（批377 修复后）**：openPrivatePath 签名成功后**同页 fetch 签名 URL 取字节**（响应带 `access-control-allow-origin:*`，跨域可读）→ `new Blob([bytes],{type:'text/html'})` → `URL.createObjectURL` → 新标签打开 blob URL（60s 延迟 revoke）。验证 blob 通道是否生效：新标签地址栏应为 `blob:<站点源>/<uuid>`、页面 title 非空且有结构元素；若仍显示源码或地址栏是 `*.supabase.co` 直链 → 渲染通道未生效（回退或旧版）。
+- **失败判据**：把「显示源码」判成签名失败/权限缺陷 → 方向错（鉴权链是好的）；断言「签名 URL 直接渲染出页面」→ 与平台固有行为冲突，用例本身错；拿 blob 页 outerHTML 长度对账字节数 → 口径错（序列化后长度≠源字节，字节对账走 `ZF_B368.lastBlob().bytes`）。
+
 ## 十五、慢网就绪窗复验方法论（批次293 实测口径 · 2026-12-15）
 
 适用：BUG-271 家族（数据未就绪窗口内打开节点报错 / 守卫空转）、以及任何「慢网 + 立即操作」类缺陷。
