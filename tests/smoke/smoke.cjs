@@ -56,7 +56,7 @@ function loadPuppeteer() {
 const BASE = process.env.SMOKE_BASE || 'https://mumu-work.github.io/personal-kb/';
 const EMAIL = process.env.SMOKE_EMAIL || '2033855837@qq.com';
 const PASSWORD = process.env.SMOKE_PASSWORD || 'mm2022';
-const CHROME = process.env.SMOKE_CHROME || '/usr/bin/chromium-browser';
+const CHROME = require('./chrome_path.cjs').resolveChrome(); /* 批366：路径解析统一走 chrome_path.cjs（env SMOKE_CHROME → smoke.local.json → 系统候选 → puppeteer 自带） */
 
 const out = [];
 let fails = 0;

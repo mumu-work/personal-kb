@@ -1,0 +1,15 @@
+{
+  "name": "personal-kb",
+  "version": "0.0.0",
+  "private": true,
+  "description": "知返 personal-kb 静态站点（GitHub Pages 部署）；本文件只承载冒烟/工具链依赖与脚本，站点本体零构建。",
+  "scripts": {
+    "smoke": "node tests/smoke/smoke.cjs",
+    "smoke:all": "node tests/smoke/smoke.cjs && node tests/smoke/snapshot_window_count_check.cjs && node tests/smoke/snapshot_window_tombstone_check.cjs && node tests/smoke/snapshot_scope_mock_check.cjs && node tests/smoke/login_timeout_fallback_check.cjs && node tests/smoke/node_create_path_check.cjs",
+    "smoke:offline": "node tests/smoke/snapshot_scope_mock_check.cjs && node tests/smoke/node_create_path_check.cjs",
+    "test": "node tests/parser.test.cjs && node tests/api_versions.test.cjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^23.0.0"
+  }
+}

@@ -38,8 +38,10 @@ node tests/smoke/login_timeout_fallback_check.cjs
 node tests/interactive/snapshot_save_button_check.cjs   # 写入型，确认可写再跑
 ```
 
-- 依赖：仓库零依赖；脚本自动探测运行环境的 `puppeteer-core`/`puppeteer`，chromium 默认 `/usr/bin/chromium-browser`。
-- 环境变量（均有默认值）：`SMOKE_BASE`（站点，默认线上站）、`SMOKE_EMAIL` / `SMOKE_PASSWORD`（测试账号）、`SMOKE_CHROME`（浏览器路径）。
+- 依赖：`npm install` 一次即可（`puppeteer-core` 已入 `package.json` devDependencies）；脚本也会自动探测运行环境已装好的 `puppeteer-core`/`puppeteer`。
+- Chromium 路径（批366 起统一走 `chrome_path.cjs` 解析，先命中先用）：① 环境变量 `SMOKE_CHROME` → ② 本机私有配置 `tests/smoke/smoke.local.json` 的 `"chrome"` 字段（已 gitignore）→ ③ 系统常见路径候选 → ④ puppeteer 自带 Chrome。全落空会报带修复指引的错误，不会静默猜路径。
+- 环境变量（均有默认值）：`SMOKE_BASE`（站点，默认线上站）、`SMOKE_EMAIL` / `SMOKE_PASSWORD`（测试账号）、`SMOKE_CHROME`（浏览器路径，最高优先）。
+- CI：推 main 自动跑本目录主门禁（`.github/workflows/smoke.yml`，GitHub Actions 失败标红）。
 - 沙箱出口若封锁「携带有效 Supabase publishable key 的流量」，线上登录类脚本会跑不动（症状与判别见 `docs/DEV_HANDBOOK.md` 四·环境坑条），读输出时按 BLOCKED 记录，不要反复硬试。
 - `snapshot_scope_mock_check.cjs` 全程本机 mock，不依赖线上登录，出口受限时优先用它做回归。
 

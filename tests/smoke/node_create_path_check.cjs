@@ -39,7 +39,7 @@ const puppeteer = loadPuppeteer();
 const DIST = process.env.SMOKE_DIST ? path.resolve(__dirname, '..', process.env.SMOKE_DIST) : path.resolve(__dirname, '..', '..');
 const NO_FIX = !!process.env.M2_NO_FIX;
 const PORT = Number(process.env.SMOKE_PORT || (9800 + Math.floor(Math.random() * 150)));
-const CHROME = process.env.SMOKE_CHROME || '/usr/bin/chromium-browser';
+const CHROME = require('./chrome_path.cjs').resolveChrome(); /* 批366：路径解析统一走 chrome_path.cjs（env SMOKE_CHROME → smoke.local.json → 系统候选 → puppeteer 自带） */
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const MID = 'a1b2c3d4-0001-4000-8000-000000000002';
 const ROOT = 'm2mock-root', CHILD = 'm2mock-mid';

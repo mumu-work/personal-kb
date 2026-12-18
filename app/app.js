@@ -11368,6 +11368,7 @@ window.ZF_M7 = {
     ,'b355'                                     /* 批次三五五（批355b·方案A）：挂载 HTML 服务端链接清单 mount_links 前端接线——REST 表直连（零 RPC 零视图）；#zfExtPanel 注入「云端链接清单」创建区块（URL+名称+描述+大类四要素写服务端）；服务端条目并入 b272 分组渲染（按大类名匹配，无同名本地大类补临时分组）；知识总览 #zfExtChips 与资料架 #zfExtShelfList 同步追加云端 chip，点击即跳转；行内编辑弹窗（z:145 压面板）改名称/URL/描述/大类，删除两次点击确认；与 b272 本地挂载并存零改动。零新 SQL、index.html 不动 */
     ,'b359'                                     /* 批次三五九（功能增强）：挂载条目分类/描述体验三件修——①内置条目（builtin:six-sigma-ch1）收编进云端清单（首登自动播种 mount_links 行，随后置 ZF_B359_HIDE_BUILTIN 隐藏硬编码内置项，用户删了云端行则回退显示内置、不重播种）；②b272 编辑表单补「描述」字段（与挂载时 desc 同字段）；③#zfExtChips/#zfExtShelfList 总览 chips 按大类分组渲染（组序=zf.mountcats.v1，未分类兜底最后，云端按大类名并入/补临时组）。零新 SQL、index.html 不动 */
     ,'b364'                                     /* 批次三六四（M8-F04① 口径升级）：原始资料库「挂标签 + 按标签筛选」真功能——①导入中心「整篇进资料库」面板 + b76 只存原始资料弹窗加标签输入（逗号/空格分隔，datalist 建议词=节点标签词典∪现有资料标签）；②资料卡 .zf-mat-meta 显示标签 chips + 「标签」编辑钮（弹窗一行一签，保存走 fn_material_tags_set，PGRST202 如实降级不冒充）；③#resourceView 注入标签筛选条（与类型 chips 并存可组合，DOM 隐藏式过滤）；④b76 raw 弹窗标签随行提交。api.js materialAdd 加可选第 5 参（空=旧 payload 逐位不变）。SQL #50 草稿交总调度 */
+    ,'b366'                                     /* 批次三六六（合并开发批）：①M2-F10 总览 stats-grid 三卡（知识节点/已整理内容/待确认问题）计数可点展开明细面板（条目可跳转、空态文案、计数与 renderDashboard 同源）；②OBS-B357-1 登录提示即刻清空（250ms 轮询 SB.session 跳变，按 b355 HINT_LOGIN 原文精确清场，BUG-299 不回归）；③BUG-302 复制编号自动处理（包装 ZF_API.nodeCopy 实跑自动注入「-副本」后缀 renames + 预检文案 DOM 修补如实提示跨位置同号，不改 mod-b91.js，BUG-028 口径不回归）。零 SQL、index.html 不动 */
   ];
   var MF = window.ZF_MOD = window.ZF_MOD || {};
   MF.version = 'b42';
