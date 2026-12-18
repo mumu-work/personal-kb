@@ -1242,6 +1242,14 @@ RPC 清单(写函数均 security definer):
 - 冒烟坑（本批新踩，排错首查）｜①puppeteer `p.evaluate(() => outerFn(...))` 把箭头函数按字面序列化、node 侧外层函数不随行（`outerFn is not defined`）——跨侧逻辑必须 `p.evaluate(fn, arg1, arg2)` 传参或全内联；②**新增「自动播种」类功能必须核对所有挂载面冒烟的桩行为分岔**：smoke_b355 有真 mount_links 桩→播种 POST 真落桩，posts/DB.rows/chips/组数断言全要按 url 剔除 six-sigma-ch1.html 后再断（本批 7 处：T2a/T2c/T6a/T6d/T6e/T7c/T8a，含 builtin 隐藏后未分类组常空不渲染→组数 4→3）；b262/b272 桩对 POST 回 `{}`→SB().insert 解析非数组抛错→播种失败重试、builtin 未隐藏，旧断言反而全绿——**同一新功能在「真桩」与「回退桩」两套冒烟里走向完全不同**；③红控基线无 .git 时用 GitHub contents API 按 ref 取 blob base64 重构基线树
 - 已披露边界｜①用户删播种行后换新浏览器会重播一次（无服务端墓碑，不引入新 SQL 的取舍）；②用户把播种行 url 改成不匹配 six-sigma-ch1.html → applyHide 回 false，builtin 硬编码与用户改后行并存两条；③未登录访客恒见硬编码 builtin（归未分类组）；④总览分组只作用于 #zfExtChips/#zfExtShelfList 两容器，挂载面板 #zfExtRows 分组仍由 b272/b355 原有逻辑承载
 
+
+### 批次362 新增锚（开发批·M3-F22 标签定义与使用计数 + M8-F04 资料库验收②③收尾 · 定论=均已实现零代码改动 · 2026-12-18）
+
+- **定论（本批最重要）**｜M3-F22 全量已在批80 mod-tag.js 实现（rowHtml「被 N 个节点使用」计数行 + zf80-def 一句定义输入 + saveDef→fn_tag_upsert{p_definition} + zero-only 筛选 + startBulk/doConfirm 批量解绑 fn_tag_delete 逐条）；M8-F04② 天然成立（fn_material_add 纯插入无覆盖逻辑，同名两条并存 id 不同）；M8-F04③ 已在批16 实现（app.js `function zoMatToggle(` 就地展开/收起 + `['[data-reveal-material]'` handler→fn_material_reveal 揭示留痕 + renderInbox 敏感挂 data-reveal-material/非敏感挂 data-zf-material-open）。**本批零 app 代码改动**，交付=全链实测 + 工具 + 本锚。
+- 实测工具｜tools/live_check_b362.cjs（31 断言）｜REST 夹具（fn_tag_upsert 建标签A/B、fn_node_create+fn_node_update{tags} 挂标签、fn_material_add 同名两条+敏感一条）→ 浏览器登录→标签库抽屉（计数/定义预填/改定义保存/0使用筛选/批量解绑）→ REST 删节点证计数-1→资料库（同名两卡 UI 并存/就地展开/收起还原/敏感无展开钮+揭示留痕徽标）→ fn_material_delete 清理。两轮 31/31 全绿；门禁 tests/smoke 44/44 EXIT=0。
+- 冒烟坑（本批新踩，排错首查）｜①**重载后只等 ZF_MOD.ready/D.modules 会抢跑**：boot 尾部 `bootNavKeepModals(function(){ nav('dashboard'); ... })` 在 loadProfile+renderAll 之后才发生，早切好的页会被兜回（症状：目标 page display:none、卡片 rect 全零、DOM 存在性断言却恒过）——**门=reload 后立即 hook `window.ZF_UI.navigate` 计数 ≥1 再切页**；不能 hook history.pushState（壳 navigate 只在 hash 变化时才调 pushState，同 hash 兜回计数恒 0）；②**html{scroll-behavior:smooth} 下 scrollIntoView 是异步动画**：evaluate 内紧跟读 rect 拿到的是滚动前坐标，mouse.click 落陈旧坐标会点中别的元素（实测点中侧栏导航把页面切走）——测点坐标一律 `scrollIntoView({block:'center',behavior:'instant'})`；③资料列表 order=created_at.desc 新在前：同名夹具点开的首张可能是后创建那条，断言别写死「第一份」；④**Node 侧常量不可进浏览器谓词**（谓词在页面上下文求值，外部 const 未定义→pageerror）；⑤#resourceView 冻结页初始 hidden：卡片渲染不依赖可见性——DOM 存在性断言对 hidden 视图恒过，可见判据必须量 rect>0（KM 可见性前置判据的又一实证）。
+- 已披露边界｜①v_materials.tags 列存在但库内样本非空 0 行——「按标签可筛」无数据可筛，仅给列在位+类型 chips 6 枚在位证据；②回收站留软删夹具节点（已摘标签可恢复）；③wf 助手透传多参必须 rest 参数写法（箭头函数 arguments 指向 CommonJS 包装参数，必错传参）。
+
 ## 数据风险与置信度说明
 
 本手册批次339（2026-12-16）结构性重排与新写章节的证据状态如下。凡标「待核验」的，不得单独当作能力判断依据——线上能力以函数/视图探测与 `config.schema_version` 为准。
