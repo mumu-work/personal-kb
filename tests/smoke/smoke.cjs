@@ -482,9 +482,10 @@ function check(mod, id, name, cond, detail) {
       r1.heading && r1.rows >= 0, JSON.stringify(r1));
     const r2 = await p.evaluate(() => {
       const btns = Array.prototype.slice.call(document.querySelectorAll('#page-recycle button'));
-      return btns.some(b => (b.textContent || '').indexOf('清空回收站') >= 0);
+      /* 批370（BUG-303）把按钮改为 disabled「清空（暂未开放）」——判据按「清空」前缀匹配新旧文案 */
+      return btns.some(b => (b.textContent || '').indexOf('清空') >= 0);
     });
-    check('RECYCLE', 3, '「清空回收站」按钮存在（仅存在性，绝不点击）', r2, '清空按钮缺失');
+    check('RECYCLE', 3, '「清空回收站」入口存在（批370 起文案=清空（暂未开放）disabled，仅存在性，绝不点击）', r2, '清空按钮缺失');
 
     /* ---------- 11. 全局错误守卫 ---------- */
     check('ERRGUARD', 1, '全程零未捕获 JS 异常（pageerror = 0）',
