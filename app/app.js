@@ -3180,6 +3180,12 @@
     var tpl = tmpl(host);
     if (!host || !tpl) return;
     host.innerHTML = '';
+    /* BUG-303：数据就绪前渲染加载占位，对齐 mod-b256 工作台空窗口径 */
+    var loadingEl = document.createElement('div');
+    loadingEl.id = 'zfRecycleLoading';
+    loadingEl.className = 'position-note';
+    loadingEl.innerHTML = '<span><svg><use href="#i-trash"/></svg></span><span><strong>正在加载回收站…</strong></span>';
+    host.appendChild(loadingEl);
     API.trashNodes().then(function (rows) {
       rows = Array.isArray(rows) ? rows : [];
       if (!rows.length) {

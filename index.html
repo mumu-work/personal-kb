@@ -1287,8 +1287,16 @@
 
         <!-- ===== 视图：回收站 ===== -->
         <section class="page" id="page-recycle" data-title="回收站">
-          <div class="page-heading"><div class="page-heading-copy"><span class="eyebrow">SAFE TO UNDO</span><h1>回收站</h1><p>删除的模块与节点保留 30 天，恢复时连同子节点、状态和关联一起还原。</p></div><div class="page-actions"><button class="btn" data-toast="清空操作需要二次确认，本原型不会删除数据"><svg><use href="#i-trash"/></svg><span>清空回收站</span></button></div></div>
-          <section class="panel recycle-list"><article class="recycle-row"><div class="result-icon"><svg><use href="#i-book"/></svg></div><div class="recycle-copy"><strong>旧版设备效率指标说明</strong><small>知识节点 · 数据治理与指标体系 · 删除于 2026-12-01</small></div><span class="recycle-days">剩余 28 天</span><button class="btn btn-sm" data-restore><svg><use href="#i-archive"/></svg><span>恢复</span></button></article><article class="recycle-row"><div class="result-icon" style="background:var(--amber-soft);color:var(--amber)"><svg><use href="#i-folder"/></svg></div><div class="recycle-copy"><strong>历史报表需求摘录</strong><small>模块 · 含 6 个子节点、3 条跨模块关联 · 删除于 2026-11-24</small></div><span class="recycle-days">剩余 21 天</span><button class="btn btn-sm" data-restore><svg><use href="#i-archive"/></svg><span>恢复</span></button></article><article class="recycle-row"><div class="result-icon" style="background:var(--blue-soft);color:var(--blue)"><svg><use href="#i-file"/></svg></div><div class="recycle-copy"><strong>未归属的 SQL 优化笔记</strong><small>知识节点 · SQL 与数据分析 · 删除于 2026-11-10</small></div><span class="recycle-days">剩余 7 天</span><button class="btn btn-sm" data-restore><svg><use href="#i-archive"/></svg><span>恢复</span></button></article></section>
+          <div class="page-heading"><div class="page-heading-copy"><span class="eyebrow">SAFE TO UNDO</span><h1>回收站</h1><p>删除的模块与节点保留 30 天，恢复时连同子节点、状态和关联一起还原。</p></div><div class="page-actions"><button class="btn" disabled title="清空功能尚未开放"><svg><use href="#i-trash"/></svg><span>清空（暂未开放）</span></button></div></div>
+          <section class="panel recycle-list">
+            <!-- 隐藏模板行：renderRecycle 取 firstElementChild 克隆 -->
+            <article class="recycle-row" data-zf-tpl hidden>
+              <div class="result-icon"><svg><use href="#i-file"/></svg></div>
+              <div class="recycle-copy"><strong></strong><small></small></div>
+              <span class="recycle-days"></span>
+              <button class="btn btn-sm" data-restore><svg><use href="#i-archive"/></svg><span>恢复</span></button>
+            </article>
+          </section>
         </section>
       </div>
     </main>
