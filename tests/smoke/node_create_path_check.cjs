@@ -21,7 +21,7 @@
  *   T4  编号口径等价：手填 #newNodeNumber 与留空走标题提取，两次 p_number 与 p_path 末段一致、结构一致
  *   T5  探针：ZF_M2.probe() 自报 wrapperInstalled / sampleStructuralPath
  *   T6  全程零 pageerror / 零 console error（资源 4xx 单列不计）
- *   T7  index.html 冻结基线未动（289,862 B + sha256 d61e0c21…5724f）
+ *   T7  index.html 冻结基线未动（288,990 B + sha256 dd7467b9…d94248）
  *
  * 零写入：全程走本机 mock RPC（不碰产库）。
  * 用法：
