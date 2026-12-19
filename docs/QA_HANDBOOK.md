@@ -515,6 +515,8 @@ node tests/smoke/smoke.cjs
 
 第 11~14 条为批次372 补录（2026-12-18），来源=批361 / 批363 / 批367 的 QA 实测记录与总调度当日变更清单；这四条**未在本批复跑线上复现**（知识管理批只做文档增量），证据状态见文末「数据风险与置信度说明」。
 
+第 17 条为批次387 补录（2026-12-19）：登记批384 自测脚本（原名 `smoke_b384.cjs`）按目录约定入库到 `tests/interactive/`，并写明双模式跑法与判据；本批只做资产入库与文档补录，脚本 21 项断言的红绿结论取自批384 实测，**本批未复跑线上**。
+
 ### 1. `v_nodes.title` 服务端过滤静默失效——先拉全量，再客户端过滤断言
 
 - **现象**：对 `v_nodes` 发 `?title=eq./like./in.` 请求，HTTP 200、无 error，但返回的是**整张节点表**。前端若把「服务端已筛过」当正确性前提，用例必假绿。
@@ -613,6 +615,13 @@ node tests/smoke/smoke.cjs
 - **判读**：①这**不是应用 bug，也不是签名/权限失败**——是 Supabase 平台对共享域名 Storage 的固有改写：签名 URL 响应被强制 `content-type: text/plain` + `x-content-type-options: nosniff` + CSP `default-src 'none'; sandbox`（官方 changelog 2024-10-02，防存储型 XSS/钓鱼），任何 text/html 都按纯文本呈现；②取证命令：对签名 URL 跑 `curl -sS -D - -o /dev/null <signedURL>`，看到上述三头即坐实平台行为；字节数与源文件一致（six-sigma-ch1.html=1,390,728B）说明取件鉴权与字节完整性无问题，**只是渲染呈现降级**。
 - **正确渲染口径（批377 修复后）**：openPrivatePath 签名成功后**同页 fetch 签名 URL 取字节**（响应带 `access-control-allow-origin:*`，跨域可读）→ `new Blob([bytes],{type:'text/html'})` → `URL.createObjectURL` → 新标签打开 blob URL（60s 延迟 revoke）。验证 blob 通道是否生效：新标签地址栏应为 `blob:<站点源>/<uuid>`、页面 title 非空且有结构元素；若仍显示源码或地址栏是 `*.supabase.co` 直链 → 渲染通道未生效（回退或旧版）。
 - **失败判据**：把「显示源码」判成签名失败/权限缺陷 → 方向错（鉴权链是好的）；断言「签名 URL 直接渲染出页面」→ 与平台固有行为冲突，用例本身错；拿 blob 页 outerHTML 长度对账字节数 → 口径错（序列化后长度≠源字节，字节对账走 `ZF_B368.lastBlob().bytes`）。
+
+### 17. 恢复后零等待再删的版本对齐 + 资料库来源条统计——双模式脚本口径（批387 补录 · 2026-12-19，资产 `tests/interactive/restore_retrash_and_source_bar_check.cjs`）
+
+- **资产与跑法**：`FIX_ROOT=<仓库根> node tests/interactive/restore_retrash_and_source_bar_check.cjs fix`（修复树，期望 21 项全绿）；`PRE_ROOT=<修复前树> node tests/interactive/restore_retrash_and_source_bar_check.cjs pre`（红控基线，期望 BUG-268 字面复现红 + BUG-289 无来源条红）。脚本真实写库（节点×3 / 资料×2，测后软删节点、解绑+删除资料并回读零残留），故归 `tests/interactive/`，**不入只读冒烟目录**（`tests/smoke/README.md`「已移出本目录的写入型脚本」表已登记）；原名 `smoke_b384.cjs`，批387 入库时按命名约定改名，脚本逻辑零改动。
+- **BUG-268 口径**：修法是 `RESYNC_AFTER` 旁路表——恢复成功后单点 resync + `extLoad(true)` 全量对齐，`REV_TABLE` **不含** `fn_node_restore`、`p_expect_rev` 不得注入（注入即 PGRST202）。判绿看三段：恢复返回体零变化（`restored=2` + `revivedRelations` 字段在）→ 恢复后父子缓存 rev 与 REST 真值一致 → 零等待立即再删同一节点一次成功。只验「恢复成功」不算验住。
+- **BUG-289 口径**：来源条 `#zfB384SrcBar` 拆分统计必须与 REST 真值闭合（已拆解 N = 人工 X + 附件同步 Y），自动同步卡带 `.zf384-src` 标记、人工卡不带；来源筛选三态（附件同步 / 人工资料 / 全部）DOM 显隐正确，且与 b364 标签条同屏并存（两过滤层不互相顶掉）。
+- **失败判据**：fix 模式出现 rev-conflict 文案「该内容已被另一处修改」= 修复失效；pre 模式复现不出该红、或 BUG-289 侧无来源条红 = 红控基线不可靠（用例本身没验住）；来源条计数与 REST 真值不等、自动同步卡缺 `.zf384-src` = BUG-289 回归。
 
 ## 十五、慢网就绪窗复验方法论（批次293 实测口径 · 2026-12-15）
 

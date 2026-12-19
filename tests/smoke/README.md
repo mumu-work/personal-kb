@@ -24,8 +24,11 @@
 | 脚本名 | 测什么模块 | 只读/写入 | 什么时候跑 | 失败看哪里 | 前身缺陷号 |
 |---|---|---|---|---|---|
 | `../interactive/snapshot_save_button_check.cjs` | M5「保存进度快照」按钮复位（三入口共用处理器；成功/连点/失败/超时四分支复位；落库后 toast 版本号对账） | **写入**：真实写 1 条快照（其余分支桩化零写入） | 保存快照按钮、`zoSaveSnapshot`/`snapBusySet` 复位逻辑改动后 | QA 手册 §十二-3、§十四-5；缺陷表 BUG-242 | BUG-242 |
+| `../interactive/restore_retrash_and_source_bar_check.cjs` | M8 资料库来源条（`#zfB384SrcBar` 拆分统计 / 自动同步来源 chip / 来源筛选三态）+ 节点「恢复→零等待再删」版本对齐（`RESYNC_AFTER`） | **写入**：真实建节点×3 / 资料×2，测后软删节点、解绑+删除资料并回读零残留 | 节点恢复链 / `RESYNC_AFTER` / 资料库来源条与来源筛选改动后；批次收工前手动跑 fix 模式 | QA 手册 §十四-17；缺陷表 BUG-268 / BUG-289 | BUG-268 / BUG-289 |
 
 > 移出原因：该脚本第 6 项断言会真实写入 1 条快照到产库，不配待在宣称「只读」的冒烟目录；放在 `tests/interactive/` 下，避免被当成只读门禁脚本在收工时无脑全跑。
+>
+> 批384 自测 `smoke_b384.cjs`（批387 入库）同理移入 `tests/interactive/`：它要真实建 3 个节点 + 2 条资料并落库，收工时若无脑全跑本目录会往产库写夹具；文件名按本目录约定改为「测什么」（`restore_retrash_and_source_bar_check.cjs`），缺陷号只作溯源。
 
 ## 怎么跑
 
@@ -36,6 +39,8 @@ node tests/smoke/snapshot_window_tombstone_check.cjs
 node tests/smoke/snapshot_scope_mock_check.cjs
 node tests/smoke/login_timeout_fallback_check.cjs
 node tests/interactive/snapshot_save_button_check.cjs   # 写入型，确认可写再跑
+FIX_ROOT=. node tests/interactive/restore_retrash_and_source_bar_check.cjs fix     # 写入型：修复树，期望 21 项全绿
+PRE_ROOT=<修复前树> node tests/interactive/restore_retrash_and_source_bar_check.cjs pre  # 红控：BUG-268 字面复现红 + BUG-289 无来源条红
 ```
 
 - 依赖：`npm install` 一次即可（`puppeteer-core` 已入 `package.json` devDependencies）；脚本也会自动探测运行环境已装好的 `puppeteer-core`/`puppeteer`。
