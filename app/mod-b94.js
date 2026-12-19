@@ -41,6 +41,19 @@
     fn_node_move: ['p_node', 'node'], fn_node_merge: ['p_source', 'node']
   };
 
+  /* BUG-268（批384）：fn_node_restore 真实签名只有 p_node（docs/DATA_DICTIONARY 一·关键 SQL 记录；
+     无 p_expect_rev——与 BUG-266① copy 同理，注入第 2 参会被 PostgREST 打成 404 PGRST202、恢复全链断），
+     故**不能进 REV_TABLE**。但恢复会让整棵子树 rev 进位（批384 产库实测：trash 0→1、restore 1→2，
+     子节点级联同幅进位），不入跟踪 = 恢复后 EXT 缓存仍持旧 rev，紧接着再删同一节点
+     （fn_node_trash 在表内）注入旧 p_expect_rev → 服务端回 {conflict:true} 误报
+     「该内容已被另一处修改」（b94 对齐整刷后重试才成功）。
+     口径：不注入期望 rev；成功后先单点回读（与 move/merge 同一个 resync），再 extLoad(true)
+     全量对齐子树级联进位（子节点也在缓存里，单点不够），await 后再交还调用方——
+     恢复返回体（restored/revivedRelations）与调用方语义零变化。 */
+  var RESYNC_AFTER = {
+    fn_node_restore: ['p_node', 'node']
+  };
+
   var S = { ready: false, probed: false, rows: null };
   var refreshTimer = null;
 
@@ -84,24 +97,34 @@
     var orig = SB.rpc;
     var wrapped = function (fn, args) {
       var meta = REV_TABLE[fn];
-      if (!meta) return orig.call(SB, fn, args);
+      var after = RESYNC_AFTER[fn];
+      if (!meta && !after) return orig.call(SB, fn, args);
       args = args || {};
-      var idParam = meta[0], kind = meta[1];
+      var idParam = (meta || after)[0], kind = (meta || after)[1];
       var id = args[idParam];
-      /* 显式传了 p_expect_rev 的调用方（mod-it20 / mod-b91）不覆盖 */
-      if (args.p_expect_rev == null && id != null) {
+      /* 显式传了 p_expect_rev 的调用方（mod-it20 / mod-b91）不覆盖；RESYNC_AFTER 成员不注入 */
+      if (meta && args.p_expect_rev == null && id != null) {
         var rev = revOf(kind, id);
         if (rev != null) args = Object.assign({}, args, { p_expect_rev: rev });
       }
       return orig.call(SB, fn, args).then(function (r) {
-        if (r && r.conflict === true) {
+        if (meta && r && r.conflict === true) {
           if (typeof r.currentRev === 'number') setRev(kind, id, r.currentRev);
           scheduleRefresh();
           var e = new Error('该内容已被另一处修改');
           e.code = 'rev-conflict'; e.zfConflict = true;
           throw e;
         }
-        return resync(kind, id).then(function () { return r; });
+        return resync(kind, id).then(function () {
+          /* BUG-268：恢复级联进位整棵子树 rev，单点回读只够父节点——成功后全量对齐 EXT 再交还 */
+          if (after) {
+            try {
+              var u = U();
+              if (u.extLoad) return u.extLoad(true).catch(function () {}).then(function () { return r; });
+            } catch (e) {}
+          }
+          return r;
+        });
       });
     };
     wrapped.__zfB94 = true;
@@ -281,6 +304,7 @@
     state: S,
     revOf: revOf,
     openTree: openTree,
-    REV_TABLE: REV_TABLE
+    REV_TABLE: REV_TABLE,
+    RESYNC_AFTER: RESYNC_AFTER
   };
 })();
