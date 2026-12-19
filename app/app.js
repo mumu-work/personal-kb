@@ -11427,6 +11427,50 @@ window.ZF_M7 = {
     }
     if (!total) { MF.ready = true; MF.emit('ready'); MF.emit('render'); return; }
     var head = document.head || document.documentElement;
+    /* 批次三八八（性能优化·冷启动提速）：引导器 ZF_B388（app/boot-b388.js）在场且未降级时，
+       模块文本已由多通道（jsDelivr 多域名 + 同源）并行预取并经 sha256+尺寸双校验——此处不再
+       创建 script[src] 标签（那会把 64 个请求压回 h2 单连接、每连接 ~10KB/s 滴漏，批386 实测
+       readyMs 58~66s 的根因），改为按 ZF_MOD_FILES 注册序逐个 take 文本、以内联
+       <script data-zf-mod> 同步执行（执行序语义与原 in-order 队列等价）。take 回调给
+       null=该模块全通道失败→计失败跳过（不阻塞其余，同原 onerror 语义）；take 返回
+       false=引导器未调度该文件→同域 fetch 文本兜底。PRE 缺席（旧 index.html 或引导器已
+       降级）走原原生标签路径，原路径一行未动。 */
+    var PRE = (window.ZF_B388 && window.ZF_B388.v === 1 && !window.ZF_B388.degraded) ? window.ZF_B388 : null;
+    if (PRE) {
+      var idx = 0;
+      var execText = function (name, text) {
+        try {
+          var s = document.createElement('script');
+          s.setAttribute('data-zf-mod', 'app/mod-' + name + '.js');
+          s.textContent = text + '\n//# sourceURL=app/mod-' + name + '.js';
+          head.appendChild(s);
+          fin(name, true);
+        } catch (e) {
+          console.error('[mod] 执行失败：app/mod-' + name + '.js', e);
+          fin(name, false);
+        }
+      };
+      var pump = function () {
+        if (idx >= ZF_MOD_FILES.length) return;
+        var name = ZF_MOD_FILES[idx++];
+        var rel = 'app/mod-' + name + '.js';
+        pend[name] = 1;
+        var r = PRE.take(rel, function (text) {
+          if (text == null) { console.error('[mod] 多通道加载失败：' + rel); fin(name, false); }
+          else execText(name, text);
+          pump();
+        });
+        if (r === false) {
+          /* 引导器未调度（清单外文件）：同域 fetch 文本兜底，仍走内联保持执行序 */
+          fetch(rel).then(function (resp) {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.text();
+          }).then(function (text) { execText(name, text); pump(); })
+            .catch(function (e) { console.error('[mod] 加载失败：' + rel, e); fin(name, false); pump(); });
+        }
+      };
+      pump();
+    } else {
     ZF_MOD_FILES.forEach(function (name) {
       var s = document.createElement('script');
       s.src = 'app/mod-' + name + '.js';
@@ -11436,6 +11480,7 @@ window.ZF_M7 = {
       s.onerror = function () { console.error('[mod] 加载失败：' + s.src); fin(name, false); };
       head.appendChild(s);
     });
+    }
     /* 批次二八一（BUG-265）：脚本下载挂起无超时兜底——若某脚本 fetch 真挂起（onload/onerror
        都不触发），完成计数永不到齐、MF.ready 永不置位，页面无任何加载中/失败提示，守卫类
        模块（如 mod-b260 的 MF.ready 门控）延迟挂载且不生效。此处在全部脚本 append 后起计时，
@@ -11654,4 +11699,29 @@ window.ZF_M7 = {
 })(window);
 
 /* 批次四十二：M6 项目库模块自挂载（模块化基座上线后替换为基座注册） */
-(function(){"use strict";var s=document.createElement("script");s.src="app/mod-project.js";s.async=false;document.head.appendChild(s);})();
+(function(){
+  "use strict";
+  /* 批次三八八：引导器 ZF_B388 在场且未降级时，mod-project.js 文本已多通道预取+校验——
+     等 ZF_MOD.ready（保持原「在 64 模块之后执行」的时序语义）后内联执行；引导器缺席或
+     该文件全通道失败时回退原生标签（与原实现逐字节同语义）。 */
+  var nativeLoad = function () {
+    var s = document.createElement("script");
+    s.src = "app/mod-project.js";
+    s.async = false;
+    document.head.appendChild(s);
+  };
+  var PRE = (window.ZF_B388 && window.ZF_B388.v === 1 && !window.ZF_B388.degraded) ? window.ZF_B388 : null;
+  if (!PRE) { nativeLoad(); return; }
+  var go = function () {
+    PRE.take('app/mod-project.js', function (text) {
+      if (text == null) { nativeLoad(); return; }
+      var s = document.createElement('script');
+      s.setAttribute('data-zf-mod', 'app/mod-project.js');
+      s.textContent = text + '\n//# sourceURL=app/mod-project.js';
+      document.head.appendChild(s);
+    });
+  };
+  if (window.ZF_MOD && window.ZF_MOD.ready) go();
+  else if (window.ZF_MOD && window.ZF_MOD.on) window.ZF_MOD.on('ready', go);
+  else nativeLoad();
+})();

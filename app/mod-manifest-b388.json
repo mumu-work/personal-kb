@@ -1,0 +1,338 @@
+{
+ "v": 1,
+ "batch": "b388",
+ "commit": "d5356bac542a72f170a2175ce138232714d1822f",
+ "repo": "mumu-work/personal-kb",
+ "mods": [
+  "app/mod-b271.js",
+  "app/mod-b231.js",
+  "app/mod-b256.js",
+  "app/mod-core.js",
+  "app/mod-tag.js",
+  "app/mod-it04.js",
+  "app/mod-it05.js",
+  "app/mod-it13.js",
+  "app/mod-it02.js",
+  "app/mod-it03.js",
+  "app/mod-it10.js",
+  "app/mod-it11.js",
+  "app/mod-it12.js",
+  "app/mod-it14.js",
+  "app/mod-it15.js",
+  "app/mod-it16.js",
+  "app/mod-it17.js",
+  "app/mod-it18.js",
+  "app/mod-it19.js",
+  "app/mod-it20.js",
+  "app/mod-it21.js",
+  "app/mod-it22.js",
+  "app/mod-b74.js",
+  "app/mod-it23.js",
+  "app/mod-b76.js",
+  "app/mod-b75.js",
+  "app/mod-b77.js",
+  "app/mod-b84.js",
+  "app/mod-b86.js",
+  "app/mod-m6.js",
+  "app/mod-m6x.js",
+  "app/mod-b91.js",
+  "app/mod-b94.js",
+  "app/mod-b95.js",
+  "app/mod-b103.js",
+  "app/mod-b104.js",
+  "app/mod-b112.js",
+  "app/mod-b113.js",
+  "app/mod-b121.js",
+  "app/mod-b127.js",
+  "app/mod-b131.js",
+  "app/mod-b134.js",
+  "app/mod-b133.js",
+  "app/mod-b134x.js",
+  "app/mod-b224.js",
+  "app/mod-b139.js",
+  "app/mod-b205.js",
+  "app/mod-b236.js",
+  "app/mod-b262.js",
+  "app/mod-b260.js",
+  "app/mod-b252.js",
+  "app/mod-b272.js",
+  "app/mod-b302.js",
+  "app/mod-b273.js",
+  "app/mod-b290.js",
+  "app/mod-b274.js",
+  "app/mod-m2.js",
+  "app/mod-b352.js",
+  "app/mod-b355.js",
+  "app/mod-b359.js",
+  "app/mod-b364.js",
+  "app/mod-b366.js",
+  "app/mod-b368.js",
+  "app/mod-b384.js"
+ ],
+ "files": {
+  "app/app.js": {
+   "s": 666129,
+   "h": "4560e2988e5ac5a214c481130643dcd1b47d72990dc7ee508774beed3a07216c"
+  },
+  "app/mod-b271.js": {
+   "s": 8571,
+   "h": "3cdd36d0eae05868ad26723aa5ba04eb3e2f9fbcde7b9e3d733459f4520084d2"
+  },
+  "app/mod-b231.js": {
+   "s": 6076,
+   "h": "7495461f3b84c9b650111972104c46e32d29a9b0f082c481799c6e5efcb163c9"
+  },
+  "app/mod-b256.js": {
+   "s": 12780,
+   "h": "36b1d23706dcd189ca8b4dfb1a99176cfee88184d954a1ab048a5ce18d3b826e"
+  },
+  "app/mod-core.js": {
+   "s": 15189,
+   "h": "8b82e8f78acfa19d1bef06a3b5ea2f2e322a0fc5d262253884f4c964dcdd7112"
+  },
+  "app/mod-tag.js": {
+   "s": 28228,
+   "h": "f0230b3a00a77236fff9e7b4f2f6fd8c0ee5eb9f7df8e2461d1fed2170cfdb1f"
+  },
+  "app/mod-it04.js": {
+   "s": 13378,
+   "h": "ee17dd4ef5dd2959cc8c420e82887a6a41506b87513e5b6c1eb73a924ed1167b"
+  },
+  "app/mod-it05.js": {
+   "s": 8877,
+   "h": "b235ab9ace8d6f2e48a846123f830e2e49e6353b68a010e043174e3660e3c793"
+  },
+  "app/mod-it13.js": {
+   "s": 4995,
+   "h": "657640a200e6fe65dc9d2fa6bbc9197cb839bee5538cab79c421e5736f674857"
+  },
+  "app/mod-it02.js": {
+   "s": 10177,
+   "h": "2c5d9e88aecb897af549de6f93366a71f777ed6644ba12e8e421c08916d7df3e"
+  },
+  "app/mod-it03.js": {
+   "s": 6717,
+   "h": "a58bf0c17440a49799f3701cc02c0b5c603da4b46f1b1041ac00169904109f76"
+  },
+  "app/mod-it10.js": {
+   "s": 2992,
+   "h": "e37569e022be8e1379d6c32f693ff09ec21aea79d2428ebf8fd65b4fc90c66f1"
+  },
+  "app/mod-it11.js": {
+   "s": 3694,
+   "h": "7bb8c2108627f062aa8d5e92b86b3f6a8836e95f516a4d549331c6e4ea7d750c"
+  },
+  "app/mod-it12.js": {
+   "s": 6289,
+   "h": "867f16f24dfc4a9231b00a248b991e930764b58022f53900294aa07693629176"
+  },
+  "app/mod-it14.js": {
+   "s": 19754,
+   "h": "7d0a0187928225ed350fd3937c499a3abefb83ece6a6a02f3f5f835d47671e8f"
+  },
+  "app/mod-it15.js": {
+   "s": 26585,
+   "h": "096013304ebe8f179a47cb356b7917d984ecbf2314ea1a8aa2530a64cde64fbf"
+  },
+  "app/mod-it16.js": {
+   "s": 15432,
+   "h": "2984df448b53c425f8254130c3f9132df474050b16a8641058667d1f8e4fa2dd"
+  },
+  "app/mod-it17.js": {
+   "s": 34424,
+   "h": "5b8e7263d9182af496d508e8d0f149480a722910336d8b445c56d9aae4c5ae5e"
+  },
+  "app/mod-it18.js": {
+   "s": 30828,
+   "h": "a0b8cc0090cb2cc106e3c5ec797807d23caceb7cfa7d281a0a666b1bbc8e7b1a"
+  },
+  "app/mod-it19.js": {
+   "s": 10563,
+   "h": "07e8175bbc96f9bd045a08c23b9573f0072ce0370855a80919a40fff76ceeedd"
+  },
+  "app/mod-it20.js": {
+   "s": 14090,
+   "h": "0a04df651e8085c786adcc53a9fd7e075e837e86ef4754f7ea942958d5645047"
+  },
+  "app/mod-it21.js": {
+   "s": 18499,
+   "h": "8c13d7ede6916e1ae00206854a172dbef22dd7f5b88abaee5705ecc82192945c"
+  },
+  "app/mod-it22.js": {
+   "s": 18912,
+   "h": "5c3f7c52cea454b259ec0259dad40f481f7e3d4c732aa63d699dce25115b8b4a"
+  },
+  "app/mod-b74.js": {
+   "s": 29811,
+   "h": "7b60a920c936e685a859cb9666d4bb20a062654e186594f6ddde3a4016fd540d"
+  },
+  "app/mod-it23.js": {
+   "s": 45757,
+   "h": "c2ec16d0edde45c230fc1919fb892872c2d0136a8f6157c1790a48174525c9d9"
+  },
+  "app/mod-b76.js": {
+   "s": 65707,
+   "h": "360d088f875f660a7bcaeeff69ddb240b0148164685506180f33b9336436ee75"
+  },
+  "app/mod-b75.js": {
+   "s": 25703,
+   "h": "0a04a6a1e122fdc7c00a194b67ab8c9699b5ada2fd138d94be9ce2258feb1b79"
+  },
+  "app/mod-b77.js": {
+   "s": 10803,
+   "h": "3ef5c7360baafe62a1c399b41b3abf0505453d03bfb2ddbd19113041811db9ed"
+  },
+  "app/mod-b84.js": {
+   "s": 38017,
+   "h": "2324c08e66dbbbea95964dd719ac60ec31e735de9c4c17f3655c10f79812df67"
+  },
+  "app/mod-b86.js": {
+   "s": 49984,
+   "h": "2e70d4ce63762e2baae95e50da4ad92f4c0ff57253aebf0b17d2474ad2db8a03"
+  },
+  "app/mod-m6.js": {
+   "s": 15365,
+   "h": "7c0df99a259a84a173103c1add7b3490607940c3cbc8191253f0b67ca44f84a8"
+  },
+  "app/mod-m6x.js": {
+   "s": 45707,
+   "h": "a6965a1ee82a922c04a695a1e2180dfa01bdc2d8f45c7f073fa5c9ed347c1b8d"
+  },
+  "app/mod-b91.js": {
+   "s": 63145,
+   "h": "1b7954ed1cbeec76e75804c744e16320960909d2288ccedc742d75907f115c34"
+  },
+  "app/mod-b94.js": {
+   "s": 16117,
+   "h": "0793bed274a5ce3d2561e2cfc899e528f69aafb1ed9e6e086deecfdd11af4dbe"
+  },
+  "app/mod-b95.js": {
+   "s": 7602,
+   "h": "5847683f0c526baa1c8f05969d133990baaa6eb48f69ab8c795b924d9c3455e2"
+  },
+  "app/mod-b103.js": {
+   "s": 30172,
+   "h": "2dae182b369b2d8f410b083a933225474782b5520513c453b45efee63c111189"
+  },
+  "app/mod-b104.js": {
+   "s": 20131,
+   "h": "aa447650c8b2ee0c0f833ed32ecdc88714daa05fd0edd3017f1d1f9d412bee1c"
+  },
+  "app/mod-b112.js": {
+   "s": 22274,
+   "h": "f1a31845736be034d372a9ffe056f1edf9f4bc03185d5e25ef7ac7a8b03f38b2"
+  },
+  "app/mod-b113.js": {
+   "s": 38688,
+   "h": "72e77c29e81fa53f7548e249a4553e879351e417362b227e7b80c190a5bff4ba"
+  },
+  "app/mod-b121.js": {
+   "s": 7489,
+   "h": "f63932156f813f9fe9836f9011899fb1aba07ae383c2846135480ea69415e94c"
+  },
+  "app/mod-b127.js": {
+   "s": 11819,
+   "h": "0df2295558c796257cec14bb7eb53a470d17283d596720633ab69e8e22eb0d8c"
+  },
+  "app/mod-b131.js": {
+   "s": 14221,
+   "h": "f11bb4e69a572832aa87b3b6a9b864a5d4ba84cc3923c90577462bdd40d2ccc8"
+  },
+  "app/mod-b134.js": {
+   "s": 27356,
+   "h": "0b34bc6c28d501cc9ad33df9de87570688f94445dbdbf79719414fe2d4928f5e"
+  },
+  "app/mod-b133.js": {
+   "s": 10570,
+   "h": "ad328296666cd79bb41117b2da27914d79038620e056f38f3a36fdc45d8a804d"
+  },
+  "app/mod-b134x.js": {
+   "s": 3059,
+   "h": "323065bda09468f52192e529a6abccb52f6579c08a5c992a88e85a9ff0016d37"
+  },
+  "app/mod-b224.js": {
+   "s": 15301,
+   "h": "93e45a0a6cd12aa4c09677351a2c8e54679aa53c987f3072bfab92fdcb7f0cdf"
+  },
+  "app/mod-b139.js": {
+   "s": 18154,
+   "h": "7c76f0230dc172e912d67ffaf5e8590ea30f76689810c9f115eff360dade37ed"
+  },
+  "app/mod-b205.js": {
+   "s": 28959,
+   "h": "366382d47fad1f2303acda6cb6c72a31129e83f5ecdda4e2429cdf82f4a56cb5"
+  },
+  "app/mod-b236.js": {
+   "s": 15198,
+   "h": "5b809ce56bfc5bdb17db5143efb1d05da50e4b0a6335ea1cd74e0f4f508663e3"
+  },
+  "app/mod-b262.js": {
+   "s": 22129,
+   "h": "0547caab22b606d32552aae1ea5665c4af1f6c7a381881496e0c47a3ddf22b33"
+  },
+  "app/mod-b260.js": {
+   "s": 8672,
+   "h": "2673ccec99c6844eb1056d685ebe6fa5ec3384bdae8765d629b94aa48712e07e"
+  },
+  "app/mod-b252.js": {
+   "s": 22794,
+   "h": "39f72f598e7625724255519942d779f1d2fda1210357cb6760a457e46823ef06"
+  },
+  "app/mod-b272.js": {
+   "s": 47473,
+   "h": "dc128ae211ff1b6a3599338f06914cbf81579824dc5ee8a32b0f7bc949f0087c"
+  },
+  "app/mod-b302.js": {
+   "s": 16220,
+   "h": "5ea02f4e75a10b11ec356e8498cfa0bcc1de66f17406c2c3a8cbd8e2df976062"
+  },
+  "app/mod-b273.js": {
+   "s": 8486,
+   "h": "777feb8410d9a8142a20920d96a2dba9ca578c3d9f95191b070c3f7fc4f4286a"
+  },
+  "app/mod-b290.js": {
+   "s": 6780,
+   "h": "b79d332f286b7b505f2928b49061f80b10bf97dd92da0249d3fc5d34ee1db441"
+  },
+  "app/mod-b274.js": {
+   "s": 3453,
+   "h": "613dca1428f5f79dbe4a3284163a238c0eecbb82e88ce757cf2bfbbe22a45056"
+  },
+  "app/mod-m2.js": {
+   "s": 6590,
+   "h": "2faff277a2e205f2f8ffb9e920889038b1a9b983cf0327d7cb45b2a16f3c37f2"
+  },
+  "app/mod-b352.js": {
+   "s": 18040,
+   "h": "57b1a64a864ba547f89a84afb0f6576f909ecbb25ff81e88d8409d7866c8dc8e"
+  },
+  "app/mod-b355.js": {
+   "s": 34170,
+   "h": "1905083323c5d291d9ed6b520754b7d03417012e2ab25cd1619abb17b07bba79"
+  },
+  "app/mod-b359.js": {
+   "s": 21198,
+   "h": "f5741959772d7efc565d19df15965e9be4b66c87c1f2b9aa0d51cd1f8dc474f7"
+  },
+  "app/mod-b364.js": {
+   "s": 17487,
+   "h": "640ded598c29cecbb55d486a9923155cf621a1b98ee8f6bf06946498ea92e739"
+  },
+  "app/mod-b366.js": {
+   "s": 17933,
+   "h": "ec8b4eb5fc1ef53709f7be1a662598c6e08edf921f7aa59b759668cd69fed35e"
+  },
+  "app/mod-b368.js": {
+   "s": 33230,
+   "h": "1aa8f40dd6d1925ade048a9f3d4539197348820a618513a685e8e66f6668c7fd"
+  },
+  "app/mod-b384.js": {
+   "s": 10478,
+   "h": "edafd1cfd27ae154b0c84cc03b67ad6a93fb5346501e11b55c8b4decc8073ad2"
+  },
+  "app/mod-project.js": {
+   "s": 83033,
+   "h": "3b81195cf6b07cf0e84dde3eedd961ff6a73f7485237fa4ef7ba8057bf704687"
+  }
+ }
+}
