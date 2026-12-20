@@ -952,6 +952,7 @@ RPC 清单(写函数均 security definer):
 | 批次 | 锚节（按标题下翻） |
 |-|-|
 | 393 | 批次393 新增锚（集成部署批·批391 第二轮性能优化合入 main + 部署健康核验（main 唯一写入入口）· 合入链 886d326→045fdf3（两步法② 钉版戳 886d326）· 74 文件 CL 全 MATCH + 5 关键文件 sha256 MATCH + smoke_b391 8/8、门禁 44/44、smoke_b388 26/26、线上探针 10/10、readyMs 4.8~8.7s · 2026-12-20） |
+| 394 | 批次394 新增锚（修复批·BUG-310 b388 引导器单车道 NaN 降级（i%0 同步抛错被兜成 start-error）· 三段式不推 main · 2026-12-20） |
 | 391 | 批次391 新增锚（性能优化第二批·交互性能剖析 + app.js 体积治理评估：搜索双 RPC 并发化 + b74 切节点瘦身 + 死代码剔除 · 首搜 −31%/次搜 −42%/开节点 −24% · 三段式不推 main · 2026-12-20） |
 | 388 | 批次388 新增锚（性能优化批·冷启动模块加载提速：多通道引导器 boot-b388 + loadMods v2 内联执行 · readyMs 34.3s→16.7s（限流桩同口径）· 三段式不推 main · 2026-12-19） |
 | 384 | 批次384 新增锚（开发批·BUG-268 恢复后再删误报版本冲突（b94 RESYNC_AFTER）+ BUG-289 附件自动同步资料来源标记（mod-b384）· 2026-12-19） |
@@ -1384,6 +1385,15 @@ RPC 清单(写函数均 security definer):
 - **线上实测**｜smoke_b391 **8/8**；tests/smoke 门禁 **44/44**（零 pageerror）；smoke_b388 **26/26**（脚本实际断言 T0a–T5c 共 **26** 条，任务书写的「24」为笔误）；首屏→全局搜索→开节点关键路径探针 **10/10**；冷启动 readyMs 4,826 / 6,725 / 8,663 ms（区间 4.8~8.7s）。
 - **收益口径修正（QA 批392 TR-1032 线上复测为准，覆盖批391 锚的本地口径声明）**｜批391 锚的 −30.9%/−41.5%/−24.1% 系 **origin-only 本地口径**；线上复测口径：**E 首搜 −25.9%**、**F 次搜 −29.2%**（分布完全分离，幅度差因复测日 RTT 水位）、**B 开节点端到端 −9.1% 不显著**——B 的收益按「**削减空转 CPU**」入账（机制成立：b74 空转自绘 ~948→~659 ms/轮），**不按时延降幅宣称**。
 - **坑（本批实测·沙盒与探针）**｜① **`git fetch` 必须加 `--filter=blob:none`**：直连 fetch 在本沙盒代理下 3 连失败（60s 超时 / `Failed sending HTTP request` / `unknown value http.version`），`git fetch --depth 1 --filter=blob:none origin <sha>` 才通；pack 直连不可靠时的正解＝`api.github.com/repos/<o>/<r>/zipball/<sha>` 取 zip → `git init` → `git fetch --depth 1 <sha>` 建出带真 parent 的本地仓。② **`git push` 需 `-c http.version=HTTP/1.1 -c http.postBuffer=524288000`**（`-c` 必须写在 `push` 之前），代理抖动原样重试一次即成；**超时后先查远端 HEAD 再决定是否重推**（幂等批写：禁止整批重放；batch379 曾因 PAT 内嵌字符错位 401）。③ **线上探针的搜索结果行选择器是 `article.panel.search-result`**（index.html 模板 `data-zf-tpl`），不是 `.search-row` / `.row` / `[data-node-id]`；且 `gotoHit` 只对「知识节点/区块/关联说明」调 `openNode`（「项目/面试问题」不调）——探针须多关键词轮询直到命中可开节点结果，否则 P2d 假红（两轮假红=探针选择器问题，非产品缺陷）。
+
+### 批次394 新增锚（修复批·BUG-310 b388 引导器单车道 NaN 降级（i%0 同步抛错被兜成 start-error）· 三段式不推 main · 2026-12-20）
+
+- **本批性质**｜三段式工作流：沙盒写码+自测，**不推 main、零 SQL、零线上动作**；git diff 改动包随交付评论回传，由总调度派集成部署批。开工时实测远端 main HEAD=`df13bcf3`（与任务基线一致），交付前批393 集成批391 落地、HEAD 前进至 `886d3264`，**改动包已重定基到 886d3264**（boot-b388.js / tests/smoke 零冲突，手册索引区 391 占行 → 本批行置于其上）。
+- **根因（批392 QA 复验走查发现，本批复现坐实）**｜boot-b388.js `start()` 车道分派 `var laneIdx = (rel === APPJS) ? 0 : (1 + (i % (lanes.length - 1)));`——单车道（`ZF_B388_LANES` 覆写为 1 条，源站自测模式）时 `lanes.length-1=0`，`i%0=NaN`，loadFile 内 `lanes[(NaN+i)%1]`=undefined，fetchLane 读 `lane.url` **同步抛 TypeError**，冒泡被入口 catch 成 `degrade('start-error')`——泵机（多主机轮换预取）整体未启动即被关闭。功能无损只因原生 script 兜底链完整（QA 实测 badReqs=0），缺陷表现是「静默失效、仅一条 start 异常日志」。批388 引入的存量缺陷（默认 5 车道永不触发），与批391 无关；BUG-310 为 boot-b388 模块首例登记缺陷。
+- **修法（一行 + 注释，零 SQL）**｜`(rel === APPJS || lanes.length < 2) ? 0 : (1 + (i % (lanes.length - 1)))`——单车道全部固定首通道（轮换安全跳过）；多车道（≥2，线上四通道+同源）走原表达式，分派结果逐项不变。**否决备选** `(1+i)%lanes.length`：它让模块渗入通道0 与 app.js 争抢，违反「多车道路径行为零变化」硬约束。manifest 无需重打戳（boot-b388.js 不在清单 66 文件内，由 index.html 原生标签引入）。
+- **验收**｜新增 `tests/smoke/boot_single_lane_check.cjs`（8 断言：源码锚×2 + 单车道全链×6，本机静态服+Supabase 桩+单通道桩，可离线跑）——修复树 **8/8 全绿**（df13bcf3 基线与重定基 886d3264 树各一轮均全绿）；红控 `SMOKE_DIST=<df13bcf3 基线树>` **7 红全程无中断**（`degraded:'start-error'` + `[b388] start 异常` 字面复现、done=1 只有 app.js 过泵、原生 65 标签兜底、ready 仍到 64 模块挂载——与 QA 观察逐字吻合；T0b 绿属预期：基线本有轮换表达式，无区分义务）；回归 `node tools/smoke_b388.cjs` **24/24 全绿**（T1b 通道分布 laneOk.A=1/B=65 实证多通道路径零变化，两树同口径）。
+- **坑（本批实测）**｜①**JS 取模对 0 除数不抛错、静默返回 NaN**——轮换类分派必须对 `lanes.length<2` 短路，数组下标 NaN 得 undefined 后要等消费端（fetchLane 读 .url）才炸，炸点远离根因点；②该同步抛错被 start 的 try/catch 兜成 degrade，**降级链把缺陷吞成了「静默」**——单车道配置下只有 console 一行日志，无横幅无告警，冒烟断言必须显式断 `degraded===false` + 无 start 异常日志，不能只断「功能正常」；③`SMOKE_DIST` 相对脚本所在目录解析（`path.resolve(__dirname, …)`），跨目录指基线树用绝对路径，指错会让 BOOT=null、静态服全 404、页面永不 ready 的假超时；④三段式批次并行时**交付前必须复测远端 HEAD**——本批开工到交付间批393 落地使 HEAD 前进，改动包须重定基（git apply --check 逐文件验证，手册索引区是并行批高频冲突点）。
+- **产物**｜改 1 + 新增 1 + 文档 2：app/boot-b388.js（锚 `lanes.length < 2`，在 `start()` 车道分派行）、tests/smoke/boot_single_lane_check.cjs（新建，8 断言）、tests/smoke/README.md（索引行）、docs/DEV_HANDBOOK.md（本节 + 附C.0 索引行）。app.js / index.html / mod-manifest-b388.json 零改动。
 
 ## 数据风险与置信度说明
 

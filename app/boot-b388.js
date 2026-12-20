@@ -170,9 +170,13 @@
     ZB.stats.files = files.length;
 
     /* app.js 固定首通道（独占一条快通道），模块按序轮转到其余通道——
-       同源通道此时已无 app.js 占用（10KB/s 白捡一条通道），一并轮转。 */
+       同源通道此时已无 app.js 占用（10KB/s 白捡一条通道），一并轮转。
+       BUG-310：单车道（lanes.length<2，如源站自测模式的 ZF_B388_LANES 覆写）
+       没有可轮换的「其余通道」，必须全部固定首通道——否则 i % (lanes.length-1)
+       = i % 0 = NaN，lanes[NaN]=undefined，fetchLane 同步抛 TypeError 被入口
+       catch 成 degrade('start-error')，泵机被静默关闭。多车道（≥2）口径不变。 */
     files.forEach(function (rel, i) {
-      var laneIdx = (rel === APPJS) ? 0 : (1 + (i % (lanes.length - 1)));
+      var laneIdx = (rel === APPJS || lanes.length < 2) ? 0 : (1 + (i % (lanes.length - 1)));
       ZB.pend[rel] = loadFile(rel, manifest.files[rel], lanes, laneIdx);
     });
 
