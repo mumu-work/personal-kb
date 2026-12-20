@@ -952,6 +952,7 @@ RPC 清单(写函数均 security definer):
 | 批次 | 锚节（按标题下翻） |
 |-|-|
 | 393 | 批次393 新增锚（集成部署批·批391 第二轮性能优化合入 main + 部署健康核验（main 唯一写入入口）· 合入链 886d326→045fdf3（两步法② 钉版戳 886d326）· 74 文件 CL 全 MATCH + 5 关键文件 sha256 MATCH + smoke_b391 8/8、门禁 44/44、smoke_b388 26/26、线上探针 10/10、readyMs 4.8~8.7s · 2026-12-20） |
+| 396 | 批次396 新增锚（集成部署批·BUG-310 修复合入 main + manifest 两步法打戳 + 部署健康核验（main 唯一写入入口）· 合入链 948988e→ee5b294（两步法② 钉版戳 948988e）· 74 文件 CL+sha256 全 MATCH + 5 关键文件 sha256 MATCH + 线上 manifest 戳 MATCH + 线上 smoke 44/44、boot_single_lane 8/8、smoke_b388 24/24、线上双配置探针 A 7/7 + B 7/7 + 红控 R 3/3 · 2026-12-20） |
 | 394 | 批次394 新增锚（修复批·BUG-310 b388 引导器单车道 NaN 降级（i%0 同步抛错被兜成 start-error）· 三段式不推 main · 2026-12-20） |
 | 391 | 批次391 新增锚（性能优化第二批·交互性能剖析 + app.js 体积治理评估：搜索双 RPC 并发化 + b74 切节点瘦身 + 死代码剔除 · 首搜 −31%/次搜 −42%/开节点 −24% · 三段式不推 main · 2026-12-20） |
 | 388 | 批次388 新增锚（性能优化批·冷启动模块加载提速：多通道引导器 boot-b388 + loadMods v2 内联执行 · readyMs 34.3s→16.7s（限流桩同口径）· 三段式不推 main · 2026-12-19） |
@@ -1395,6 +1396,18 @@ RPC 清单(写函数均 security definer):
 - **坑（本批实测）**｜①**JS 取模对 0 除数不抛错、静默返回 NaN**——轮换类分派必须对 `lanes.length<2` 短路，数组下标 NaN 得 undefined 后要等消费端（fetchLane 读 .url）才炸，炸点远离根因点；②该同步抛错被 start 的 try/catch 兜成 degrade，**降级链把缺陷吞成了「静默」**——单车道配置下只有 console 一行日志，无横幅无告警，冒烟断言必须显式断 `degraded===false` + 无 start 异常日志，不能只断「功能正常」；③`SMOKE_DIST` 相对脚本所在目录解析（`path.resolve(__dirname, …)`），跨目录指基线树用绝对路径，指错会让 BOOT=null、静态服全 404、页面永不 ready 的假超时；④三段式批次并行时**交付前必须复测远端 HEAD**——本批开工到交付间批393 落地使 HEAD 前进，改动包须重定基（git apply --check 逐文件验证，手册索引区是并行批高频冲突点）。
 - **产物**｜改 1 + 新增 1 + 文档 2：app/boot-b388.js（锚 `lanes.length < 2`，在 `start()` 车道分派行）、tests/smoke/boot_single_lane_check.cjs（新建，8 断言）、tests/smoke/README.md（索引行）、docs/DEV_HANDBOOK.md（本节 + 附C.0 索引行）。app.js / index.html / mod-manifest-b388.json 零改动。
 
+
+### 批次396 新增锚（集成部署批·BUG-310 修复合入 main + manifest 两步法打戳 + 部署健康核验（main 唯一写入入口）· 2026-12-20）
+
+- **本批性质**｜集成部署批（main 唯一写入入口）：批394 改动包（BUG-310 修复）合入 main + manifest 两步法打戳 + 部署健康核验门禁 + 线上双配置实测；**零代码逻辑改动**（补丁 4 文件 +179/−2：3 文件逐字 apply，手册 2 处按新 HEAD 手工重放，见「坑」），**未新建任何飞书云文档/文件**。
+- **基线门禁**｜开工实测远端 main HEAD = `bab78a53`（parent `ac79759`），与任务书给的 `045fdf3` 不同（批393 后续推进）→ 按「指纹以开工实测为准」放行；推送前复测 HEAD 未漂移 → **快进合入，无强推**。批394 改动（app/boot-b388.js + tests/smoke）与批391 改动（app/app.js、app/mod-b74.js）**零文件交集**，唯一冲突点在手册附C.0 索引区 → 已手工重放解决，未停下报总调度。
+- **合入链（两步法）**｜① `948988e5fbf79d84d02da184d6635996da982e7b`（parent `bab78a53`）= 批394 改动（app/boot-b388.js 一行 + 注释；新增 tests/smoke/boot_single_lane_check.cjs；tests/smoke/README.md、docs/DEV_HANDBOOK.md）；② `ee5b2943…`（parent `948988e`）= 两步法② manifest `commit` 戳订正为 `948988e`（**1 文件 1 插入 1 删除，只动 `commit` 一行**；66 文件哈希全不变——boot-b388.js 不在清单内、由 index.html 原生标签引入）。**此步同时了结批391 遗留的两步法②待办**。线上 manifest 实测 `commit=948988e…`、66 文件、app.js `{s:666729, h:d047494f…}`。
+- **手册冲突（发现即更正）**｜批393 锚写「smoke_b388 实际 26 条断言、任务书的『24』为笔误」——**实测为 24 条**（T0a–T5c 共 24：PASS 行 24 / FAIL 行 0，EXIT=0），**任务书的「24 断言」正确、批393 锚的「26」为误记**；批394 锚的 24/24 正确。本锚及后续一律以 **24** 为准。
+- **部署健康核验（门禁·全绿）**｜① 全量 74 文件（`git ls-files app/` 72 + index.html + styles.css）线上 content-length == 仓库字节且 sha256 逐字节 MATCH：**MATCH 74/74、MISMATCH 0、FAIL 0**；② 5 关键文件 sha256 MATCH（app.js `d047494f…`、boot-b388.js `729b935a…`、mod-manifest-b388.json `05647518…`、index.html `8fb9b0c2…`、styles.css `f9aff4a9…`）；③ 线上 manifest `commit` 戳 = `948988e…` == 仓库侧（MATCH）。核验口径：`Accept-Encoding: identity` + `?nocache=<ns>` + HTTP `Range` 131072 分块（绕沙箱出网代理截断/gzip 破坏与 CDN 旧 etag）——**整档单次 GET 会被代理吃掉（0 字节或截断），不可用**。
+- **线上双配置实测（BUG-310 修复实证）**｜A 默认多车道：readyMs 6,358、64 模块挂载、`ZF_MOD.ready=true`、degraded 空、files/done=66、failed=0、**fallbacks=0**、laneOk 五通道分担（jsd-cf 17 / jsd-cdn 16 / jsd-fastly 16 / origin 16 / jsd-gcore 1）、零 pageerror → 7/7；B 单车道覆写 `ZF_B388_LANES=[{id:'origin',base:'/personal-kb'}]`：readyMs 40,424、64 模块、**degraded 不置位**、done=66、failed=0、fallbacks=0、laneOk 恰一键 origin=66、**零 `[b388] start 异常`** → 7/7。缺陷项「单车道覆写出现 [b388] start-error」**线上已消除**。
+- **红控（线上字面复现缺陷，证明探针对 BUG-310 敏感）**｜puppeteer 请求拦截注入修复前 `boot-b388.js`（`git show 948988e^:app/boot-b388.js`）+ 同款单车道覆写 → **degraded='start-error'**、1 条 `[b388] start 异常`、预取泵 done=1/66（原生兜底链仍挂 64 模块、页面不白屏）→ 3/3。修复前后**线上对照成立**，非「脚本自说自话」。
+- **回归与门禁脚本**｜线上 tests/smoke **44/44**（零 pageerror，EXIT=0）；本地 boot_single_lane_check **8/8**、smoke_b388 **24/24**；提交后工作树 clean。
+- **坑（本批实测·线上单车道探针）**｜① **线上站点挂在 `/personal-kb/` 子路径下**：单车道覆写的 `base` 必须写 `/personal-kb`——写 `''` 会拼成 `/app/app.js`（站点根）→ 66 文件全 404、done=0/fallbacks=66；本地静态服用 `base:''` 正确、线上不行，**同一脚本两套 base**。② **单车道 66 个并发请求打满默认 12s 单通道超时**（沙箱代理下 done=12/failed=54）→ 须 `evaluateOnNewDocument` 注入 `window.ZF_B388_TIMEOUT_MS=60000` 才全成。③ **补丁重定基**：`git apply` 以旧基线（886d3264）为上下文，而远端已前进到 `bab78a53`（批393 加了锚节）→ 手册 hunk 上下文失配（`git apply --check` 报 DEV_HANDBOOK.md:951）；正解＝`--exclude=docs/DEV_HANDBOOK.md` 先 apply 其余 3 文件，**手册 2 处按当前文件内容手工重放**（索引行 + 锚节），最终 diff 仍为 +179/−2 与补丁声明一致。④ **`git commit` 需先配 repo-local 身份**（`user.email` / `user.name`），否则报 Author identity unknown。
 ## 数据风险与置信度说明
 
 本手册批次339（2026-12-16）结构性重排与新写章节的证据状态如下。凡标「待核验」的，不得单独当作能力判断依据——线上能力以函数/视图探测与 `config.schema_version` 为准。
