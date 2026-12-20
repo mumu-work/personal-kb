@@ -3392,10 +3392,16 @@
         if (cnt) cnt.textContent = '0';
         return;
       }
-      API.search(qtext).then(function (r) {
+      /* 批次三九一（性能优化第二批）：fn_search 与 fn_interview_search 互不依赖，
+         旧码串行 .then 链等足两个 RTT（实测经代理各 ~400-500ms，首搜/次搜中位 1.28-1.36s）。
+         改为同拍并发发出、iv 失败回落 null 走原 catch 语义（只少面试桶、不挡主结果），
+         主搜索失败仍 toast；合并与 paintSearch 时序逐字不变。 */
+      var p391Search = API.search(qtext);
+      var p391Iv = API.ivSearch(qtext).catch(function () { return null; });
+      p391Search.then(function (r) {
         searchRaw = r;
         /* M9-F26b：面试内容不在 fn_search 索引中，需单独调 fn_interview_search 合并 */
-        return API.ivSearch(qtext).then(function (iv) {
+        return p391Iv.then(function (iv) {
           /* BUG-061（批234）：fn_interview_search 返回的是 jsonb 对象 {items:[…],total,limit,…}，不是数组；
              旧码按 iv.length 判定 → 对象无 length → 合并分支永不进入 → 面试问答桶一条不渲染（跳转载体随之不存在）。
              改为按 iv.items 数组判定与映射；摘要取 qitem.snippet（RPC 返回体没有 answer 字段，旧码取 answer 恒为空）。 */
@@ -9016,11 +9022,8 @@
     var s = Number(n && n.review_stage);
     return (s >= 1 && s <= 5) ? Math.round(s) : 1;
   }
-  function zoB36Interval(stage) {
-    var s = Number(stage);
-    if (!(s >= 1 && s <= 5)) s = 1;
-    return ZO_B36_LADDER[Math.round(s)] || 1;
-  }
+  /* 批次三九一：zoB36Interval 死代码剔除——全仓零引用（声明点外无调用，
+     闭包私有函数外部不可达），口径零变化；间隔档位取值仍由 ZO_B36_LADDER 直读处承担。 */
   function zoB36StageText(stage) {
     var s = Number(stage); if (!(s >= 1 && s <= 5)) s = 1;
     return '第 ' + Math.round(s) + ' 档（' + ZO_B36_LADDER[Math.round(s)] + ' 天）';

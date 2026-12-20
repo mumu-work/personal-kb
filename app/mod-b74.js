@@ -515,7 +515,12 @@
         + '.zf22-card .snapshot-foot{gap:6px}'
         + '}');
       ZM.on('render', paint);
-      document.addEventListener('zf:node-open', function () { ensureBookmarkBtn(); paint(); });
+      /* 批391（性能优化第二批）：切节点只刷新节点作用域的书签钮。
+         旧码 zf:node-open 走全量 paint()——renderSnapshotList 每次把全部快照卡 innerHTML
+         重写一遍（实测单次 ~55ms JS + 隐藏页强制布局，而 #page-snapshots 当时不可见）；
+         快照数据只随 renderAll（'render' 钩子）变化，切节点不产生快照数据变化，
+         快照列表/变更摘要/筛选条仍由 ZM.on('render', paint) 保障，口径零变化。 */
+      document.addEventListener('zf:node-open', function () { try { ensureBookmarkBtn(); } catch (e) { console.error(e); } });
       probeRpc();   /* 探测 fn_node_bookmark_set 就绪态：就绪走服务端互斥，未就绪走前端降级 */
       U.onAct('b74', function (act, el) {
         if (act === 'bm-open') { var n = curNode(); if (n) openBookmarkModal(n.id); return; }
