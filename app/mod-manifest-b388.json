@@ -1,7 +1,7 @@
 {
  "v": 1,
  "batch": "b388",
- "commit": "df13bcf3e5e509bc4b3eb981fef5928d316cde1b",
+ "commit": "886d3264c5af76540e1c9eb52a77c6030ed88ec3",
  "repo": "mumu-work/personal-kb",
  "mods": [
   "app/mod-b271.js",
