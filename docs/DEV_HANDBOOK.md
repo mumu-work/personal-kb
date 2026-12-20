@@ -951,6 +951,7 @@ RPC 清单(写函数均 security definer):
 
 | 批次 | 锚节（按标题下翻） |
 |-|-|
+| 393 | 批次393 新增锚（集成部署批·批391 第二轮性能优化合入 main + 部署健康核验（main 唯一写入入口）· 合入链 886d326→045fdf3（两步法② 钉版戳 886d326）· 74 文件 CL 全 MATCH + 5 关键文件 sha256 MATCH + smoke_b391 8/8、门禁 44/44、smoke_b388 26/26、线上探针 10/10、readyMs 4.8~8.7s · 2026-12-20） |
 | 391 | 批次391 新增锚（性能优化第二批·交互性能剖析 + app.js 体积治理评估：搜索双 RPC 并发化 + b74 切节点瘦身 + 死代码剔除 · 首搜 −31%/次搜 −42%/开节点 −24% · 三段式不推 main · 2026-12-20） |
 | 388 | 批次388 新增锚（性能优化批·冷启动模块加载提速：多通道引导器 boot-b388 + loadMods v2 内联执行 · readyMs 34.3s→16.7s（限流桩同口径）· 三段式不推 main · 2026-12-19） |
 | 384 | 批次384 新增锚（开发批·BUG-268 恢复后再删误报版本冲突（b94 RESYNC_AFTER）+ BUG-289 附件自动同步资料来源标记（mod-b384）· 2026-12-19） |
@@ -1369,6 +1370,20 @@ RPC 清单(写函数均 security definer):
 - **大坑（本地自测必读·本批实测坐实）**｜**b388 引导器通道顺序 jsDelivr 钉版优先——本地改动不进浏览器**：工作区改了 app.js/mod-*.js 后，boot 按 manifest 指纹从 jsDelivr 拉到的仍是 HEAD 旧码（sha256 校验通过=旧码被采信），本地自测全部假绿/假红。两种正解：①冒烟/探针起页前 `evaluateOnNewDocument` 注入 `window.ZF_B388_LANES=[{id:'origin',base:''}]`（官方覆盖通道，smoke_b388 同款机制，perf_interact_b391 的 `ZF_B391_ORIGIN_ONLY=1` 即此）；②`python3 tools/gen_mod_manifest_b388.py --stamp <HEAD>` 重盖本地哈希——CDN 取回旧字节 sha256 失配→自动回退同源（fallbacks 语义顺带实证）。本批首轮 smoke_b391 T1/T4 假红即根因①，同时构成天然红控（修复前代码 T1 串行/T4 重绘字面复现，修复后全绿）。
 - **验收**｜`node tools/smoke_b391.cjs local` **8/8**（T1 双 RPC 并发时序 ivStart−searchStart=6ms、T2 合并计数不变、T3 iv 500 回落主结果照绘无错误 toast、T4 openNode 零 #snapshotList 重写（host childList=0+首子节点身份不变）、T5 书签钮 aria-pressed 与数据一致、T6 refresh() 后快照列表照常被 render 钩子重绘、T7 死代码零引用、T8 零 pageerror）；tests/smoke 44 门禁 `SMOKE_BASE=<本地伺服>` **44/44 EXIT=0**（重章 manifest 下 CDN 失配回退同源，等价顺带验证回退链路）；`node tools/smoke_b388.cjs` **24/24 EXIT=0**（多通道装载语义、执行序、降级链、SLOW 横幅零回归）。
 - **产物**｜改 3 文件 + 新增 3：app/app.js（OPT-1 并发 + OPT-3 死代码剔除，666,129→666,729B）、app/mod-b74.js（OPT-2 瘦身）、app/mod-manifest-b388.json（两步法①重章：66 文件哈希随改动刷新、commit 戳=df13bcf3，集成部署批推送后须按两步法② `--stamp <新 commit>` 订正）、tools/perf_interact_b391.cjs（新建，交互剖析探针）、tools/smoke_b391.cjs（新建，8 断言）、docs/DEV_HANDBOOK.md（本节 + 附C.0 索引行）。index.html / api.js / mod-project.js 零改动，ZF_MOD_FILES 未动。
+- **口径订正（批393 回写）**｜上方 after 数据的 −30.9%/−41.5%/−24.1% 为 **本地 origin-only 口径**；线上复测口径以「批次393 新增锚」为准：E 首搜 −25.9% / F 次搜 −29.2% / B 开节点 −9.1% 不显著（收益改按「削减空转 CPU」入账）。
+
+
+### 批次393 新增锚（集成部署批·批391 第二轮性能优化合入 main + 部署健康核验（main 唯一写入入口）· 2026-12-20）
+
+- **本批性质**｜集成部署批（main 唯一写入入口）：批391 三段式改动包合入 main + manifest 两步法打戳 + 部署健康核验门禁 + 线上实测；**零代码逻辑改动**（补丁 6 文件 +553/−13 逐字 apply），**未新建任何飞书云文档/文件**。
+- **基线门禁**｜开工先核远端 main HEAD = `df13bcf3e5e509bc4b3eb981fef5928d316cde1b`（parent `b1f55e0`）——与任务给定基线逐字一致、无漂移 → 未停下报总调度；**一旦漂移必须停下报总调度，不得自行 rebase 强推**。
+- **合入链（两步法）**｜① `886d3264c5af76540e1c9eb52a77c6030ed88ec3`（parent `df13bcf`）= 批391 改动（app/app.js、app/mod-b74.js、app/mod-manifest-b388.json、docs/DEV_HANDBOOK.md；新增 tools/smoke_b391.cjs、tools/perf_interact_b391.cjs）；② `045fdf30ffeae520ae8c44482947e03a694c8b58`（parent `886d326`）= 两步法② manifest `commit` 戳订正为 `886d326`（**1 文件 1 插入 1 删除，只动 `commit` 一行**）。线上 manifest 实测：`commit=886d326…`、66 文件、app.js `{s:666729, h:d047494f…}`。
+- **手册回写（本锚即「当场补回手册」的落点）**｜本锚节 + 附C.0 索引行以 **docs-only** 提交随本批入 main（不动任何代码文件），该提交后再按两步法②把 manifest 戳订正到它——**每推一次 main 都要走完两步法**，否则 jsDelivr 钉版失配 → 每冷启动多 ~20s。
+- **体积锚点**｜app.js **666,729 B**、mod-b74.js **30,368 B**（与任务给定锚点逐字一致）。
+- **部署健康核验（门禁·全绿）**｜① 全量 74 文件线上 content-length == 仓库字节（CL MATCH 74/74、MISMATCH 0、unverified 0）；② 5 关键文件 sha256 逐字节 MATCH（app.js / mod-b74.js / index.html / boot-b388.js / mod-manifest-b388.json）；③ 启动探针 64 模块挂载、`ZF_MOD.ready=true`、`fallbacks=0`、零 pageerror；Pages 部署 state=success。
+- **线上实测**｜smoke_b391 **8/8**；tests/smoke 门禁 **44/44**（零 pageerror）；smoke_b388 **26/26**（脚本实际断言 T0a–T5c 共 **26** 条，任务书写的「24」为笔误）；首屏→全局搜索→开节点关键路径探针 **10/10**；冷启动 readyMs 4,826 / 6,725 / 8,663 ms（区间 4.8~8.7s）。
+- **收益口径修正（QA 批392 TR-1032 线上复测为准，覆盖批391 锚的本地口径声明）**｜批391 锚的 −30.9%/−41.5%/−24.1% 系 **origin-only 本地口径**；线上复测口径：**E 首搜 −25.9%**、**F 次搜 −29.2%**（分布完全分离，幅度差因复测日 RTT 水位）、**B 开节点端到端 −9.1% 不显著**——B 的收益按「**削减空转 CPU**」入账（机制成立：b74 空转自绘 ~948→~659 ms/轮），**不按时延降幅宣称**。
+- **坑（本批实测·沙盒与探针）**｜① **`git fetch` 必须加 `--filter=blob:none`**：直连 fetch 在本沙盒代理下 3 连失败（60s 超时 / `Failed sending HTTP request` / `unknown value http.version`），`git fetch --depth 1 --filter=blob:none origin <sha>` 才通；pack 直连不可靠时的正解＝`api.github.com/repos/<o>/<r>/zipball/<sha>` 取 zip → `git init` → `git fetch --depth 1 <sha>` 建出带真 parent 的本地仓。② **`git push` 需 `-c http.version=HTTP/1.1 -c http.postBuffer=524288000`**（`-c` 必须写在 `push` 之前），代理抖动原样重试一次即成；**超时后先查远端 HEAD 再决定是否重推**（幂等批写：禁止整批重放；batch379 曾因 PAT 内嵌字符错位 401）。③ **线上探针的搜索结果行选择器是 `article.panel.search-result`**（index.html 模板 `data-zf-tpl`），不是 `.search-row` / `.row` / `[data-node-id]`；且 `gotoHit` 只对「知识节点/区块/关联说明」调 `openNode`（「项目/面试问题」不调）——探针须多关键词轮询直到命中可开节点结果，否则 P2d 假红（两轮假红=探针选择器问题，非产品缺陷）。
 
 ## 数据风险与置信度说明
 
