@@ -131,6 +131,7 @@ sha256sum index.html
 - **BUG-028（一般）**：同父重复编号直接落库无冲突标记（等 v3.4 SQL `numberConflict`）。
 - **BUG-142（严重）**：同名模块创建弹窗停留零提示，同批「备注」被静默丢弃（简介正常）——同名冲突与字段静默丢失是两条独立断言。
 - **BUG-054（一般）**：改名后旧名搜索仍命中、面包屑双模块名。
+- **BUG-316（修复中 · 批403 修复、批404 复验通过，批405 待上 main）**：模块页「新建模块」提交成功后界面直进新模块视图、没有任何返回列表的路径，用户以为「原来的模块不见了」——实为 `createModule → closeModals → afterWrite → loadAll().then(renderAll)` 只重渲不导航，从模块页发起时 `renderModule` 按新 `current.moduleId` 重渲把旧视图整体换掉；模块列表本身无缺陷（`renderDashboard` 的新旧模块卡都在，只是建后被跳过），数据未丢。影响：模块列表可达性断裂。测试口径：建后必须落回模块总览列表（`nav('dashboard')`）、新旧全部模块卡在列（17=16+1 零缺失）、新模块可辨识（绿边 glow + 「刚刚创建」徽标 + 滚动入视）、`#zfBackToModules` 返回钮点两次都要能回列表；红控判据=建后困在新模块视图、`activePages=[page-module]`、无返回钮（TR-1036 · 批404 线上基线字面复现）。专项脚本 `tools/smoke_b403.cjs`（批403 交付声明 30 断言，修复态 30/30、基线树 22 红；文件随批405 合入 main，索引见 §十二-6）。
 
 ### 夹具与对账
 
@@ -429,11 +430,15 @@ sha256sum index.html
 - **BUG-019（严重）**：重置成功直接进入已登录态，跳过「用新密码重新登录」确认环节。
 - **BUG-020（一般）**：新密码同旧密码报「需要 6 位密码」，文案与真实原因不符。
 - **BUG-021（一般）**：错误口令暴露裸 HTTP 状态码（400/401/422），已修为统一友好文案。
+- **BUG-311（已关闭 · 2026-12-22 闭环，批397 修复 / 批398 复验 / 批399 部署）**：未登录（无痕 / 退出登录）打开站点，应用外壳（侧栏 / 顶栏 / 双列 grid）先完整渲染一瞬再切回登录界面——锁屏态只能由 JS 运行时上色（`body.zf-locked` + `ensureGateStyle` 注入的 7 条规则），冻结的 `index.html` 无静态锁屏样式，认证门晚于首屏渲染，浏览器先绘出已解析的外壳 DOM。影响：无跨用户数据泄露（闪出的是本机静态内容），但破坏「未登录不可见」口径。修复=default-deny：`<body class="zf-locked">` + 静态 `#zfGateStyleStatic`（与注入版逐字镜像），零 app 代码改动、未触 manifest 清单。归因同样要记：pre-b388 同步标签模拟树同样闪屏，说明该时序缺陷在引导器之前就潜伏、b388 只是把窗口放大——按「改引导器时序」下手会修错地方。
 
 ### 测试要点
 
 - 会话真伪判据：`localStorage['zf.session.v1'].access_token` 存在；**不得**以「进入了仪表盘」判登录成功——`index.html` 内联有一个 mock `#unlockBtn` 处理器（清空密码直接 navigate，不建会话）。app.js 的 document capture 派发器装载后真实 `doLogin` 才接管点击；自动化必须等 `ZF_API && ZF_MOD && #lockEmailInput` 就绪再点。
 - 错误口令文案、同密码拦截、验证码长度边界是每批固定回归三条。
+- **未登录首帧必须逐帧验，不能只看 settle 态**（BUG-311）：无痕窗口页内 5ms 采样，逐帧计数「未锁且外壳可见」帧，判据 = 闪屏帧 0 + 首个带 body 帧即 `locked=true` 且 sidebar / topbar `display:none` + 未锁期间非 lock 页可见 0；**红控对照必做**——同一探针换到修复前基线树 / 线上未部署态跑一遍，不字面复现就说明探针不敏感。实测：修复树 0/207、0/240 帧，本地基线树 266/275 帧、线上未部署态 427/972 帧字面复现（TR-1034 · 批398）；部署后线上 962 帧 0 闪屏帧，把文档响应拦截换回修复前 `index.html` 的红控 495 帧复现（TR-1035 · 批399）。帧数与采样间隔（5ms / 10ms）、采样时长强相关，**不可跨批横向比较**，只比同一轮的修复 vs 红控。
+- 同口径的脚本化检查是 `tools/smoke_b397.cjs`（11 断言，采样间隔 10ms，另含 T0 源码锚 / T2 登录解锁回归 / T3 b388 语义保留；索引见 §十二-6）：`node tools/smoke_b397.cjs` 得 11/11，红控 `SMOKE_DIST=<修复前基线树目录>` 得 T0a/T0b/T1a/T1b 四红。断言数与红绿取自批397/批398 实测记录，本批未复跑。
+- 已登录用户刷新时 boot 窗内先见登录卡再解锁，是 default-deny 的设计取舍（「任何加载器窗口首屏只有登录卡」），**不要记成回归**。
 
 ---
 
@@ -480,6 +485,20 @@ node tests/smoke/smoke.cjs
 5. 判「零异常」永远用基线白名单比对，不得裸断「网络请求全部 2xx」（DEV_HANDBOOK §8.2-4）。
 6. 新增/改名脚本：文件名写「测什么」（缺陷号只作溯源，不进文件名），头部补 3 行统一信息块（`[测什么]` / `[只读吗]｜[什么时候跑]` / `[失败看哪里]`），并在 `tests/smoke/README.md` 索引表登记一行；含真实写入的脚本放 `tests/interactive/`，不得混入只读目录。
 
+### 6. 批次级 `tools/` 冒烟脚本索引（只登记本手册已点名引用者）
+
+`tests/smoke/` 的逐脚本索引在 `tests/smoke/README.md`；`tools/` 下的批次级脚本属「一次性专项 / 红控对照」性质，不进门禁目录、也不要求在本表全覆盖。本表只登记手册条目引用过、且**已在 main** 或**待合入 main** 的脚本（批406 补录 · 2026-12-22）。
+
+| 脚本名 | 断言数 | 覆盖点一句话 | 跑法 |
+|---|---|---|---|
+| `tools/smoke_b397.cjs` | 11（本批已在 main 用 `grep -c "ok('"` 实测计数） | 未登录首帧 default-deny 锁屏：源码锚 T0a/T0b（`<body class="zf-locked">` + `#zfGateStyleStatic` 规则镜像）、10ms 逐帧闪屏帧=0 的 T1a–T1c、settle T1d、零异常 T1e；另含登录解锁回归 T2 与 b388 语义保留 T3（未降级 / probe done=66 failed=0 / 零原生标签）。引用处：§十一-历史缺陷模式 BUG-311 与测试要点 | `node tools/smoke_b397.cjs`（`SMOKE_DIST` 默认仓库根）；红控 `SMOKE_DIST=<修复前基线树目录>`，预期 T0a/T0b/T1a/T1b 红（批398 实测 4 红） |
+| `tools/smoke_b403.cjs` | 30（**批403 交付评论声明值**；文件尚未入库，本批无法复核） | BUG-316：建后落回模块总览（`navLog` 落 dashboard、总览在场、glow 卡 + 「刚刚创建」徽标、卡片≥2 且新旧齐、BUG-043 侧证标题==新模块名）+ `#zfBackToModules` 返回钮 6 项；BUG-315：筛选条不在 grid 内 / 在面板内且紧邻 grid 前 / grid 直子无条混入 / 可见 / radius=12px / border=1px / 背景非透明 / b236 条同口径（9 项）；T6 零 pageerror。引用处：§三-历史缺陷模式 BUG-316、§十四-18 | **暂未可跑**：`tools/smoke_b403.cjs` 不在 main（见下方核对结论），随批405（集成部署）合入后本行补「跑法」定稿与实测断言数复核 |
+
+**资产核对结论（批406）**：
+
+- `tools/smoke_b397.cjs`：已在 main，**此前未收录于 §十二 或 `tests/smoke/README.md` 索引** → 本批补录上方索引行。
+- `tools/smoke_b403.cjs`：**不在 main**（`ls tools/smoke_b403.cjs` 报 No such file，`git log --all -- tools/smoke_b403.cjs` 无任何提交），批403 交付评论声明「新建 268 行 / 30 断言」、批405 因批402 挂载链未终态仍 blocked → 只能登记「待合入」的挂起行，不得写成可用脚本；批405 落 main 后再补跑法与断言数实测值。
+
 ---
 
 ## 十三、测试风险分级口径
@@ -516,6 +535,8 @@ node tests/smoke/smoke.cjs
 第 11~14 条为批次372 补录（2026-12-18），来源=批361 / 批363 / 批367 的 QA 实测记录与总调度当日变更清单；这四条**未在本批复跑线上复现**（知识管理批只做文档增量），证据状态见文末「数据风险与置信度说明」。
 
 第 17 条为批次387 补录（2026-12-19）：登记批384 自测脚本（原名 `smoke_b384.cjs`）按目录约定入库到 `tests/interactive/`，并写明双模式跑法与判据；本批只做资产入库与文档补录，脚本 21 项断言的红绿结论取自批384 实测，**本批未复跑线上**。
+
+第 18 条为批次406 补录（2026-12-22）：关联枢纽筛选条（BUG-315）的布局 / 样式判据，取自批403 修复交付与批404 复验（TR-1036）；本批（知识管理批）只做文档增量，**未复跑线上**，证据状态见文末「数据风险与置信度说明」。
 
 ### 1. `v_nodes.title` 服务端过滤静默失效——先拉全量，再客户端过滤断言
 
@@ -623,6 +644,12 @@ node tests/smoke/smoke.cjs
 - **BUG-289 口径**：来源条 `#zfB384SrcBar` 拆分统计必须与 REST 真值闭合（已拆解 N = 人工 X + 附件同步 Y），自动同步卡带 `.zf384-src` 标记、人工卡不带；来源筛选三态（附件同步 / 人工资料 / 全部）DOM 显隐正确，且与 b364 标签条同屏并存（两过滤层不互相顶掉）。
 - **失败判据**：fix 模式出现 rev-conflict 文案「该内容已被另一处修改」= 修复失效；pre 模式复现不出该红、或 BUG-289 侧无来源条红 = 红控基线不可靠（用例本身没验住）；来源条计数与 REST 真值不等、自动同步卡缺 `.zf384-src` = BUG-289 回归。
 
+### 18. 关联枢纽筛选条的布局与样式基准——先判「在不在 grid 里」，再对 subnav 基准（BUG-315 · 批406 补录 · 2026-12-22，批403 修复 / 批404 复验）
+
+- **观察/现象**：双向关联枢纽页 overview 面板六卡布局上沿多出一条裸条——筛选条被插进 `.relation-overview` 三列 grid **内部、占了首格**，打乱六卡栅格节奏；条本身背景透明、0 边框、0 圆角，与相邻卡片语言脱节（次源 `mod-b236.js` 的 `.zf-b236-bar` 是 10px 圆角 / `#e5e7eb` 边框，与 subnav 基准的 12px / `--line` 也不一致）。影响：纯 UI 观感与首格布局，不影响取数与关联数据。
+- **正确口径**：①**布局判据先量 DOM 结构**——筛选条必须在 `.relation-overview` grid **之前**（`inGrid=false`、紧邻 grid），grid 的直接子元素只应是六张卡（数量断言不得把条算进去）；插序恒为 [b236 条, it23 条, grid]，两条互不侵占。②**样式判据对 `.subnav` 基准逐项比对 computed**：背景 `rgb(255,254,250)`、边框 `1px solid rgb(227,230,223)`、圆角 `12px`、内边距 `8px 12px`，select / button 同步。③相邻 relation-group 内容卡的 16px 圆角 / 18px 内边距属**内容卡语言**，不作筛选条基准（拍板口径=对齐 subnav）。
+- **失败判据**：条仍是 grid 直接子元素（`barInGridKids=true`）、或 computed 出现 radius 0px / border 0px / 背景透明 → 记 BUG-315 回归。红控原值逐字为 `inGrid=true`、背景透明、边框 `0px`、圆角 `0px`、内边距 `8px 0px`（TR-1036 · 批404 线上基线复现）。专项脚本 `tools/smoke_b403.cjs` 的 T4/T5 段（9 断言覆盖本条；文件随批405 合入 main，索引见 §十二-6）。
+
 ## 十五、慢网就绪窗复验方法论（批次293 实测口径 · 2026-12-15）
 
 适用：BUG-271 家族（数据未就绪窗口内打开节点报错 / 守卫空转）、以及任何「慢网 + 立即操作」类缺陷。
@@ -681,7 +708,7 @@ node tests/smoke/smoke.cjs
 | 挂载大类面板（M8-F13） | `#zfExtRows`、`.zf-b272-ghead`、`.zf-b272-group`、`.zf-ext-row` | `ZF_B272={version,cats,collapsed,state,populate}`；分组守卫 `domGrouped` 结果 | mod-b272 `regroup`/`populateDetail`/`domGrouped`；app.js 批次十二段（`var EXT_KEY = 'zf.mounts.v1'`） |
 | 挂载面板 · 云端链接清单（M8-F13 增强②，批355b） | 挂载 HTML 面板内「云端链接清单」区块（`#zfB355Wra` 前缀元素）、`#zfExtCount` 计数条 | 建/改/删链接（名称/链接/描述/分类）后回读列表行与计数同步变化；已知陷阱：BUG-298 删空后计数文案不回落（整页重载才恢复）、BUG-299 登录后提示文案残留（批356 修复中），均展示层不影响数据；本地文件挂载存 IndexedDB（`zf.mounts.v1`）跨浏览器不可见属正常口径，勿当缺陷 | mod-b355（`srvList`/`srvCreate`/`srvUpdate`/`srvRemove`/`updateCounts`/`syncAuthHint`）；服务端 mount_links 表（SQL #49，4.30→4.31，TR-1006） |
 | 合并 / 复制（节点树） | 合并弹窗（`mergeTargetOptions`/`paintMergeSummary`/`doMerge`）、复制弹窗 `openCopyModal` | `ZF_B91.state.probe` 与 `probeWhy`（move/copy/merge：ready/missing/signature/db）；合并侧 `S.mergeKeep`；**0×0 卡点按速查 11 先走真实 UI 链路，禁据 rect 判「入口缺失」** | mod-b91 `doMerge`（grep `zfConflict`）、`liveCopyProbe`；SQL #46 未执行前 copy 预检=400 21000 |
-| 关联枢纽（M4） | 关系行编辑触发 `[data-zf-rel-edit]`、编辑弹窗 `#zfRelEditModal`（b236 族已知锚，DEV §8 关联枢纽条） | `editEntryMissing`：M4-F11「既有关系编辑」**入口未定位 · 待补验**（批361，判据见速查 14；不得据此判功能缺失） | it14（`editing` 闭包 + `lastEditRelId` 捕获）、mod-core `U.openModal`（弹层提层）、app.js `GROUP_OF` |
+| 关联枢纽（M4） | 关系行编辑触发 `[data-zf-rel-edit]`、编辑弹窗 `#zfRelEditModal`（b236 族已知锚，DEV §8 关联枢纽条）；overview 面板 `.relation-overview` grid 与其**前置**筛选条（b236 条 / it23 条） | `editEntryMissing`：M4-F11「既有关系编辑」**入口未定位 · 待补验**（批361，判据见速查 14；不得据此判功能缺失）；筛选条基准=必须在 grid **之前**（`inGrid=false`）且 computed 对齐 subnav（速查 18 / BUG-315，TR-1036） | it14（`editing` 闭包 + `lastEditRelId` 捕获）、mod-core `U.openModal`（弹层提层）、app.js `GROUP_OF`；筛选条 `mod-it23.renderFilterBar`、`mod-b236` `.zf-b236-bar` |
 | 模板导入（含二次导入） | `#page-import`、`#importText`、`#parseImportBtn`、`#zf22LoadTplBtn`、`#importBatchList` 回执 | 回执 `updated`/`skipped`/`created`；`v_batches.receipt` | app.js 渲染、mod-b74（模板按钮运行时注入）、mod-b84 `rebuildPlan`；SQL 侧 `fn_apply_import`（update 分支 tmp 映射） |
 | 加载期与启动窗 | `#page-snapshots` 三处占位、页顶 `#zfModSlowBanner`、`#commandModal`/`#commandInput` | `ZF_B256.state`（paintedAt/slowShown）、`MF.ready`、横幅存在性；启动窗内 `.modal-backdrop` hidden 采样 | mod-b256；app.js `loadMods`/`bootNavKeepModals` |
 | 回收站 | `#page-recycle`、`.recycle-row` | 对账走 `API.trashNodes`（**全量返回、无 limit 参数**）与 `v_nodes` 分开比；`v_nodes` 的 `title` 服务端过滤静默失效 → **客户端 filter 必须保留（双核）**（速查 12）；已知 BUG-303：`index.html` 硬编码 3 条原型演示行 + 启动空窗静态快照（修复批370 在途，判据=未就绪态只许加载占位 / DEV §9 第 37 条） | app.js `renderRecycle` |
@@ -698,4 +725,7 @@ node tests/smoke/smoke.cjs
 | 速查 13：「更多节点操作」为 `data-toast` 假按钮、单节点删除唯一真实 UI 链路=模块删除 | 待核验事实 | 取自批367 QA 实测记录；本批未复核该按钮处理器，也未验「模块删除」是否真为唯一链路（属记录口径） | 中 | 派单清单 2026-12-18；同族纪律见 DEV_HANDBOOK §9 第 23 条 |
 | 速查 14 / 定位表「关联枢纽（M4）」：`editEntryMissing`，M4-F11 既有关系编辑入口未定位 | 待核验事实（明确的补验缺口） | **不是缺陷结论**；缺口成因未查（未排除「无既有关系时入口本不该出现」这一前置），入口锚未取证 | 低（结论未成立，仅记录缺口） | 批361 QA 记录；`#zfRelEditModal` / `[data-zf-rel-edit]` 锚见 DEV_HANDBOOK §8 关联枢纽条；待补验动作见速查 14「正确口径」② |
 | 定位表「回收站」：BUG-303 原型演示行（3 条）+ 启动空窗 | 待核验事实 | 缺陷与行数取自 2026-12-18 缺陷登记清单；修复（批370）当时在途未上线，**不得据此判「已修复」** | 中 | 派单清单 2026-12-18；修复状态以批370 交付评论为待核来源 |
+| §十一 BUG-311 条目与「未登录首帧逐帧验」测试要点 | 已核验事实（条款级：修复形态、判据、合入链）/ 实测记录值（帧数） | 帧数取自批398（TR-1034）与批399（TR-1035）实测记录，与采样间隔（5ms / 10ms）和采样时长强相关，**不可跨批横向比较**；本批（406）只做文档增量，未复跑线上 | 高（条款）/ 中（帧数只在该轮内可比） | TR-1034 / TR-1035 与批397（任务 7721958530017660094）、批398（7721958607398423494）、批399（7721958728529906659）交付评论原文 |
+| §三 BUG-316 条目、§十二-6 `tools/smoke_b403.cjs` 挂起行 | 待核验事实（修复未上线） | 诊断与 30 断言 / 22 红均取自批403 交付与批404（TR-1036）复验记录；**修复文件（6 文件 +367/−15）尚未合入 main**（批405 blocked 于批402），线上仍是缺陷态，`smoke_b403.cjs` 不在仓库，本批无法复核断言数 | 中（结论有复验支撑，落地状态未验证） | 批403 交付评论（7721963969958694187）、批404 复验报告（7721964036857924584）+ TR-1036 |
+| §十四-18 BUG-315 筛选条判据 | 待核验事实（修复未上线） | 修复态 computed 值（`rgb(255,254,250)` / `1px solid rgb(227,230,223)` / `12px` / `8px 12px`）与红控原值均取自批404 复验实测；同样未上线（批405 待批402），本批未复跑；相邻内容卡 16px/18px 的基准差异属记录口径，不是缺陷 | 中高（口径有实测支撑，落地待验证） | 批404 复验报告 + TR-1036 |
 
