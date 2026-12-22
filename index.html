@@ -839,9 +839,22 @@
       .toast { min-width: 0; max-width: none; }
     }
   </style>
+<style id="zfGateStyleStatic">
+      /* 批397 · BUG-311：默认锁定态（default-deny）。冻结 HTML 首帧即带 body.zf-locked + 本静态 gate 样式，
+         任何 app.js 加载窗口（b388 多通道拉取 / 原生降级 / 服务器慢速）内首屏只有登录卡，外壳不可见；
+         有会话路径由 app.js boot()→applyUnlock() 移除该类解锁。规则与 app.js ensureGateStyle 注入版逐字一致（镜像），
+         app.js 注入版继续存在不冲突（同规则幂等）。 */
+      body.zf-locked #sidebar, body.zf-locked .topbar, body.zf-locked .mobile-backdrop { display: none !important; }
+      body.zf-locked .app { grid-template-columns: minmax(0,1fr) !important; }
+      body.zf-locked .page:not(#page-lock) { display: none !important; }
+      body.zf-locked .content { padding: 0 !important; max-width: none !important; }
+      body.zf-locked #page-lock { display: flex !important; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 24px 16px; }
+      body.zf-locked #page-lock .lock-page { min-height: 0 !important; width: 100%; }
+      body.zf-locked .nav-count { visibility: hidden; }
+    </style>
 <style>[data-zf-tpl]{display:none!important}@media (max-width:640px){.data-menu{-webkit-mask-image:linear-gradient(to right,#000 82%,transparent 100%);mask-image:linear-gradient(to right,#000 82%,transparent 100%)}.hero-capture{flex-wrap:nowrap}.hero-capture .btn{flex:0 0 auto}}</style>
 </head>
-<body>
+<body class="zf-locked">
   <!-- ===== SVG 图标库 ===== -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10M9 20v-6h6v6"/></symbol>

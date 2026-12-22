@@ -113,6 +113,10 @@ const ok = (n, c, d) => { const line = (c ? 'PASS ' : 'FAIL ') + n + (d !== unde
   }, 'http://127.0.0.1:' + PS);
   await page.goto('http://localhost:' + PORT + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.ZF_API && window.ZF_MOD && document.querySelector('#lockEmailInput'), { timeout: 60000 });
+  /* 批397（BUG-311）：body 默认带 zf-locked（default-deny 首帧锁定），瞬时快照会把
+     「boot 在途的已登录页」误判成未登录——先等会话判定落地再快照：
+     无会话→showLock→applyLock→hash '#lock'（start() 同步段完成）；有会话→boot()→applyUnlock 移除类。 */
+  await page.waitForFunction(() => !document.body.classList.contains('zf-locked') || location.hash === '#lock', { timeout: 60000 });
   const locked = await page.evaluate(() => document.body.classList.contains('zf-locked'));
   if (locked) {
     await page.type('#lockEmailInput', 'a@b.c'); await page.type('#lockPasswordInput', 'x');
