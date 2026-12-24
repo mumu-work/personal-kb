@@ -667,11 +667,11 @@
     applyTitles();
   }
 
-  /* title 目录套用观察者：body childList+subtree（各模块动态渲染的 chips/行内钮），350ms 去抖 + guardRun 熔断；
+  /* title 目录套用观察者：body childList+subtree（各模块动态渲染的 chips/行内钮），1s 节流 + guardRun 熔断；
      applyTitles 只写属性（title/data-b410-tt）不增删节点，观察 childList 零回环 */
   function attachTitleMo() {
     if (S.titleMo || !window.MutationObserver) return;
-    S.titleMo = new MutationObserver(function () { titlesDebounced(); });
+    S.titleMo = new MutationObserver(function () { titlesThrottled(); });
     S.titleMo.observe(document.body, { childList: true, subtree: true });
   }
 
@@ -680,9 +680,22 @@
     var t = null;
     return function () { if (t) clearTimeout(t); t = setTimeout(function () { t = null; fn(); }, ms); };
   }
+  /* 批410 修正：body 级突变在真实数据下常发（~16/s），纯 350ms 去抖被无限推后（线上实测 title 目录套用饿死）；
+     改 1s 节流（保证尾沿必执行），上限 1/s 远低于熔断 15/s，applyTitles 幂等只写属性零回环 */
+  function throttle(fn, ms) {
+    var last = 0, timer = null;
+    return function () {
+      var now = Date.now();
+      if (!timer) {
+        var waitMs = last + ms - now;
+        if (waitMs <= 0) { last = now; fn(); return; }
+        timer = setTimeout(function () { timer = null; last = Date.now(); fn(); }, waitMs);
+      }
+    };
+  }
   var setupDebounced = null;
   var paintDebounced = null;
-  var titlesDebounced = null;
+  var titlesThrottled = null;
 
   function setup() {
     if (!guardRun('setup')) return;
@@ -771,7 +784,7 @@
       ensureStyle();
       setupDebounced = debounce(setup, 80);
       paintDebounced = debounce(function () { if (guardRun('paint')) paintAllBoxes(); }, 150);
-      titlesDebounced = debounce(function () { if (guardRun('titles')) paintPageIntros(); }, 350);
+      titlesThrottled = throttle(function () { if (guardRun('titles')) paintPageIntros(); }, 1000);
       window.addEventListener('click', onWinClick, true);
       boot();
       if (typeof ZM.on === 'function') ZM.on('render', function () { setup(); paintAllBoxes(); paintPageIntros(); });
