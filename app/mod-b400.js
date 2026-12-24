@@ -603,7 +603,17 @@
     ['#zfB272CatsHead', '展开 / 收起大类管理（新建 / 改名 / 删除大类）'],
     ['#zfB272CatNewDo', '确认新建大类'],
     ['[data-b272-cat-rename]', '修改这个大类的名称'],
-    ['[data-b272-cat-del]', '删除这个大类（先点一次进入确认，再点一次生效）']
+    ['[data-b272-cat-del]', '删除这个大类（先点一次进入确认，再点一次生效）'],
+    /* 批410 补：线上复验 L4 实测缺口（diag5 逐页 dump 取稳定属性钩子） */
+    ['[data-resolve-pending]', '把这条待确认条目标记为已确认'],
+    ['[data-restore-pending]', '把这条已删除条目恢复到待确认列表'],
+    ['[data-m7-act="toggle-trash"]', '展开 / 收起已删除的面试场次'],
+    ['#page-inbox .date-head', '展开 / 收起这一天的收件箱条目'],
+    ['[data-zf-snap-open]', '打开这个快照当时的节点视图（只读）'],
+    ['[data-zf-b113-act="lookup"]', '查看这个导入批次的原始稿件'],
+    ['[data-zf-b113-act="copy"]', '复制这个导入批次的批次号'],
+    ['[data-undo-batch]', '撤销这个批次导入的所有条目'],
+    ['[data-zf-block-trash-restore]', '把这条内容从回收站恢复到原节点']
   ];
   var TEXT_TITLES = [
     ['#page-projects', '导入项目', '从外部资料导入项目档案'],
@@ -612,7 +622,9 @@
     ['#page-inbox', '刷新', '刷新收件箱账本'],
     ['#page-search', '搜索', '执行搜索'],
     ['#page-search', '全部类型', '搜索范围：全部类型'],
-    ['#zfExtPanel', '打开', '在新标签页打开这个挂载页面']
+    ['#zfExtPanel', '打开', '在新标签页打开这个挂载页面'],
+    ['#page-inbox', '标记已确认', '把这条收件箱条目标记为已确认'],
+    ['#page-inbox', '已撤回', '该条目已撤回（不可再操作）']
   ];
   var PFX_TITLES = [
     ['#zfExtShelfList', '▾', '展开 / 收起这一组（按大类分组）'],
