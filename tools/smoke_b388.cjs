@@ -2,15 +2,15 @@
    本地桩：主服（静态 + Supabase RPC/REST/Auth 桩，同 b336 口径）+ 双通道桩 A/B
    （CORS *，模拟 jsDelivr 多域名；支持整通道 500 / 单文件字节污染 / 延迟挂起）。
 
-   T0【源码锚】index.html 换引导器一行；app.js 泵锚；boot 锚；清单 66 文件且与磁盘 sha256 全一致
+   T0【源码锚】index.html 换引导器一行；app.js 泵锚；boot 锚；清单 67 文件（批400 +mod-b400）且与磁盘 sha256 全一致
    T1【多通道快乐路径】ZF_B388_LANES 双桩 → ready；probe done=66/failed=0；
-      laneOk.A=1（app.js 独占通道0）+laneOk.B=65；执行序==ZF_MOD_FILES 注册序；
-      64 模块全挂载；零 script[src^="app/mod-"]；零 JS 异常（含 console）
-   T2【整通道失败降级】A 全 500 → app.js 落 B；done=66、fallbacks≥1、ready、64 模块
+      laneOk.A=1（app.js 独占通道0）+laneOk.B=66；执行序==ZF_MOD_FILES 注册序；
+      65 模块全挂载；零 script[src^="app/mod-"]；零 JS 异常（含 console）
+   T2【整通道失败降级】A 全 500 → app.js 落 B；done=67、fallbacks≥1、ready、65 模块
    T3【sha256 失配拒执行】mod-b384 双通道同长污染 → 拒执行、failed=1、63 模块、
       ready 仍到（失败隔离：单模块全通道败不拖死整体）
    T4【清单 404 整体降级】manifest 404 → degraded='manifest-fetch' + 原生 script[src]
-      链（app.js+64 mod 标签）→ ready、64 模块（与批388 前逐字节同语义）
+      链（app.js+65 mod 标签）→ ready、65 模块（与批388 前逐字节同语义）
    T5【SLOW banner 机制保留】ZF_MOD_SLOW_MS=100 + 通道挂起 2.5s → 横幅出现；
       恢复后 ready、横幅自动撤（BUG-265/281 语义不回归）
    T6【不变量】各场景零 pageerror
@@ -185,10 +185,10 @@ async function scenario(browser, name, pre, hooks) {
       const d = read(path.join(DIST, rel));
       return !d || d.length !== MANIFEST.files[rel].s || sha(d) !== MANIFEST.files[rel].h;
     });
-    maniOk = keys.length === 66 && bad.length === 0 && /^[0-9a-f]{40}$/.test(MANIFEST.commit || '');
+    maniOk = keys.length === 67 && bad.length === 0 && /^[0-9a-f]{40}$/.test(MANIFEST.commit || '');
     maniDetail = 'files=' + keys.length + ' bad=' + JSON.stringify(bad) + ' commit=' + MANIFEST.commit;
   } else maniDetail = 'manifest missing/unparseable';
-  ok('T0d 清单 66 文件且与磁盘逐文件 sha256/尺寸一致（含 commit 戳）', maniOk, maniDetail);
+  ok('T0d 清单 67 文件且与磁盘逐文件 sha256/尺寸一致（含 commit 戳）', maniOk, maniDetail);
   ok('T0e app.js mod-project 注入器 v2 锚（ready 后 take 内联 / 原生兜底）',
     APPJS && /ZF_MOD\.ready\) go\(\);/.test(APPJS) && APPJS.includes("PRE.take('app/mod-project.js'"));
 
@@ -198,14 +198,14 @@ async function scenario(browser, name, pre, hooks) {
   /* ---- T1 多通道快乐路径 ---- */
   let r = await scenario(browser, 'T1');
   const p1 = r.s.probe || {};
-  ok('T1a probe：未降级、66 文件全成、0 失败', r.s.degraded === false && p1.files === 66 && p1.done === 66 && p1.failed === 0, JSON.stringify({ degraded: r.s.degraded, probe: p1 }));
-  ok('T1b 通道分布：app.js 独占 A（1）、模块+project 全走 B（65）——多通道真实生效',
-    p1.laneOk && p1.laneOk.A === 1 && p1.laneOk.B === 65, JSON.stringify(p1.laneOk));
+  ok('T1a probe：未降级、67 文件全成、0 失败', r.s.degraded === false && p1.files === 67 && p1.done === 67 && p1.failed === 0, JSON.stringify({ degraded: r.s.degraded, probe: p1 }));
+  ok('T1b 通道分布：app.js 独占 A（1）、模块+project 全走 B（66）——多通道真实生效',
+    p1.laneOk && p1.laneOk.A === 1 && p1.laneOk.B === 66, JSON.stringify(p1.laneOk));
   const expectOrder = MANIFEST ? MANIFEST.mods : [];
   const gotMods = r.s.execOrder.filter(x => x !== 'app/mod-project.js');
-  ok('T1c 执行序 == ZF_MOD_FILES 注册序（64 模块逐一比对）',
+  ok('T1c 执行序 == ZF_MOD_FILES 注册序（65 模块逐一比对）',
     JSON.stringify(gotMods) === JSON.stringify(expectOrder), 'got=' + gotMods.length + ' exp=' + expectOrder.length + ' firstDiff=' + gotMods.find((x, i) => x !== expectOrder[i]));
-  ok('T1d 64 模块全挂载（ZF_MOD.modules 键数）', r.s.modKeys === 64, 'keys=' + r.s.modKeys);
+  ok('T1d 65 模块全挂载（ZF_MOD.modules 键数）', r.s.modKeys === 65, 'keys=' + r.s.modKeys);
   ok('T1e mod-project 经 ready 后内联执行', r.s.projInline === true);
   ok('T1f 零原生模块标签（未走回退路径）+ skew=false', r.s.nativeModTags === 0 && r.s.nativeAppTag === false && p1.skew === false, JSON.stringify({ nativeModTags: r.s.nativeModTags, nativeAppTag: r.s.nativeAppTag, skew: p1.skew }));
   ok('T1g 零 JS 异常（含 console error）', r.jsErrs.length === 0 && r.consoleErrs.length === 0, JSON.stringify(r.jsErrs.concat(r.consoleErrs).slice(0, 3)));
@@ -213,32 +213,32 @@ async function scenario(browser, name, pre, hooks) {
   /* ---- T2 整通道失败降级 ---- */
   r = await scenario(browser, 'T2', () => { ctl.failA = true; });
   const p2 = r.s.probe || {};
-  ok('T2a A 通道全灭 → app.js 落 B：done=66、failed=0、ready', p2.done === 66 && p2.failed === 0 && r.s.ready === true, JSON.stringify(p2));
-  ok('T2b 降级计数：fallbacks≥1 且 B 承担全部 66', p2.fallbacks >= 1 && p2.laneOk && p2.laneOk.B === 66 && !p2.laneOk.A, JSON.stringify({ fallbacks: p2.fallbacks, laneOk: p2.laneOk }));
-  ok('T2c 64 模块全挂载 + 零 pageerror', r.s.modKeys === 64 && r.jsErrs.length === 0, 'keys=' + r.s.modKeys + ' errs=' + JSON.stringify(r.jsErrs.slice(0, 2)));
+  ok('T2a A 通道全灭 → app.js 落 B：done=67、failed=0、ready', p2.done === 67 && p2.failed === 0 && r.s.ready === true, JSON.stringify(p2));
+  ok('T2b 降级计数：fallbacks≥1 且 B 承担全部 67', p2.fallbacks >= 1 && p2.laneOk && p2.laneOk.B === 67 && !p2.laneOk.A, JSON.stringify({ fallbacks: p2.fallbacks, laneOk: p2.laneOk }));
+  ok('T2c 65 模块全挂载 + 零 pageerror', r.s.modKeys === 65 && r.jsErrs.length === 0, 'keys=' + r.s.modKeys + ' errs=' + JSON.stringify(r.jsErrs.slice(0, 2)));
 
   /* ---- T3 sha256 失配拒执行（失败隔离） ---- */
   r = await scenario(browser, 'T3', () => { ctl.corrupt = { '/app/mod-b384.js': true }; });
   const p3 = r.s.probe || {};
-  ok('T3a mod-b384 双通道同长污染 → 拒执行：failed=1、done=65', p3.failed === 1 && p3.done === 65, JSON.stringify(p3));
-  ok('T3b b384 未注册、其余 63 模块挂载、ready 仍到（单模块全通道败不拖死整体）',
-    r.s.hasB384 === false && r.s.modKeys === 63 && r.s.ready === true, JSON.stringify({ hasB384: r.s.hasB384, keys: r.s.modKeys, ready: r.s.ready }));
+  ok('T3a mod-b384 双通道同长污染 → 拒执行：failed=1、done=66', p3.failed === 1 && p3.done === 66, JSON.stringify(p3));
+  ok('T3b b384 未注册、其余 64 模块挂载、ready 仍到（单模块全通道败不拖死整体）',
+    r.s.hasB384 === false && r.s.modKeys === 64 && r.s.ready === true, JSON.stringify({ hasB384: r.s.hasB384, keys: r.s.modKeys, ready: r.s.ready }));
   ok('T3c 零 pageerror（console.error 属预期留痕）', r.jsErrs.length === 0, JSON.stringify(r.jsErrs.slice(0, 2)));
 
   /* ---- T4 清单 404 整体降级（与批388 前同语义） ---- */
   r = await scenario(browser, 'T4', () => { ctl.manifest404 = true; });
   ok('T4a degraded=manifest-fetch + 原生 app.js 标签', r.s.degraded === 'manifest-fetch' && r.s.nativeAppTag === true, JSON.stringify({ degraded: r.s.degraded, nativeAppTag: r.s.nativeAppTag }));
-  ok('T4b 原生模块标签链（64 mod + mod-project = 65 枚）+ ready + 64 模块挂载', r.s.nativeModTags === 65 && r.s.ready === true && r.s.modKeys === 64, JSON.stringify({ nativeModTags: r.s.nativeModTags, keys: r.s.modKeys }));
+  ok('T4b 原生模块标签链（65 mod + mod-project = 66 枚）+ ready + 65 模块挂载', r.s.nativeModTags === 66 && r.s.ready === true && r.s.modKeys === 65, JSON.stringify({ nativeModTags: r.s.nativeModTags, keys: r.s.modKeys }));
   ok('T4c 零 pageerror', r.jsErrs.length === 0, JSON.stringify(r.jsErrs.slice(0, 2)));
 
   /* ---- T5 SLOW banner 机制保留（BUG-265/281 语义） ---- */
-  /* 挂起 600ms：>SLOW_MS(100) 必触发横幅；且 65 文件 ÷ 浏览器单源 6 连接 ≈ 11 波 × 0.6s ≈ 6.6s
+  /* 挂起 600ms：>SLOW_MS(100) 必触发横幅；且 67 文件 ÷ 浏览器单源 6 连接 ≈ 11 波 × 0.6s ≈ 6.6s
      < boot 单通道 12s 超时（ZF_B388_TIMEOUT_MS），恢复后全量成功（2500ms 会让后排队请求
      超 12s 被 abort 落失败——那是 T3 已覆盖的语义，非本用例目的） */
   r = await scenario(browser, 'T5', () => { ctl.holdModsMs = 600; }, { slowMs: 100, expectBanner: true });
   ok('T5a 通道挂起 600ms + SLOW_MS=100 → #zfModSlowBanner 出现', r.bannerSeen === true);
   ok('T5b 恢复后 ready 到、横幅自动撤', r.s.ready === true && r.s.bannerNow === false, JSON.stringify({ ready: r.s.ready, bannerNow: r.s.bannerNow }));
-  ok('T5c 挂起恢复后 64 模块全挂载 + 零 pageerror', r.s.modKeys === 64 && r.jsErrs.length === 0, 'keys=' + r.s.modKeys);
+  ok('T5c 挂起恢复后 65 模块全挂载 + 零 pageerror', r.s.modKeys === 65 && r.jsErrs.length === 0, 'keys=' + r.s.modKeys);
 
   await browser.close();
   srv.close(); laneA.close(); laneB.close();

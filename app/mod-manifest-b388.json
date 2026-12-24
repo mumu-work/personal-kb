@@ -1,7 +1,7 @@
 {
  "v": 1,
  "batch": "b388",
- "commit": "81c84d31bfc235c91087c4314f5de701705330c4",
+ "commit": "0dd8233c3fbf3eeb1971ceb252afb6abd42a64ef",
  "repo": "mumu-work/personal-kb",
  "mods": [
   "app/mod-b271.js",
@@ -67,12 +67,13 @@
   "app/mod-b364.js",
   "app/mod-b366.js",
   "app/mod-b368.js",
-  "app/mod-b384.js"
+  "app/mod-b384.js",
+  "app/mod-b400.js"
  ],
  "files": {
   "app/app.js": {
-   "s": 666729,
-   "h": "d047494ff0bea90c787ed00921cc715ba29174165a76a32b158e506d32f47bb5"
+   "s": 667436,
+   "h": "7567735e57ced95bb852079dd6541e6d92199edc6f183f35a29dace10e0de883"
   },
   "app/mod-b271.js": {
    "s": 8571,
@@ -329,6 +330,10 @@
   "app/mod-b384.js": {
    "s": 10478,
    "h": "edafd1cfd27ae154b0c84cc03b67ad6a93fb5346501e11b55c8b4decc8073ad2"
+  },
+  "app/mod-b400.js": {
+   "s": 20996,
+   "h": "95d35b5cf848d30d919b0e2e51edc40c4033e8e7bf5a97474791152acca62273"
   },
   "app/mod-project.js": {
    "s": 83033,

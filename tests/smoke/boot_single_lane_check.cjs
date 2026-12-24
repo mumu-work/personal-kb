@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* [测什么] b388 引导器单车道运行（BUG-310）：ZF_B388_LANES 覆写为单车道（源站自测模式）时，
- *   车道轮换安全跳过——不出现 start-error 降级、ZF_B388.degraded 不置位、66 文件全走单车道、
+ *   车道轮换安全跳过——不出现 start-error 降级、ZF_B388.degraded 不置位、67 文件全走单车道、
  *   执行序保持注册序；多车道分派表达式源码锚保留（多车道路径零变化）。
  * [只读吗] 只读（全程本机静态服 + Supabase 桩 + 单通道桩，不碰产库、不打线上站，可离线跑）
  * ｜[什么时候跑] app/boot-b388.js 车道分派 / 引导器降级链改动后；批次收工复核
@@ -147,16 +147,16 @@ const ok = (n, c, d) => { const line = (c ? 'PASS ' : 'FAIL ') + n + (d !== unde
   const startErr = consoleAll.filter(t => /\[b388\] start 异常/.test(t));
   ok('T1a 无 start 异常日志 + degraded 不置位（修复前红：degraded=start-error）',
     startErr.length === 0 && s.degraded === false, JSON.stringify({ degraded: s.degraded, startErr: startErr.slice(0, 2) }));
-  ok('T1b probe：66 文件全成、0 失败、未降级', p.files === 66 && p.done === 66 && p.failed === 0, JSON.stringify(p));
-  ok('T1c 轮换安全跳过：laneOk 恰一键 S 且承担全部 66（app.js 与模块同走单车道）',
-    p.laneOk && Object.keys(p.laneOk).length === 1 && p.laneOk.S === 66, JSON.stringify(p.laneOk));
+  ok('T1b probe：67 文件全成、0 失败、未降级', p.files === 67 && p.done === 67 && p.failed === 0, JSON.stringify(p));
+  ok('T1c 轮换安全跳过：laneOk 恰一键 S 且承担全部 67（app.js 与模块同走单车道）',
+    p.laneOk && Object.keys(p.laneOk).length === 1 && p.laneOk.S === 67, JSON.stringify(p.laneOk));
   ok('T1d 泵机路径生效：零原生标签 + mod-project 内联 + skew=false',
     s.nativeModTags === 0 && s.nativeAppTag === false && s.projInline === true && p.skew === false,
     JSON.stringify({ nativeModTags: s.nativeModTags, nativeAppTag: s.nativeAppTag, projInline: s.projInline, skew: p.skew }));
   const expectOrder = MANIFEST ? MANIFEST.mods : [];
   const gotMods = s.execOrder.filter(x => x !== 'app/mod-project.js');
-  ok('T1e 执行序 == ZF_MOD_FILES 注册序（64 模块逐一比对）+ 64 模块全挂载 + ready',
-    JSON.stringify(gotMods) === JSON.stringify(expectOrder) && s.modKeys === 64 && s.ready === true,
+  ok('T1e 执行序 == ZF_MOD_FILES 注册序（65 模块逐一比对）+ 65 模块全挂载 + ready',
+    JSON.stringify(gotMods) === JSON.stringify(expectOrder) && s.modKeys === 65 && s.ready === true,
     'got=' + gotMods.length + ' keys=' + s.modKeys + ' ready=' + s.ready);
   ok('T1f 零 JS 异常（含 console error）', jsErrs.length === 0 && consoleErrs.length === 0, JSON.stringify(jsErrs.concat(consoleErrs).slice(0, 3)));
 

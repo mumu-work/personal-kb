@@ -10,8 +10,8 @@
       T1c 未锁期间无非 lock 页可见=0
       T1d settle：locked=true、可见页=page-lock、appjs 到达执行（showLock 生效）
       T1e 零 pageerror / 零 console error
-   T2【登录解锁回归】桩凭据登录 → zf-locked 解除、侧栏 flex、ready、64 模块挂载
-   T3【b388 语义保留】未降级、probe done=66 failed=0、零原生标签（多通道主路径零变化）
+   T2【登录解锁回归】桩凭据登录 → zf-locked 解除、侧栏 flex、ready、65 模块挂载
+   T3【b388 语义保留】未降级、probe done=67 failed=0、零原生标签（多通道主路径零变化）
 
    跑法：node tools/smoke_b397.cjs（SMOKE_DIST 默认 .. 即仓库根）；
        红控 SMOKE_DIST=<修复前基线目录>：T1a/T1b/T1d 预期红（闪屏字面复现），其余无区分义务。 */
@@ -164,8 +164,8 @@ const ok = (n, c, d) => { const line = (c ? 'PASS ' : 'FAIL ') + n + (d !== unde
     };
   });
   ok('T2a 登录解锁：zf-locked 解除 + 侧栏恢复 flex', s2.locked === false && s2.sidebar === 'flex', JSON.stringify({ locked: s2.locked, sidebar: s2.sidebar }));
-  ok('T2b 登录后 ready + 64 模块全挂载', s2.modKeys === 64, 'modKeys=' + s2.modKeys);
-  ok('T3a b388 未降级 + probe 66 全成 0 失败', s2.degraded === false && s2.probe && s2.probe.done === 66 && s2.probe.failed === 0, JSON.stringify({ degraded: s2.degraded, probe: s2.probe }));
+  ok('T2b 登录后 ready + 65 模块全挂载', s2.modKeys === 65, 'modKeys=' + s2.modKeys);
+  ok('T3a b388 未降级 + probe 67 全成 0 失败', s2.degraded === false && s2.probe && s2.probe.done === 67 && s2.probe.failed === 0, JSON.stringify({ degraded: s2.degraded, probe: s2.probe }));
   ok('T3b 零原生标签（多通道主路径零变化）', s2.nativeAppTag === false && s2.nativeModTags === 0, JSON.stringify({ nativeAppTag: s2.nativeAppTag, nativeModTags: s2.nativeModTags }));
   ok('T1e 零 pageerror / 零 console error（含登录后）', jsErrs.length === 0 && consoleErrs.length === 0, 'jsErrs=' + jsErrs.length + ' consoleErrs=' + consoleErrs.length + ' ' + (jsErrs[0] || consoleErrs[0] || ''));
 
