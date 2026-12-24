@@ -228,7 +228,7 @@
     var wrap = document.createElement('div');
     wrap.id = 'zf80ModalEntry';
     wrap.className = 'zf80-modal-entry';
-    wrap.innerHTML = '<button type="button" class="btn btn-sm" data-tag-act="open-lib">打开标签库管理（改名 / 合并 / 删除 / 0 使用筛选）</button>'
+    wrap.innerHTML = '<button type="button" class="btn btn-sm" data-tag-act="open-lib" title="打开标签库：改名 / 合并 / 删除，以及筛出 0 使用的标签">打开标签库</button>'
       + '<p class="zf80-hint">上方「保存」只改当前节点的标签；标签库里的改名 / 合并 / 删除立即生效。</p>';
     body.appendChild(wrap);
   }

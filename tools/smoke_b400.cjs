@@ -12,9 +12,9 @@
    T1【BUG-312】吸顶头 #zfB400Head computed position=sticky，标题与 #zfExtCancel 原节点搬入；
       面板滚到底后关闭钮 getBoundingClientRect 仍在面板可视盒内、elementFromPoint 命中，
       真实坐标点击 → 面板关闭（BUG-205 前置判据：计算样式+渲染高度+视口内盒，再点击）
-   T2【BUG-314】双 tab 文案精确；默认 add 视图：#zfExtPick 可见、已挂载列表壳 hidden；
-      真实点击 manage tab → 列表壳可见、#zfExtPick hidden；来源文案四条逐字断言；
-      点回 add tab 还原
+   T2【BUG-314·批410 新口径】页面双入口按钮（「挂载 HTML」/「已挂载管理」）各直达视图；面板零 tab、
+      两条互切文字链接；管理视图标题「已挂载页面管理」+ 说明行；点回「挂载 HTML」还原 add 视图；
+      来源文案四条逐字断言（含公开/私有徽标说明）
    T3【BUG-313】三版块各断言：面试复盘盒（云端+本地 2 条）、项目库盒（1 条）、
       知识库首页盒（云端+本地 2 条）；盒子插在 .page-heading 之后；未分类条目三盒均无；
       计数恒等于盒内 chip 实数（不重复计数错乱）
@@ -169,9 +169,12 @@ function boxSnap(catId) {
     return { name: sp ? sp.textContent : c.textContent, cloud: !!c.getAttribute('data-b355-open'), local: !!c.getAttribute('data-ext-open'), priv: !!c.getAttribute('data-b368-open') };
   });
   const heading = box.parentElement ? box.parentElement.querySelector('.page-heading') : null;
+  const between = []; let betweenOk = true;
+  if (heading) { let n = heading.nextElementSibling; while (n && n !== box) { between.push(n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + (n.classList && n.classList.contains('zf-b410-intro') ? '.zf-b410-intro' : '')); if (!(n.classList && n.classList.contains('zf-b410-intro')) && !(n.id === 'zfModAdmin' || (n.querySelector && n.querySelector('#zfModEdit')))) betweenOk = false; n = n.nextElementSibling; } }
   return {
     present: true,
-    afterHeading: !!(heading && heading.nextElementSibling === box),
+    afterHeading: !!(heading && (heading.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING) && betweenOk),
+    between: between,
     count: box.querySelector('.zf-b400-boxcount') ? box.querySelector('.zf-b400-boxcount').textContent : null,
     emptyHidden: box.querySelector('.zf-b400-boxempty') ? box.querySelector('.zf-b400-boxempty').hidden : null,
     chips: chips
@@ -192,6 +195,7 @@ async function realClick(p, sel, tag) {
       w: r.width, h: r.height,
       inVp: cx >= 0 && cy >= 0 && cx <= innerWidth && cy <= innerHeight,
       hitSelf: !!(hit && (hit === el || el.contains(hit))),
+      hitDesc: hit ? (hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className ? '.' + String(hit.className).split(' ').join('.') : '') + (hit.textContent||'').trim().slice(0,20)) : null,
       x: cx, y: cy
     };
   }, sel);
@@ -271,58 +275,63 @@ async function realClick(p, sel, tag) {
     const t1c = await pA.evaluate(() => ({ panelHidden: document.querySelector('#zfExtPanel').hidden === true }));
     ok('T1c click-cancel-closes-panel', t1pre.hitSelf && t1c.panelHidden === true, JSON.stringify(t1c));
 
-    /* ---- T2 BUG-314：挂载/管理两 tab + 来源文案 ---- */
+    /* ---- T2 BUG-314（批410 新口径）：页面双入口按钮直达视图 + 面板互切链接 + 来源文案 ---- */
+    /* T2a 面板关着：条上双入口在场可见、各带 title（用户第一眼所见，面板此时未开） */
+    const t2a = await pA.evaluate(() => {
+      const strip = document.querySelector('#zfExtStrip');
+      const open = document.querySelector('#zfExtOpenPanel');
+      const mg = document.querySelector('#zfB410ManageBtn');
+      const pn = document.querySelector('#zfExtPanel');
+      return {
+        openText: open ? open.textContent.trim() : null,
+        openVisible: !!(open && open.getBoundingClientRect().height > 0),
+        mgText: mg ? mg.textContent.trim() : null,
+        mgVisible: !!(mg && strip && strip.contains(mg) && mg.getBoundingClientRect().height > 0),
+        mgTitled: !!(mg && mg.title),
+        panelHidden: pn ? pn.hidden === true : null
+      };
+    });
+    ok('T2a entry-buttons-visible-when-closed', t2a.openText === '挂载 HTML' && t2a.openVisible && t2a.mgText === '已挂载管理' && t2a.mgVisible && t2a.mgTitled && t2a.panelHidden === true, JSON.stringify(t2a));
+    /* 打开面板（默认 add 视图、零 tab、两条互切文字链接） */
     await pA.evaluate(() => { const b = document.querySelector('#zfExtOpenPanel'); if (b) b.click(); });
     await wait(700);
-    const t2a = await pA.evaluate(() => {
-      const tabs = Array.from(document.querySelectorAll('#zfB400Tabs .zf-b400-tab')).map(x => x.textContent.trim());
+    const t2a2 = await pA.evaluate(() => {
       const pick = document.querySelector('#zfExtPick');
       const rowsShell = document.querySelector('#zfExtRows') ? document.querySelector('#zfExtRows').parentElement : null;
       return {
-        tabs: tabs,
+        tabsInPanel: document.querySelectorAll('#zfExtPanel .zf-b400-tab').length,
+        swapLinks: document.querySelectorAll('#zfExtPanel [data-b410-switch]').length,
         tab: window.ZF_B400 ? window.ZF_B400.tab() : null,
+        title: document.querySelector('#zfExtPanelTitle') ? document.querySelector('#zfExtPanelTitle').textContent : null,
         pickVisible: !!(pick && !pick.hidden && getComputedStyle(pick).display !== 'none' && pick.getBoundingClientRect().height > 0),
         rowsHidden: !!(rowsShell && rowsShell.hidden === true && getComputedStyle(rowsShell).display === 'none')
       };
     });
-    ok('T2a tabs-exist-default-add', t2a.tabs.length === 2 && t2a.tabs[0] === '挂载（新增）' && t2a.tabs[1] === '管理（列表 · 编辑 · 删除）' && t2a.tab === 'add' && t2a.pickVisible && t2a.rowsHidden, JSON.stringify(t2a));
-    const t2click = await realClick(pA, '#zfB400Tabs [data-b400-tab="manage"]', 'manage-tab');
-    await wait(500);
+    ok('T2a2 panel-default-add-zero-tabs', t2a2.tabsInPanel === 0 && t2a2.swapLinks === 2 && t2a2.tab === 'add' && t2a2.title === '挂载 HTML 页面' && t2a2.pickVisible && t2a2.rowsHidden, JSON.stringify(t2a2));
+    /* T2b 先关面板 → 真实坐标点击条上「已挂载管理」→ 面板直开管理视图（批410 主诉求） */
+    await pA.evaluate(() => { const c = document.querySelector('#zfExtCancel'); if (c) c.click(); });
+    await wait(400);
+    const t2click = await realClick(pA, '#zfB410ManageBtn', 'manage-entry-btn');
+    await wait(700);
     const t2b = await pA.evaluate(() => {
+      const pn = document.querySelector('#zfExtPanel');
       const pick = document.querySelector('#zfExtPick');
       const rowsShell = document.querySelector('#zfExtRows') ? document.querySelector('#zfExtRows').parentElement : null;
       const rs = rowsShell ? getComputedStyle(rowsShell) : null;
+      const mn = document.querySelector('#zfExtPanel .zf-b410-mnote');
+      const mgLink = document.querySelector('#zfExtPanel [data-b410-switch="manage"]');
       return {
+        panelOpen: !!(pn && pn.hidden !== true),
         tab: window.ZF_B400 ? window.ZF_B400.tab() : null,
+        title: document.querySelector('#zfExtPanelTitle') ? document.querySelector('#zfExtPanelTitle').textContent : null,
         rowsVisible: !!(rowsShell && !rowsShell.hidden && rs.display !== 'none' && rowsShell.getBoundingClientRect().height > 0),
-        pickHidden: !!(pick && pick.hidden === true && getComputedStyle(pick).display === 'none')
+        pickHidden: !!(pick && pick.hidden === true && getComputedStyle(pick).display === 'none'),
+        mnote: mn ? { present: true, text: mn.textContent, visible: !!(mn.getBoundingClientRect().height > 0), manageTagged: mn.getAttribute('data-b400-view') === 'manage' } : { present: false },
+        mgLinkHidden: !!(mgLink && mgLink.hidden === true)
       };
     });
-    ok('T2b manage-tab-shows-list', t2click.clicked && t2b.tab === 'manage' && t2b.rowsVisible && t2b.pickHidden, JSON.stringify({ click: t2click, t2b: t2b }));
-    const t2c = await pA.evaluate(() => {
-      const note = document.querySelector('#zfExtPanel .zf-ext-note');
-      const t = note ? note.textContent : '';
-      return {
-        marked: note ? note.getAttribute('data-b400-note') === '1' : false,
-        l1: t.indexOf('文件存在本机浏览器') >= 0,
-        l2: t.indexOf('只把链接记录在本机浏览器') >= 0,
-        l3: t.indexOf('清单记在服务器上') >= 0,
-        l4: t.indexOf('文件本体进私有存储桶') >= 0
-      };
-    });
-    ok('T2c note-four-source-lines', t2c.marked && t2c.l1 && t2c.l2 && t2c.l3 && t2c.l4, JSON.stringify(t2c));
-    const t2click2 = await realClick(pA, '#zfB400Tabs [data-b400-tab="add"]', 'add-tab');
-    await wait(500);
-    const t2d = await pA.evaluate(() => {
-      const pick = document.querySelector('#zfExtPick');
-      const rowsShell = document.querySelector('#zfExtRows') ? document.querySelector('#zfExtRows').parentElement : null;
-      return {
-        tab: window.ZF_B400 ? window.ZF_B400.tab() : null,
-        pickVisible: !!(pick && !pick.hidden && pick.getBoundingClientRect().height > 0),
-        rowsHidden: !!(rowsShell && rowsShell.hidden === true)
-      };
-    });
-    ok('T2d add-tab-restores', t2click2.clicked && t2d.tab === 'add' && t2d.pickVisible && t2d.rowsHidden, JSON.stringify(t2d));
+    ok('T2b manage-btn-direct-opens-manage', t2click.clicked && t2b.panelOpen && t2b.tab === 'manage' && t2b.title === '已挂载页面管理' && t2b.rowsVisible && t2b.pickHidden
+      && t2b.mnote.present && t2b.mnote.visible && t2b.mnote.manageTagged && t2b.mnote.text.indexOf('改名') >= 0 && t2b.mgLinkHidden, JSON.stringify({ click: t2click, t2b: t2b }));
     /* 管理视图下关闭钮仍常驻（BUG-312 × BUG-314 交叉点） */
     const t2e = await pA.evaluate(() => {
       const cancel = document.querySelector('#zfExtCancel');
@@ -330,6 +339,48 @@ async function realClick(p, sel, tag) {
       return { visible: r.height > 0 && getComputedStyle(cancel).display !== 'none' };
     });
     ok('T2e cancel-stays-in-manage-view', t2e.visible === true, JSON.stringify(t2e));
+    const t2c = await pA.evaluate(() => {
+      const note = document.querySelector('#zfExtPanel .zf-ext-note:not(.zf-b410-mnote)');
+      const t = note ? note.textContent : '';
+      return {
+        marked: note ? note.getAttribute('data-b400-note') === '1' : false,
+        badge: t.indexOf('公开=任何人可打开') >= 0,
+        l1: t.indexOf('文件存在本机浏览器') >= 0,
+        l2: t.indexOf('只把链接记录在本机浏览器') >= 0,
+        l3: t.indexOf('清单记在服务器上') >= 0,
+        l4: t.indexOf('文件本体进私有存储桶') >= 0
+      };
+    });
+    ok('T2c note-four-source-lines', t2c.marked && t2c.badge && t2c.l1 && t2c.l2 && t2c.l3 && t2c.l4, JSON.stringify(t2c));
+    /* 面板内互切链接（批410：文字链接替代 tab） */
+    const t2f1 = await realClick(pA, '#zfExtPanel [data-b410-switch="add"]', 'swap-to-add');
+    await wait(400);
+    const t2f1r = await pA.evaluate(() => {
+      const pick = document.querySelector('#zfExtPick');
+      const mn = document.querySelector('#zfExtPanel .zf-b410-mnote');
+      return { tab: window.ZF_B400.tab(), title: document.querySelector('#zfExtPanelTitle').textContent, pickVisible: !!(pick && !pick.hidden && pick.getBoundingClientRect().height > 0), mnHidden: !!(mn && mn.hidden === true) };
+    });
+    ok('T2f swap-link-to-add', t2f1.clicked && t2f1r.tab === 'add' && t2f1r.title === '挂载 HTML 页面' && t2f1r.pickVisible && t2f1r.mnHidden, JSON.stringify(t2f1r));
+    const t2f2 = await realClick(pA, '#zfExtPanel [data-b410-switch="manage"]', 'swap-to-manage');
+    await wait(400);
+    const t2f2r = await pA.evaluate(() => ({ tab: window.ZF_B400.tab(), title: document.querySelector('#zfExtPanelTitle').textContent }));
+    ok('T2f2 swap-link-to-manage', t2f2.clicked && t2f2r.tab === 'manage' && t2f2r.title === '已挂载页面管理', JSON.stringify(t2f2r));
+    /* T2d 关面板 → 真实坐标点击条上「挂载 HTML」入口 → 还原 add 视图（各入口直达各自视图） */
+    await pA.evaluate(() => { const c = document.querySelector('#zfExtCancel'); if (c) c.click(); });
+    await wait(400);
+    const t2click2 = await realClick(pA, '#zfExtOpenPanel', 'add-entry-btn');
+    await wait(700);
+    const t2d = await pA.evaluate(() => {
+      const pick = document.querySelector('#zfExtPick');
+      const rowsShell = document.querySelector('#zfExtRows') ? document.querySelector('#zfExtRows').parentElement : null;
+      return {
+        tab: window.ZF_B400 ? window.ZF_B400.tab() : null,
+        title: document.querySelector('#zfExtPanelTitle') ? document.querySelector('#zfExtPanelTitle').textContent : null,
+        pickVisible: !!(pick && !pick.hidden && pick.getBoundingClientRect().height > 0),
+        rowsHidden: !!(rowsShell && rowsShell.hidden === true)
+      };
+    });
+    ok('T2d add-entry-restores-add-view', t2click2.clicked && t2d.tab === 'add' && t2d.title === '挂载 HTML 页面' && t2d.pickVisible && t2d.rowsHidden, JSON.stringify({ click: t2click2, t2d: t2d }));
     /* 关面板，恢复正常视口高度 */
     await pA.evaluate(() => { const c = document.querySelector('#zfExtCancel'); if (c) c.click(); });
     await pA.setViewport({ width: 1440, height: 900 });
@@ -435,7 +486,7 @@ async function realClick(p, sel, tag) {
     ok('T6a no-self-excitation-trip', t6.tripped === false, JSON.stringify(t6));
     ok('T6b mutation-rate-low', t6.mut < 100, 'mut/2s=' + t6.mut);
   } else {
-    ['T1a sticky-head-with-title-cancel','T1b cancel-visible-at-scroll-bottom','T1c click-cancel-closes-panel','T2a tabs-exist-default-add','T2b manage-tab-shows-list','T2c note-four-source-lines','T2d add-tab-restores','T2e cancel-stays-in-manage-view','T3a interviews-box-2chips','T3b projects-box-1chip','T3c module-box-2chips','T3d uncat-not-on-pages','T3f boxes-coexist-with-overview','T4a cloud-chip-opens-url','T4b local-chip-opens-b262-detail','T5 repaint-idempotent','T6a no-self-excitation-trip','T6b mutation-rate-low'].forEach(function (n) {
+    ['T1a sticky-head-with-title-cancel','T1b cancel-visible-at-scroll-bottom','T1c click-cancel-closes-panel','T2a entry-buttons-visible-when-closed','T2a2 panel-default-add-zero-tabs','T2b manage-btn-direct-opens-manage','T2c note-four-source-lines','T2d add-entry-restores-add-view','T2e cancel-stays-in-manage-view','T2f swap-link-to-add','T2f2 swap-link-to-manage','T3a interviews-box-2chips','T3b projects-box-1chip','T3c module-box-2chips','T3d uncat-not-on-pages','T3f boxes-coexist-with-overview','T4a cloud-chip-opens-url','T4b local-chip-opens-b262-detail','T5 repaint-idempotent','T6a no-self-excitation-trip','T6b mutation-rate-low'].forEach(function (n) {
       ok(n, false, '红控基线无 b400 模块（预期红）');
     });
   }

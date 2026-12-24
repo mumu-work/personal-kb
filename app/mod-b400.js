@@ -39,7 +39,28 @@
      本地挂载 chip（data-ext-open）此前完全没有 title（悬停无提示），现按 b262 口径
      「有说明显说明、无说明显『点开看详情』」；云端/私有 chip 改按 b355 口径「类别 · 链接」。
      说明/类别一并进入版块盒重绘签名，说明改了会重绘。只改渲染层，不动打开键、
-     不动 IndexedDB 结构、不动 index.html。 */
+     不动 IndexedDB 结构、不动 index.html。
+
+   批410（BUG-319 · 挂载入口直白化 + 全站文案去备注腔 + 板块/小按钮介绍）：
+   用户 2026-12-24 三句原话：
+   ①「挂载/管理拆成页面上两个独立按钮」——面板内双 tab（「挂载（新增）/管理（列表·编辑·删除）」）
+     用户看不懂「管理是干嘛的」。改为：总览条上并列两个入口按钮（#zfExtOpenPanel「挂载 HTML」
+     与本批注入的 #zfB410ManageBtn「已挂载管理」），各自直达各自视图（data-b400-view 显隐保留，
+     由入口驱动）；面板内不再渲染 tab；面板内只保留两条互切文字链接（#zfB410Switch，非 tab）。
+     管理视图标题「已挂载页面管理」+ 顶部说明行（data-b410-mnote，写清是已挂载页面的
+     打开/改名/改大类/删除）。旧 [data-b400-tab] 识别保留作兼容（旧缓存页防呆），源码锚仍在。
+   ②「按钮标签不得带括号功能罗列」——mod-tag.js「打开标签库管理（改名 / 合并 / 删除 /
+     0 使用筛选）」改「打开标签库」+ title 补全说明（信息已有 hint 行承接）；
+     本模块旧 tab 文案「挂载（新增）/管理（列表 · 编辑 · 删除）」随 ① 一并消失。
+   ③「每个板块顶部或空态一句话说明；小按钮全量补 title」——知识总览三卡
+     （知识模块/待确认/最近足迹）注入 .zf-b410-intro 一句话；已挂载总览条 small 追加
+     「公开/私有」徽标首次出现说明（BUG-306 徽标保留）；#nodeModuleIntro 空时兜底一句
+     （不覆盖模块真实简介）；全站 ~100 个小按钮/chip 按 TITLES 目录补 title（只填空、
+     不覆盖其他模块已写值；目录套用经 body childList 观察者 + render 钩双通道，幂等收敛）。
+   ④ T3c 竞态加固：#page-module 上 app.js renderModule 的模块操作盒（含 #zfModEdit）
+     与本模块 ensureBox 抢 .page-heading 之后位置——ensureBox 落位时先识别模块操作盒，
+     排到其后；paintBox 时再校一次序（盒被挤到操作盒前面则挪回），BUG-313「盒在 heading 之后」
+     不变式不回退。零新 SQL、零存储改动、index.html 仍冻结。 */
 (function () {
   'use strict';
   var ZM = window.ZF_MOD;
@@ -65,9 +86,10 @@
 
   var S = {
     tab: 'add',
-    panelMo: null, chipsMo: null,
+    panelMo: null, chipsMo: null, titleMo: null,
     guard: { runs: [], tripped: false },
     painting: false, repending: false,
+    synthManage: false,
     tries: 0
   };
 
@@ -87,6 +109,12 @@
       /* BUG-314：tab 显隐闸——[hidden] 必须压住子节点自带 display 规则 */
       'body #zfExtPanel [data-b400-view][hidden]{display:none!important}',
       'body #zfExtPanel .zf-ext-note .zf-b400-line{display:block}',
+      /* 批410 BUG-319：面板内互切链接（非 tab）+ 页面第二入口按钮 */
+      'body #zfB410Switch{display:flex;gap:12px}',
+      'body #zfB410Switch .zf-b410-swap{padding:0;border:none;background:none;color:var(--green,#1f6b4f);font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}',
+      'body #zfB410Switch .zf-b410-swap[hidden]{display:none!important}',
+      'body #zfB410ManageBtn{margin-left:8px}',
+      'body .zf-b410-intro{margin:2px 0 10px;color:var(--muted,#7b8781);font-size:12px;line-height:1.6}',
       /* BUG-313：版块挂载盒 */
       'body .zf-b400-catbox{margin:0 0 14px;padding:12px 14px;border:1px solid var(--line,#e3e6df);border-radius:12px;background:var(--surface,#fffefa)}',
       'body .zf-b400-catbox .zf-b400-boxhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}',
@@ -109,23 +137,23 @@
       S.guard.tripped = true;
       try { if (S.panelMo) S.panelMo.disconnect(); } catch (e) {}
       try { if (S.chipsMo) S.chipsMo.disconnect(); } catch (e) {}
+      try { if (S.titleMo) S.titleMo.disconnect(); } catch (e) {}
       console.warn('[mod-b400] 观察者熔断（' + tag + '，1s 内运行 >15 次），本模块装饰已停用防振荡');
       return false;
     }
     return true;
   }
 
-  /* ---------------- BUG-312/314：面板吸顶头 + tab 分流 ---------------- */
+  /* ---------------- BUG-312 + 批410 BUG-319①：面板吸顶头（无 tab）+ 互切链接 ---------------- */
   function ensureHead(pn) {
     var head = q('#zfB400Head', pn);
     if (!head) {
       head = document.createElement('div');
       head.id = 'zfB400Head';
+      /* 批410：不再渲染 #zfB400Tabs 双 tab——两个入口按钮（页面 strip）各自直达视图；
+         面板内只留两条互切文字链接（少一步「关掉再点另一按钮」） */
       head.innerHTML = '<div id="zfB400HeadRow"></div>'
-        + '<div id="zfB400Tabs" role="tablist">'
-        + '<button type="button" class="zf-b400-tab" data-b400-tab="add" role="tab">挂载（新增）</button>'
-        + '<button type="button" class="zf-b400-tab" data-b400-tab="manage" role="tab">管理（列表 · 编辑 · 删除）</button>'
-        + '</div>';
+        + '<div id="zfB410Switch" data-b400-view="all" hidden></div>';
       pn.insertBefore(head, pn.firstChild);
     }
     var row = q('#zfB400HeadRow', head);
@@ -134,6 +162,53 @@
     if (title && title.parentNode !== row) row.appendChild(title);
     var cancel = q('#zfExtCancel', pn);
     if (cancel && cancel.parentNode !== row) row.appendChild(cancel);
+    var sw = q('#zfB410Switch', head);
+    if (sw && !sw.children.length) {
+      var bM = document.createElement('button');
+      bM.type = 'button'; bM.className = 'zf-b410-swap';
+      bM.setAttribute('data-b410-switch', 'manage');
+      bM.title = '切换到已挂载页面的列表（打开 / 改名 / 改大类 / 删除）';
+      bM.textContent = '查看已挂载页面 →';
+      var bA = document.createElement('button');
+      bA.type = 'button'; bA.className = 'zf-b410-swap';
+      bA.setAttribute('data-b410-switch', 'add');
+      bA.title = '切换到新增挂载：上传本地 HTML / 登记链接';
+      bA.textContent = '← 新增挂载';
+      sw.appendChild(bM); sw.appendChild(bA);
+    }
+  }
+
+  /* 批410 BUG-319①：视图随动文案——标题按视图切换、管理视图说明行、互切链接显隐（实况守卫，零冗写） */
+  function syncHead(pn) {
+    pn = pn || q('#zfExtPanel');
+    if (!pn) return;
+    var manage = S.tab === 'manage';
+    var title = q('#zfExtPanelTitle', pn);
+    var want = manage ? '已挂载页面管理' : '挂载 HTML 页面';
+    if (title && title.textContent !== want) title.textContent = want;
+    var rows = q('#zfExtRows', pn);
+    var shellStrong = rows && rows.parentElement ? q('.zf-ext-shelf-head strong', rows.parentElement) : null;
+    if (shellStrong && shellStrong.textContent !== '已挂载页面列表') shellStrong.textContent = '已挂载页面列表';
+    var mn = q('.zf-b410-mnote', pn);
+    if (!mn) {
+      mn = document.createElement('p');
+      mn.className = 'zf-ext-note zf-b410-mnote';
+      mn.setAttribute('data-b400-view', 'manage'); /* 创建即打标，routeChildren 不会再认成 add（.zf-ext-note 在 VIEW_ADD 清单里） */
+      mn.setAttribute('data-b410-mnote', '1');
+      mn.textContent = '这里是你已经挂载的全部页面：本地文件、仓库链接、云端链接、私有素材都在下面，可以打开、改名、改大类或删除；「大类管理」负责新建和整理挂载分类。';
+      var head = q('#zfB400Head', pn);
+      if (head && head.nextSibling) pn.insertBefore(mn, head.nextSibling); else pn.appendChild(mn);
+    }
+    var sw = q('#zfB410Switch', pn);
+    if (sw) {
+      var links = sw.children;
+      for (var i = 0; i < links.length; i++) {
+        var tgt = links[i].getAttribute('data-b410-switch');
+        var wantHid = (tgt === S.tab); /* 当前视图的入口链接隐藏，另一条显示 */
+        if (links[i].hidden !== wantHid) links[i].hidden = wantHid;
+      }
+      if (sw.hidden !== false) sw.hidden = false;
+    }
   }
 
   /* 面板直接子节点 → 视图分流（打标一次，未识别的不打标=两视图都可见，安全兜底） */
@@ -167,20 +242,17 @@
       var hide = (v !== tab);
       if (el.hidden !== hide) el.hidden = hide; /* 实况守卫：不变不写 */
     }
-    qa('#zfB400Tabs .zf-b400-tab', pn).forEach(function (b) {
-      var on = b.getAttribute('data-b400-tab') === tab;
-      if (b.classList.contains('on') !== on) b.classList.toggle('on', on);
-      var aria = String(on);
-      if (b.getAttribute('aria-selected') !== aria) b.setAttribute('aria-selected', aria);
-    });
+    /* 批410：tab 已移除——视图随动文案（标题/管理说明/互切链接）由 syncHead 承担 */
+    syncHead(pn);
   }
 
   /* BUG-314 文案：四条如实来源说明（写一次，marker 幂等） */
   function fixNote(pn) {
-    var note = q('.zf-ext-note', pn);
+    var note = q('.zf-ext-note:not(.zf-b410-mnote)', pn); /* 批410：管理说明行也是 .zf-ext-note，须排除防误改写 */
     if (!note || note.getAttribute('data-b400-note') === '1') return;
     note.setAttribute('data-b400-note', '1');
-    note.innerHTML = '<span class="zf-b400-line">支持 .html / .htm，单文件不超过 5 MB。四种来源的区别：</span>'
+    /* 批410 BUG-319②：徽标「公开/私有」概念首次出现配一句话说明（徽标本体保留，BUG-306 口径不动） */
+    note.innerHTML = '<span class="zf-b400-line">支持 .html / .htm，单文件不超过 5 MB。四种来源的区别（云链接旁的「公开/私有」小徽标表示：公开=任何人可打开，私有=要登录才能打开）：</span>'
       + '<span class="zf-b400-line">· <strong>本地 HTML 文件</strong>：文件存在本机浏览器里，换设备或换浏览器看不到。</span>'
       + '<span class="zf-b400-line">· <strong>仓库链接</strong>：只把链接记录在本机浏览器（现状如此），换设备不会同步。</span>'
       + '<span class="zf-b400-line">· <strong>云端链接</strong>：清单记在服务器上，登录后换设备也能看到。</span>'
@@ -203,11 +275,25 @@
       + '<p class="zf-b400-boxempty">本大类暂无挂载——在挂载面板给条目指定「' + esc(cat.name) + '」后，会自动出现在这里。</p>';
     var heading = q('.page-heading', page);
     if (heading && heading.parentNode === page) {
-      if (heading.nextSibling) page.insertBefore(box, heading.nextSibling); else page.appendChild(box);
+      /* 批410 T3c 竞态加固：#page-module 上 app.js renderModule 的模块操作盒（含 #zfModEdit）
+         也插在 .page-heading 之后——落位时识别它，排到其后（BUG-313「盒在 heading 之后」不变式保持） */
+      var anchor = heading.nextSibling;
+      if (anchor && anchor.nodeType === 1 && anchor !== box && anchor.querySelector && anchor.querySelector('#zfModEdit')) anchor = anchor.nextSibling;
+      if (anchor) page.insertBefore(box, anchor); else page.appendChild(box);
     } else {
       page.insertBefore(box, page.firstChild);
     }
     return box;
+  }
+
+  /* 批410：已在场盒的落位复核——被模块操作盒挤到 heading 与操作盒之间则挪回操作盒之后 */
+  function fixBoxOrder(page, heading, box) {
+    if (!box || box.parentNode !== page || !heading || heading.parentNode !== page) return;
+    var sib = heading.nextSibling;
+    if (sib === box) return; /* 直接跟在 heading 后（模块操作盒不在场或排在盒后）——正确 */
+    if (sib && sib.nodeType === 1 && sib !== box && sib.querySelector && sib.querySelector('#zfModEdit') && box.previousSibling === heading) {
+      page.insertBefore(box, sib.nextSibling); /* refChild=null → 追加到页尾 */
+    }
   }
 
   function readLocalMounts() {
@@ -297,6 +383,9 @@
   function paintBox(cat, local) {
     var box = ensureBox(cat);
     if (!box) return;
+    var page = q(cat.page);
+    var heading = page ? q('.page-heading', page) : null;
+    if (page) fixBoxOrder(page, heading, box); /* 批410：落位复核（T3c 竞态加固） */
     var entries = collectEntries(cat, local);
     var sig = entries.map(function (c) {
       var priv = false;
@@ -330,6 +419,262 @@
     });
   }
 
+  /* ---------------- 批410 BUG-319①③：页面第二入口按钮 + 板块介绍 + 小按钮 title 目录 ---------------- */
+
+  /* 诉求①：总览条上第二个独立入口按钮「已挂载管理」——与 #zfExtOpenPanel「挂载 HTML」并列，各自直达各自视图 */
+  function ensureEntryBtn() {
+    var strip = q('#zfExtStrip');
+    if (!strip) return;
+    var open = q('#zfExtOpenPanel', strip);
+    if (!open || q('#zfB410ManageBtn', strip)) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'zfB410ManageBtn';
+    b.className = 'btn btn-sm';
+    b.setAttribute('data-b410-manage', '1');
+    b.title = '打开已挂载页面管理：打开 / 改名 / 改大类 / 删除已挂载的页面';
+    b.innerHTML = '<span>已挂载管理</span>';
+    open.parentNode.insertBefore(b, open.nextSibling);
+  }
+
+  /* 诉求③：知识总览三卡（知识模块 / 待确认 / 最近足迹）顶部一句话——index.html 冻结，运行时注入 */
+  var DASH_INTROS = [
+    '每个知识模块是一套独立目录。点卡片进入对应模块，点右上角「新建模块」添加新模块。',
+    '暂存还没想清楚的知识点：先收进来，稍后统一整理成正式节点。',
+    '记录你最近打开和修改过的节点，方便快速回到上次的地方。'
+  ];
+  function paintDashboardIntros() {
+    var heads = qa('#page-dashboard .dashboard-grid .section-head');
+    for (var i = 0; i < heads.length && i < DASH_INTROS.length; i++) {
+      var h = heads[i];
+      if (h.getAttribute('data-b410-intro')) continue;
+      var p = document.createElement('p');
+      p.className = 'zf-b410-intro';
+      p.textContent = DASH_INTROS[i];
+      h.parentNode.insertBefore(p, h.nextSibling);
+      h.setAttribute('data-b410-intro', '1'); /* 实况守卫：标记在 heading 上，dashboard 重渲换头即自动补 */
+    }
+  }
+
+  /* 诉求③：各板块页顶部一句话说明（任务书点名：面试复盘/项目库/学习区(知识库首页)/收件箱/关联枢纽）。
+     实况守卫同款：标记打在 .page-heading 上，页面重渲换头即自动补；挂载板块由 strip 说明行+面板说明行覆盖。 */
+  var PAGE_INTROS = {
+    '#page-interviews': '每场面试的问答和结论都记在这里：点开一场看细节，或新建一场开始记录。',
+    '#page-projects': '从面试问题反推出的项目都收在这里，也可以手动登记；点进项目看它的关联问题。',
+    '#page-module': '知识库首页：从这里进入各知识模块整理节点；挂在「学习文件」大类下的页面也会出现在这里。',
+    '#page-inbox': '收件箱存放随手暂存的内容：确认后整理成正式知识点，不需要的可以删掉。',
+    '#page-relations': '关联枢纽展示节点、面试问题、项目之间的联系，帮你发现还没连上的关系。'
+  };
+  function paintPageIntro(sel) {
+    var page = q(sel);
+    if (!page) return;
+    var heading = page.querySelector('.page-heading');
+    if (!heading || heading.getAttribute('data-b410-intro')) return;
+    var p = document.createElement('p');
+    p.className = 'zf-b410-intro';
+    p.textContent = PAGE_INTROS[sel];
+    heading.parentNode.insertBefore(p, heading.nextSibling);
+    heading.setAttribute('data-b410-intro', '1');
+  }
+
+  /* 诉求③：#nodeModuleIntro 空态兜底一句（app.js 空态文案「尚未填写模块说明。」；不覆盖模块真实简介） */
+  function syncNodeIntro() {
+    var el = q('#nodeModuleIntro');
+    if (!el) return;
+    if ((el.textContent || '').trim() === '尚未填写模块说明。') {
+      el.textContent = '这个模块还没写说明。模块页左侧是节点目录树，右侧是节点内容：从这里开始浏览和整理知识。';
+    }
+  }
+
+  /* 诉求③：挂载总览条说明行追加「公开/私有」徽标口径（徽标首次出现配一句话说明） */
+  function paintStripNote() {
+    var sm = q('#zfExtStrip .zf-ext-head small') || q('#zfExtStrip small');
+    if (!sm || sm.getAttribute('data-b410-note') === '1') return;
+    sm.setAttribute('data-b410-note', '1');
+    sm.textContent = sm.textContent.replace(/[。;\s]*$/, '') + '。链接旁的「公开 / 私有」小徽标：公开=任何人可打开，私有=要登录才能打开。';
+  }
+
+  /* 诉求③：小按钮 / chips / 行内操作钮 title 目录（2026-12-24 全站审计 /tmp/audit_b410.json 全清单落码）。
+     口径：SEL 按稳定锚选择器套用（只填空、不覆盖其他模块已写的 title）；TEXT 按容器+按钮逐字文本套用；
+     PFX 按容器+文本前缀套用（分组行等动态计数文案）。命中即打 data-b410-tt 防重复扫描。 */
+  var SEL_TITLES = [
+    ['button.zf-b272-ghead', '展开 / 收起这一组（按大类分组）'], /* b272 管理列表大类组行（▾/▸ 动态态，SEL 按类锚） */
+    ['#heroSaveBtn', '把当前整理框内容存入收件箱，稍后统一整理'],
+    ['.btn[data-route="knowledge"]', '回到知识库继续整理'],
+    ['[data-it05-act="open"]', '查看关系图谱（当前节点 ±1 跳）'],
+    ['#zfExtOpenPanel', '打开挂载面板（新增挂载：上传本地 HTML / 登记链接）'],
+    ['[data-b86-act="aging-open"]', '打开久未整理清单（列出最近没动过的节点）'],
+    ['[data-open="moduleModal"]', '新建知识模块'],
+    ['.text-link[data-route="pending"]', '查看全部待确认条目'],
+    ['[data-footprint="open"]', '只看最近打开过的节点'],
+    ['[data-footprint="modified"]', '只看最近修改过的节点'],
+    ['.btn[data-route="module"]', '回到模块首页'],
+    ['[data-save-snapshot]', '保存当前节点的进度快照'],
+    ['.tree-node', '打开这个节点'],
+    ['.tree-add', '新建子节点（在当前选中节点下）'],
+    ['.icon-btn[data-open="tagModal"]', '打开标签库（查看 / 绑定 / 解绑标签）'],
+    ['[data-zf-rv="due"]', '打开到期复习清单'],
+    ['[data-zf-rv="ok"]', '复习自评：记得（掌握度 +1 档）'],
+    ['[data-zf-rv="fuzzy"]', '复习自评：有点模糊（掌握度不变）'],
+    ['[data-zf-rv="fail"]', '复习自评：忘了（掌握度 −1 档）'],
+    ['[data-zf-rv="skipped"]', '跳过这次复习（掌握度不变）'],
+    ['[data-zf-rv="enqueue"]', '把节点加入复习队列（今天到期）'],
+    ['[data-zf-rv="pause"]', '暂停这个节点的复习提醒'],
+    ['#editNodeBtn', '进入 / 退出节点编辑'],
+    ['[data-open="relationModal"]', '为当前节点建立关联'],
+    ['[data-m7-act="open-list"]', '去面试复盘库'],
+    ['#zfNewBlockSave', '把输入框内容存为新区块'],
+    ['[data-zf-nm-goto="1"]', '去原始资料库，把这个节点与资料关联'],
+    ['#nodePrevBtn', '上一节（同级前一个节点）'],
+    ['#nodeNextBtn', '下一节（同级后一个节点）'],
+    ['.outline-link', '页面内跳转：滚动到对应的正文区块'],
+    ['[data-it16-act="toggle"]', '展开 / 收起这一栏'],
+    ['[data-it16-act="copy-id"]', '复制这一栏内容的 ID'],
+    ['.zf16-tagbtn', '打开标签库（绑定 / 解绑当前节点的标签）'],
+    ['[data-tab-target="overview"]', '关联总览（六组关联一览）'],
+    ['[data-tab-target="repair"]', '待修复的关联（口径变化后失效的）'],
+    ['[data-tab-target="pending"]', '待连接的关联'],
+    ['.zf-b236-go', '打开这条关联指向的节点'],
+    ['[data-it13-act="toggle"]', '显示 / 隐藏结构热度标注'],
+    ['[data-zf23-filter]', '按这个状态筛选'],
+    ['[data-open="pendingModal"]', '新增待确认记录'],
+    ['[data-pending-filter="all"]', '筛选：全部待确认'],
+    ['[data-pending-filter="node"]', '筛选：节点里的待确认'],
+    ['[data-pending-filter="status"]', '筛选：状态位上的待确认'],
+    ['[data-pending-filter="inbox"]', '筛选：收件箱里的待确认'],
+    ['[data-open="newProjectModal"]', '新建项目档案'],
+    ['[data-zf-m6-act="toggle-archived"]', '显示 / 隐藏已归档项目'],
+    ['[data-zf-m6-act="toggle-deleted"]', '显示 / 隐藏已删除项目'],
+    ['[data-zf-m6-act="new"]', '新建项目档案'],
+    ['[data-zf-m6-act="reverse"]', '从面试问题反推项目（自动建立关联）'],
+    ['[data-zf-m6x-act="blind-add-db"]', '手动登记项目（不经面试）'],
+    ['[data-zf-m6x-act="blind-reload-db"]', '刷新项目列表（重新拉取服务器数据）'],
+    ['#compareAnswersBtn', '对比同一问题在多场面试里的回答'],
+    ['[data-open="interviewModal"]', '新建一场面试复盘'],
+    ['[data-m7-act="toggle-result"]', '按面试结果筛选场次'],
+    ['[data-m7-act="clear-filter"]', '清空全部筛选条件'],
+    ['[data-m7-act="new-session"]', '新建第一场面试复盘'],
+    ['#resourceTabBtn', '打开原始资料库（整理前的资料存放处）'],
+    ['#addInboxBtn', '把内容放入收件箱稍后整理'],
+    ['[data-zf-inbox-mode="group"]', '收件箱按日期分组显示'],
+    ['[data-zf-inbox-mode="flat"]', '收件箱平铺显示（不分组）'],
+    ['[data-b76-act="ledger-refresh"]', '刷新收件箱账本'],
+    ['#zfBackToModules', '返回知识模块列表（总览页）'],
+    ['#zfModEdit', '编辑模块名称和说明'],
+    ['#zfModArchive', '归档模块（收起不常用模块，可再展开）'],
+    ['#zfModUp', '模块上移一位'],
+    ['#zfModDown', '模块下移一位'],
+    ['#zfModDelete', '删除模块（需二次确认）'],
+    ['#moduleImpactBtn', '结构预演：查看调整会影响哪些节点'],
+    ['[data-zf-b273="1"]', '查看这个模块关联的原始资料'],
+    ['[data-zo-mastery-filter]', '按掌握度筛选节点'],
+    ['.text-link[data-route="relations"]', '去关联枢纽处理待办关联'],
+    ['#zfArchToggle', '展开 / 收起已归档模块'],
+    ['.text-link[data-route="snapshots"], [data-route="snapshots"].subnav-btn', '去快照页查看进度与状态流水'],
+    ['[data-b103-act="kind"]', '按快照种类筛选'],
+    ['#zfB103RetBtn', '设置快照自动保留规则'],
+    ['[data-tab-target="snapshots"]', '进度快照列表'],
+    ['[data-tab-target="events"]', '状态变更流水'],
+    ['.import-tab', '切换导入方式'],
+    ['#parseImportBtn', '解析导入框内容，生成预览'],
+    ['#zfMatWholeSave', '把导入内容整篇存入资料库'],
+    ['[data-b76-act="raw-import"]', '把导入框内容整篇存为原始资料（不解析）'],
+    ['[data-b76-act="raw-goto-lib"]', '去资料库把原文拆解成节点'],
+    ['[data-route="lock"]', '预览访问口令校验页'],
+    ['[data-tab-target="export"]', '导出面板'],
+    ['[data-tab-target="backup"]', '备份与恢复'],
+    ['[data-tab-target="versions"]', '整库版本历史'],
+    ['[data-tab-target="access"]', '访问口令设置'],
+    ['[data-tab-target="dictionary"]', '类型字典与配置'],
+    ['.export-option', '选择这种导出格式'],
+    ['#zfExportPreviewBtn', '预览将要导出的内容'],
+    ['#exportMarkdownBtn', '导出 Markdown 模板文件（可重新导入）'],
+    ['#zfExportReader', '导出阅读版文件（仅供阅读，不可回灌）'],
+    ['#searchPendingBtn', '只搜索待确认条目'],
+    ['[data-restore]', '把这条记录恢复到原处'],
+    ['#zfExtCancel', '关闭挂载面板'],
+    ['#zfExtDo', '确认挂载（保存选中的本地 HTML 文件）'],
+    ['#zfExtCatNewDo', '确认新建大类'],
+    ['#zfB272UrlDo', '把填写的链接登记为挂载（记录在本机）'],
+    ['#zfB272UrlCatNewDo', '确认新建大类'],
+    ['#zfB355Do', '把链接加入云端清单（登录后换设备可见）'],
+    ['#zfB355CatNewDo', '确认新建大类'],
+    ['#zfB368Do', '上传到私有存储桶并挂载（打开时需登录）'],
+    ['#zfB272CatsHead', '展开 / 收起大类管理（新建 / 改名 / 删除大类）'],
+    ['#zfB272CatNewDo', '确认新建大类'],
+    ['[data-b272-cat-rename]', '修改这个大类的名称'],
+    ['[data-b272-cat-del]', '删除这个大类（先点一次进入确认，再点一次生效）']
+  ];
+  var TEXT_TITLES = [
+    ['#page-projects', '导入项目', '从外部资料导入项目档案'],
+    ['#page-projects', '刷新', '刷新项目列表'],
+    ['#page-interviews', '搜索', '按关键词搜索面试场次'],
+    ['#page-inbox', '刷新', '刷新收件箱账本'],
+    ['#page-search', '搜索', '执行搜索'],
+    ['#page-search', '全部类型', '搜索范围：全部类型'],
+    ['#zfExtPanel', '打开', '在新标签页打开这个挂载页面']
+  ];
+  var PFX_TITLES = [
+    ['#zfExtShelfList', '▾', '展开 / 收起这一组（按大类分组）'],
+    ['#zfExtShelfList', '▸', '展开 / 收起这一组（按大类分组）'],
+    ['#page-inbox', '收件箱是空的', '收件箱暂无条目']
+  ];
+  function applyTitles() {
+    try {
+      for (var i = 0; i < SEL_TITLES.length; i++) {
+        var els = qa(SEL_TITLES[i][0]);
+        for (var k = 0; k < els.length; k++) {
+          var el = els[k];
+          if (el.getAttribute && el.getAttribute('data-b410-tt')) continue;
+          if (!el.getAttribute) continue;
+          el.setAttribute('data-b410-tt', '1');
+          if (!el.title) el.title = SEL_TITLES[i][1];
+        }
+      }
+      var j, m, btns, b;
+      for (j = 0; j < TEXT_TITLES.length; j++) {
+        btns = qa(TEXT_TITLES[j][0] + ' button, ' + TEXT_TITLES[j][0] + ' [role="button"]');
+        for (m = 0; m < btns.length; m++) {
+          b = btns[m];
+          if (b.getAttribute('data-b410-tt')) continue;
+          if (!b.title && b.textContent.trim() === TEXT_TITLES[j][1]) {
+            b.title = TEXT_TITLES[j][2];
+            b.setAttribute('data-b410-tt', '1');
+          }
+        }
+      }
+      for (j = 0; j < PFX_TITLES.length; j++) {
+        btns = qa(PFX_TITLES[j][0] + ' button, ' + PFX_TITLES[j][0] + ' [role="button"]');
+        for (m = 0; m < btns.length; m++) {
+          b = btns[m];
+          if (b.getAttribute('data-b410-tt')) continue;
+          if (!b.title && b.textContent.trim().indexOf(PFX_TITLES[j][1]) === 0) {
+            b.title = PFX_TITLES[j][2];
+            b.setAttribute('data-b410-tt', '1');
+          }
+        }
+      }
+    } catch (e) { /* title 目录套用异常不影响主流程 */ }
+  }
+
+  /* 批410 页面级装饰统一入口（render 钩 + 面板 setup 共用，全幂等） */
+  function paintPageIntros() {
+    ensureEntryBtn();
+    paintStripNote();
+    paintDashboardIntros();
+    for (var pg in PAGE_INTROS) { paintPageIntro(pg); } /* 批410 BUG-319③：各板块页顶部一句话 */
+    syncNodeIntro();
+    applyTitles();
+  }
+
+  /* title 目录套用观察者：body childList+subtree（各模块动态渲染的 chips/行内钮），350ms 去抖 + guardRun 熔断；
+     applyTitles 只写属性（title/data-b410-tt）不增删节点，观察 childList 零回环 */
+  function attachTitleMo() {
+    if (S.titleMo || !window.MutationObserver) return;
+    S.titleMo = new MutationObserver(function () { titlesDebounced(); });
+    S.titleMo.observe(document.body, { childList: true, subtree: true });
+  }
+
   /* ---------------- 观察者（二闸·最小化 + 三闸·去抖收敛） ---------------- */
   function debounce(fn, ms) {
     var t = null;
@@ -337,6 +682,7 @@
   }
   var setupDebounced = null;
   var paintDebounced = null;
+  var titlesDebounced = null;
 
   function setup() {
     if (!guardRun('setup')) return;
@@ -346,6 +692,8 @@
     fixNote(pn);
     routeChildren(pn);
     applyTab(pn);
+    ensureEntryBtn(); /* 批410 BUG-319①：总览条第二入口按钮 */
+    paintStripNote(); /* 批410 BUG-319③：strip 说明行徽标口径 */
   }
 
   function attachPanelMo(pn) {
@@ -365,10 +713,34 @@
     /* 版块盒子不在被观察容器内——extPaint 重铺 → 触发 → 重绘盒子，单向链无回环 */
   }
 
-  /* ---------------- 事件：tab 切换（window 捕获相位，先于 app.js document 分发器） ---------------- */
+  /* ---------------- 事件（window 捕获相位，先于 app.js document 分发器） ---------------- */
   function onWinClick(e) {
     var t = e.target;
     if (!t || !t.closest) return;
+    /* 批410 BUG-319①：面板内互切文字链接 */
+    var swap = t.closest('[data-b410-switch]');
+    if (swap) {
+      e.preventDefault(); e.stopPropagation();
+      var sv = swap.getAttribute('data-b410-switch');
+      if (sv === 'add' || sv === 'manage') { S.tab = sv; applyTab(); }
+      return;
+    }
+    /* 批410 BUG-319①：页面第二入口「已挂载管理」——直达管理视图：置视图后合成点击
+       #zfExtOpenPanel 借 app.js openExtPanel 开面板；S.synthManage 防下面「入口重置为 add」误吃这次合成点击 */
+    if (t.closest('#zfB410ManageBtn')) {
+      e.preventDefault(); e.stopPropagation();
+      S.tab = 'manage'; applyTab();
+      var open = q('#zfExtOpenPanel');
+      if (open) { S.synthManage = true; try { open.click(); } catch (err) {} S.synthManage = false; }
+      return;
+    }
+    /* 批410 BUG-319①：点「挂载 HTML」入口默认进新增视图（上次停在管理视图时也能回到新增）；
+       合成点击（synthManage）不重置——管理入口正是借道这个按钮 */
+    if (!S.synthManage && t.closest('#zfExtOpenPanel, #zfExtAddBtn')) {
+      S.tab = 'add'; applyTab();
+      return;
+    }
+    /* 批410 兼容锚：旧缓存页 [data-b400-tab] 识别保留（防呆；面板已不再渲染 tab） */
     var tab = t.closest('[data-b400-tab]');
     if (tab) {
       e.preventDefault(); e.stopPropagation();
@@ -387,8 +759,10 @@
     }
     attachPanelMo(pn);
     attachChipsMo();
+    attachTitleMo(); /* 批410 BUG-319③：动态渲染小按钮 title 目录套用 */
     setup();
     paintAllBoxes();
+    paintPageIntros();
   }
 
   ZM.define('b400', {
@@ -397,9 +771,10 @@
       ensureStyle();
       setupDebounced = debounce(setup, 80);
       paintDebounced = debounce(function () { if (guardRun('paint')) paintAllBoxes(); }, 150);
+      titlesDebounced = debounce(function () { if (guardRun('titles')) paintPageIntros(); }, 350);
       window.addEventListener('click', onWinClick, true);
       boot();
-      if (typeof ZM.on === 'function') ZM.on('render', function () { setup(); paintAllBoxes(); });
+      if (typeof ZM.on === 'function') ZM.on('render', function () { setup(); paintAllBoxes(); paintPageIntros(); });
       /* 探针：QA/冒烟用 */
       window.ZF_B400 = {
         version: 'b400',
@@ -418,7 +793,23 @@
           });
         },
         repaint: function () { paintAllBoxes(); },
-        setup: function () { setup(); }
+        setup: function () { setup(); },
+        /* 批410 探针：QA/冒烟断言新入口与覆盖口径 */
+        manageBtn: function () { return !!q('#zfB410ManageBtn'); },
+        manageBtnText: function () { var b = q('#zfB410ManageBtn'); return b ? b.textContent.trim() : null; },
+        panelTitle: function () { var t = q('#zfExtPanelTitle'); return t ? t.textContent : null; },
+        tabsInPanel: function () { return qa('#zfExtPanel .zf-b400-tab').length; },
+        switchLinks: function () { return qa('#zfExtPanel [data-b410-switch]').length; },
+        mnote: function () { var m = q('#zfExtPanel .zf-b410-mnote'); return m ? m.textContent : null; },
+        intros: function () { return qa('.zf-b410-intro').length; },
+        covered: function () { return qa('[data-b410-tt]').length; },
+        untitledVisible: function () {
+          return qa('button, [role="button"]').filter(function (b) {
+            var vis = false;
+            try { vis = !!(b.offsetWidth || b.offsetHeight || b.getClientRects().length); } catch (e) {}
+            return vis && !b.title && (b.textContent || '').trim().length > 0;
+          }).map(function (b) { return (b.id ? '#' + b.id : (b.className || 'btn')) + ' :: ' + b.textContent.trim().slice(0, 30); });
+        }
       };
     }
   });
