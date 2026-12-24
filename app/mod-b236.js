@@ -218,7 +218,9 @@
       A = api;
       if (ZM.u && ZM.u.style) {
         ZM.u.style('zf-b236-style',
-          '.zf-b236-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px;padding:10px 14px;border:1px solid var(--line,#e5e7eb);border-radius:10px;background:var(--surface,#fff);font-size:13px}' +
+          /* 批403（BUG-315）：节点条样式对齐页面 subnav 语言——10px 圆角→12px（同 subnav）、
+             边框回退色对齐 --line 实值 #e3e6df、内边距 10px 14px→8px 12px（同 it23 筛选条，两条视觉一体） */
+          '.zf-b236-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px;padding:8px 12px;border:1px solid var(--line,#e3e6df);border-radius:12px;background:var(--surface,#fffefa);font-size:13px}' +
           '.zf-b236-k{color:var(--text-3,#6b7280)}' +
           '.zf-b236-cur{color:var(--text,#111827)}' +
           '.zf-b236-note{color:var(--text-3,#6b7280);font-size:12px}' +

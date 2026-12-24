@@ -117,9 +117,9 @@
       '.zf23-conf-badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;line-height:1.6;white-space:nowrap}' +
       '.zf23-conf-inferred{background:rgba(217,119,6,.1);color:#b45309}' +
       '.zf23-conf-verified{background:rgba(5,150,105,.1);color:#065f46}' +
-      /* M4-F09 筛选条 */
-      '.zf23-filter-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 0}' +
-      '.zf23-filter-bar select,.zf23-filter-bar button{padding:5px 10px;border:1px solid var(--line,#e4e7ec);border-radius:6px;background:var(--surface,#fff);font-size:12px;color:var(--text-2)}' +
+      /* M4-F09 筛选条（批403 BUG-315：样式对齐页面 subnav 语言——--line 边 / 12px 圆角 / surface 底） */
+      '.zf23-filter-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 14px;padding:8px 12px;border:1px solid var(--line,#e3e6df);border-radius:12px;background:var(--surface,#fffefa);width:fit-content;max-width:100%}' +
+      '.zf23-filter-bar select,.zf23-filter-bar button{padding:5px 10px;border:1px solid var(--line,#e3e6df);border-radius:8px;background:var(--surface,#fffefa);font-size:12px;color:var(--text-2)}' +
       '.zf23-filter-bar .zf23-active{background:var(--green-soft,#e8f0eb);border-color:var(--green,#245b4b);color:var(--green)}' +
       /* M4-F11 类型专属字段容器 */
       '.zf23-type-fields{margin-top:10px;padding:10px 12px;border:1px solid var(--line,#e4e7ec);border-radius:8px;background:var(--surface-2,#f8f8f3)}' +
@@ -284,9 +284,13 @@
       applyVerdictFilter();
     });
     bar.appendChild(rst);
-    /* 插入到第一个 relation-group 前面 */
-    var first = q('.relation-group', root);
-    if (first && first.parentNode) first.parentNode.insertBefore(bar, first);
+    /* 批403（BUG-315）：筛选条迁出 .relation-overview 3 列 grid——旧实现插进 grid 内部，
+       占掉首格破坏六卡布局、裸条（无框无底）与整页卡片体系不协调；现统一落 overview 面板内、
+       grid 之前（b236 节点条若在场仍在更上方，次序稳定不随加载先后翻转）。 */
+    var zo23Host = q('[data-tab-panel-id="overview"]', root);
+    var zo23Grid = q('.relation-overview', root);
+    if (zo23Host && zo23Grid && zo23Grid.parentNode === zo23Host) zo23Host.insertBefore(bar, zo23Grid);
+    else if (zo23Host) zo23Host.insertBefore(bar, zo23Host.firstChild);
     else root.insertBefore(bar, root.firstChild);
   }
 

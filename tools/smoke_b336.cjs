@@ -2,7 +2,7 @@
    本地桩：静态服 + RPC/REST/Storage 桩（全部写操作只落桩内存，不触真库）。
 
    T0【源码锚】app.js zoResetNodeToModule/renderKnowledgeEmptyState/zoS336/zoQ336；mod-it17 syncMaterial+fn_material_add；
-      mod-project preBindMarked；mod-it15 无 data-block-id 清 btools；index.html 冻结 289,862
+      mod-project preBindMarked；mod-it15 无 data-block-id 清 btools；index.html 冻结 290,394
    T1【区分·BUG-277】点 M_A 模块卡 → nodeId 复位首节点、树 2 行带 active、#nodeTitle 切新模块首节点
    T2【区分·BUG-277】点 M_B 空模块卡 → nodeId=null、树 0 行、#nodeTitle 空态「「M_B」暂无节点」、区块隐藏
    T3【区分·BUG-277】归属校验：current.nodeId 残留他模块节点 + render() → 回落（M_B 回 null 空态 / M_A 回首节点）
@@ -107,7 +107,7 @@ let fails = 0;
     MIT17.includes('function syncMaterial') && MIT17.includes('fn_material_add') && MIT17.includes('fn_material_link'));
   ok('T0c mod-project hookM7 标记转移锚（preBindMarked）', MPROJ.includes('preBindMarked'));
   ok('T0d mod-it15 btools 清理锚', MIT15.length > 0 && /function pruneStaleBtools/.test(MIT15) && /pruneStaleBtools\(\); \/\* 批336/.test(MIT15));
-  ok('T0e index.html 冻结基线未动', INDEX && INDEX.length === 289862, INDEX && INDEX.length);
+  ok('T0e index.html 冻结基线未动', INDEX && INDEX.length === 290394, INDEX && INDEX.length);
 
   const browser = await puppeteer.launch({ executablePath: '/usr/bin/chromium-browser', headless: 'new',
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });

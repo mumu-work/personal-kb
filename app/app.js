@@ -888,6 +888,53 @@
     return '已整理 ' + done + '/' + total + ' · ' + pct(done, total) + '%';
   }
 
+  /* ---------- 批403（BUG-316）：新建模块「刚刚创建」高亮 ----------
+     只做装饰：renderDashboard 渲染后对 glow 命中的模块卡挂类+徽标，点卡/15s 后熄灭；
+     不影响计数、导航与任何数据口径。样式与模块卡体系同源（--green/--green-soft/--shadow-sm）。 */
+  var zoJustCreatedGlow = '';
+  var zoJustCreatedTimer = 0;
+  function zoJustCreatedStyleEnsure() {
+    if (q('#zfJustCreatedStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'zfJustCreatedStyle';
+    st.textContent = [
+      '.module-card.zf-just-created{border-color:var(--green,#245b4b);box-shadow:0 0 0 3px var(--green-soft,#e8f0eb),var(--shadow-sm)}',
+      '.zf-just-badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:9px;background:var(--green-soft,#e8f0eb);color:var(--green,#245b4b);font-size:11px;font-weight:600;line-height:1.6;white-space:nowrap;vertical-align:middle}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function zoJustCreatedCard() {
+    return qa('#page-dashboard .module-grid .module-card').filter(function (el) {
+      return zoJustCreatedGlow && String(el.dataset.moduleId || '') === String(zoJustCreatedGlow);
+    })[0] || null;
+  }
+  function zoJustCreatedDecorate() {
+    var el = zoJustCreatedCard();
+    if (!el) return;
+    zoJustCreatedStyleEnsure();
+    el.classList.add('zf-just-created');
+    if (!q('.zf-just-badge', el)) {
+      var b = document.createElement('span');
+      b.className = 'zf-just-badge';
+      b.textContent = '刚刚创建';
+      var host = q('.module-name', el) || el;
+      host.appendChild(b);
+    }
+    try { el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); } catch (e) {}
+  }
+  function zoJustCreatedClear() {
+    zoJustCreatedGlow = '';
+    qa('.module-card.zf-just-created').forEach(function (el) { el.classList.remove('zf-just-created'); });
+    qa('.zf-just-badge').forEach(function (b) { if (b.parentNode) b.parentNode.removeChild(b); });
+  }
+  function zoMarkJustCreatedModule(id) {
+    if (!id) return;
+    zoJustCreatedGlow = String(id);
+    zoJustCreatedDecorate();
+    if (zoJustCreatedTimer) clearTimeout(zoJustCreatedTimer);
+    zoJustCreatedTimer = setTimeout(zoJustCreatedClear, 15000);
+  }
+
   /* ---------- 首页 ---------- */
   function renderDashboard() {
     var st = D.stats || {};
@@ -940,6 +987,8 @@
         });
         grid.appendChild(el);
       });
+      /* 批403（BUG-316）：glow 未熄灭期间重渲模块卡，高亮/徽标跟着重建（renderDashboard 会整刷 grid） */
+      if (zoJustCreatedGlow) { try { zoJustCreatedDecorate(); } catch (e) { console.error(e); } }
     }
     /* BUG-035：最近动态不展示 delete 审计；「事件」页仍保留原始审计记录 */
     var feed = (D.events || []).filter(function (ev) { return ev.action !== 'delete'; });
@@ -1151,6 +1200,17 @@
     var page = q('#page-module');
     set(page, '.page-heading-copy h1', mod.name);
     set(page, '.page-heading-copy p', mod.intro || '尚未填写模块说明。');
+    /* 批403（BUG-316）：模块视图补清晰「返回模块列表」入口——照 project-detail 页返回钮先例，
+       text-link 插 .page-heading-copy 首位（eyebrow 之前），走外壳 [data-route] 全局分发直达知识总览；
+       幂等判据 #zfBackToModules 在场即跳过（renderAll 每次重渲都会走这里）。 */
+    var zoBkHost = q('.page-heading-copy', page);
+    if (zoBkHost && !q('#zfBackToModules', zoBkHost)) {
+      var zoBk = document.createElement('button');
+      zoBk.className = 'text-link'; zoBk.id = 'zfBackToModules'; zoBk.type = 'button';
+      zoBk.setAttribute('data-route', 'dashboard');
+      zoBk.innerHTML = '<span>← 返回模块列表</span>';
+      zoBkHost.insertBefore(zoBk, zoBkHost.firstChild);
+    }
     var allNodes = moduleNodes(mod.module_id);
     /* BUG-106：换模块即清筛选，避免在另一个模块里沿用上一个的筛选条件 */
     if (zoModFilterModule !== mod.module_id) { zoModFilterModule = mod.module_id; zoModFilter = null; }
@@ -4695,16 +4755,23 @@
       var noteEl = zoModuleNoteInput();
       var note = noteEl ? noteEl.value.trim() : '';
       /* BUG-043：建模块成功后直接用 RPC 返回的真实 id 切到该模块，消掉「建完模块立刻建节点」时 current.moduleId 还指向旧模块的竞态 */
+      var createdId = '';
       API.createModule(name, val('#newModuleDesc'), note).then(function (r) {
         q('#newModuleName').value = ''; var d = q('#newModuleDesc'); if (d) d.value = '';
         if (noteEl) noteEl.value = '';
-        if (r && r.id) { current.moduleId = r.id; justCreatedModuleId = r.id; }
+        if (r && r.id) { current.moduleId = r.id; justCreatedModuleId = r.id; createdId = r.id; }
         var m = ui().closeModals; if (m) m();
         return r;
       }).then(function (r) {
         var msg = '模块已创建';
         if (note) msg += (r && r.noteSaved) ? '，备注已写入' : ('；备注未落库（' + ((r && r.noteError) || '接口异常') + '）');
         return afterWrite(msg)(r);
+      }).then(function () {
+        /* 批403（BUG-316）：建后落点从「停在本页（模块页会被 renderAll 换成新模块，旧模块像消失）」
+           改为统一回「知识总览」模块列表——current.moduleId 仍指向新模块（BUG-043 赋值语义原样保留，
+           供建后立刻建节点链路），新模块卡由 zoMarkJustCreatedModule 高亮可辨识。 */
+        try { nav('dashboard'); } catch (e) { console.error(e); }
+        try { zoMarkJustCreatedModule(createdId); } catch (e) { console.error(e); }
       }).catch(fail);
     },
     /* ---------- 批次三：模块治理（全部运行时注入，index.html 未改） ---------- */

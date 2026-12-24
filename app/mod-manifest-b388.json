@@ -1,7 +1,7 @@
 {
  "v": 1,
  "batch": "b388",
- "commit": "afe374342b7bd73bc9848322f57024083056ad78",
+ "commit": "13d26df9235d9be3184a2ca3eccc6b64bdcc584a",
  "repo": "mumu-work/personal-kb",
  "mods": [
   "app/mod-b271.js",
@@ -72,8 +72,8 @@
  ],
  "files": {
   "app/app.js": {
-   "s": 667436,
-   "h": "7567735e57ced95bb852079dd6541e6d92199edc6f183f35a29dace10e0de883"
+   "s": 671346,
+   "h": "33d18155d02c38fac205e9b42c3bada15e04a294c664d7ae8d1773bcbce7058b"
   },
   "app/mod-b271.js": {
    "s": 8571,
@@ -168,8 +168,8 @@
    "h": "775d5339e7f415b1b2f18ccbbf527cb42f18b11ad4e4897edc80bc600ab06c9a"
   },
   "app/mod-it23.js": {
-   "s": 45757,
-   "h": "c2ec16d0edde45c230fc1919fb892872c2d0136a8f6157c1790a48174525c9d9"
+   "s": 46448,
+   "h": "d179a572527be29872b7404af4315c78fa6a8f256f9d17600f3db01548b37e14"
   },
   "app/mod-b76.js": {
    "s": 65707,
@@ -264,8 +264,8 @@
    "h": "366382d47fad1f2303acda6cb6c72a31129e83f5ecdda4e2429cdf82f4a56cb5"
   },
   "app/mod-b236.js": {
-   "s": 15198,
-   "h": "5b809ce56bfc5bdb17db5143efb1d05da50e4b0a6335ea1cd74e0f4f508663e3"
+   "s": 15458,
+   "h": "2be5a3525f0c5c498188ffb2620b6e896d053b49cc9d8f93bae42417e90a2d13"
   },
   "app/mod-b262.js": {
    "s": 22129,
