@@ -33,7 +33,13 @@
      重复触发只产生零写入的一趟空跑，必然收敛。
    四闸·熔断：任一观察者 1 秒内驱动运行超 15 次即断开并 console.warn，
      探针可读熔断态（宁停勿振荡）。
-   计数恒写（BUG-298 教训：数据归零也必须回写）；状态文案只在变化时写（BUG-299）。 */
+   计数恒写（BUG-298 教训：数据归零也必须回写）；状态文案只在变化时写（BUG-299）。
+
+   批407（BUG-318 · 建议级）：版块盒 chip 补 title 悬浮提示，与首页总览同口径——
+     本地挂载 chip（data-ext-open）此前完全没有 title（悬停无提示），现按 b262 口径
+     「有说明显说明、无说明显『点开看详情』」；云端/私有 chip 改按 b355 口径「类别 · 链接」。
+     说明/类别一并进入版块盒重绘签名，说明改了会重绘。只改渲染层，不动打开键、
+     不动 IndexedDB 结构、不动 index.html。 */
 (function () {
   'use strict';
   var ZM = window.ZF_MOD;
@@ -229,15 +235,24 @@
     });
   }
 
+  /* BUG-318（批407）：说明文字口径与 b262 逐字同构（trim 后非空才算有说明） */
+  function descOf(rec) {
+    return (rec && typeof rec.desc === 'string' && rec.desc.trim()) ? rec.desc.trim() : '';
+  }
+
   function collectEntries(cat, local) {
     var out = [];
     (local || []).forEach(function (r) {
-      if (r && !r.builtin && r.cat === cat.catId && r.id) out.push({ kind: 'local', id: String(r.id), name: String(r.name || '(未命名)') });
+      if (r && !r.builtin && r.cat === cat.catId && r.id) {
+        out.push({ kind: 'local', id: String(r.id), name: String(r.name || '(未命名)'), desc: descOf(r) });
+      }
     });
     var b355 = window.ZF_B355;
     if (b355 && typeof b355.rows === 'function' && typeof b355.loaded === 'function' && b355.loaded()) {
       (b355.rows() || []).forEach(function (r) {
-        if (r && String(r.category || '未分类') === cat.name) out.push({ kind: 'cloud', id: String(r.id), name: String(r.name || '(未命名)'), url: r.url || '' });
+        if (r && String(r.category || '未分类') === cat.name) {
+          out.push({ kind: 'cloud', id: String(r.id), name: String(r.name || '(未命名)'), url: r.url || '', category: String(r.category || '未分类') });
+        }
       });
     }
     return out;
@@ -258,7 +273,15 @@
     } else {
       b.setAttribute('data-ext-open', entry.id);
     }
-    if (entry.url) b.title = entry.name + ' · ' + entry.url;
+    /* BUG-318（批407）：版块盒 chip 的 title 与首页总览同口径——
+       本地挂载（data-ext-open）走 b262 口径：有说明显说明、无说明显「点开看详情」；
+       云端/私有（data-b355-open / data-b368-open）走 b355 口径：类别 · 链接。
+       修前本地 chip 完全没有 title，悬停无任何提示。 */
+    if (entry.kind === 'cloud') {
+      b.title = (entry.category || '未分类') + ' · ' + (entry.url || '');
+    } else {
+      b.title = entry.desc ? entry.desc : '点开看详情';
+    }
     if (priv) {
       var bd = document.createElement('span');
       bd.className = 'zf-b400-priv';
@@ -278,7 +301,8 @@
     var sig = entries.map(function (c) {
       var priv = false;
       if (c.kind === 'cloud') { try { priv = !!(window.ZF_B368 && window.ZF_B368.visOf && window.ZF_B368.visOf(c.id) === 'private'); } catch (e) {} }
-      return c.kind + ':' + c.id + ':' + c.name + (priv ? ':p' : '');
+      /* BUG-318（批407）：说明/类别入签名，说明文字改了也要重绘（title 才会跟着更新） */
+      return c.kind + ':' + c.id + ':' + c.name + ':' + (c.desc || '') + ':' + (c.category || '') + (priv ? ':p' : '');
     }).join('|');
     /* 幂等双校验：签名一致且 DOM 实况在位（条数一致）即跳过（BUG-264 教训） */
     var body = q('.zf-b400-boxchips', box);
