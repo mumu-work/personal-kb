@@ -22,10 +22,12 @@
     }
   }
 
-  async function read(view, query) {
+  async function read(view, query, opts) {
+    /* 批413（BUG-320）：opts 可选透传 sb.js request()（如 {timeout:ms}）；
+       既有 2 参调用零变化。只读视图查询超时兜底与重试由调用方（mod-b76 台账）自理。 */
     await guard();
     try {
-      return await SB.table(view, query || 'select=*');
+      return await SB.table(view, query || 'select=*', opts);
     } catch (e) {
       if (e.status === 401) onUnauth();
       throw e;

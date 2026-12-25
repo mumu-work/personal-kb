@@ -280,8 +280,9 @@
     return true;
   };
 
-  S.table = function (name, query) {
-    return request('/rest/v1/' + name + (query ? '?' + query : ''));
+  S.table = function (name, query, opts) {
+    /* 批413（BUG-320）：opts 透传 request()（可按调用覆盖 timeout 等）；不传=旧行为逐位不变 */
+    return request('/rest/v1/' + name + (query ? '?' + query : ''), opts);
   };
   S.insert = function (name, rows, select) {
     return request('/rest/v1/' + name + (select ? '?select=' + select : ''), {

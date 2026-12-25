@@ -7,7 +7,7 @@
 
    T0a【区分】源码锚：app/mod-b76.js 含 BUG-259 注释与 undoAt 时间轴判定
    T0b【两侧不变量】app.js 注册行含 'b76'
-   T0c【两侧不变量】index.html 冻结基线未动（289,862 B + sha256 d61e0c21…）
+   T0c【两侧不变量】index.html 冻结基线未动（290,394 B + sha256 272fa844…；批413 校准：批388 冻结替换后实测尺寸，见批402 工程卫生）
    T1 【区分·验收1】pid A「转出→撤回→再次转出」：第一笔行灰显禁点「已撤回」，第二笔（最新）行
        「已处理」+ 撤回按钮可点不置灰 —— 旧版两行全灰（字面复现缺陷）
    T2 【区分·验收2】点第二笔的撤回：fn_pending_reopen 收到该 pid、fn_event_add 落 pending_undo
@@ -153,7 +153,7 @@ const ok = (n, c, d) => { const line = (c ? 'PASS ' : 'FAIL ') + n + (d !== unde
   ok('T0a src-mod-b76-undoAt', MB76.indexOf('BUG-259') >= 0 && MB76.indexOf('undoAt') >= 0 && MB76.indexOf('function renderLedger') >= 0,
     'app/mod-b76.js 缺失或锚不全（旧版为 withdrawn 连坐判定）');
   ok('T0b src-appjs-register', APPJS.indexOf("'b76'") >= 0, 'app.js 未注册 b76');
-  ok('T0c index-frozen', INDEX && INDEX.length === 289862 && crypto.createHash('sha256').update(INDEX).digest('hex').indexOf('d61e0c21') === 0, INDEX ? 'len=' + INDEX.length : 'no index');
+  ok('T0c index-frozen', INDEX && INDEX.length === 290394 && crypto.createHash('sha256').update(INDEX).digest('hex').indexOf('272fa844') === 0, INDEX ? 'len=' + INDEX.length : 'no index');
 
   await p.goto('http://localhost:' + PORT + '/#pending', { waitUntil: 'networkidle2', timeout: 30000 });
   try { await p.waitForFunction(() => window.ZF_MOD && window.ZF_MOD.ready === true, { timeout: 20000 }); } catch (e) { }

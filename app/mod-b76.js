@@ -49,6 +49,13 @@
     applying: false,    /* 回填宿主控件时的自锁，避免自触发 */
     bypass: false,      /* 影响提示确认后的放行标记 */
     ledgerSig: '',      /* 转出记录签名，避免重复重绘 */
+    /* ---- BUG-320（批413）：台账再读取超时治理 ---- */
+    ledgerBusy: false,   /* 台账读取在途标记：渲染风暴期合并并发，不再堆叠扇出 */
+    ledgerWant: null,    /* 在途时收下的补读请求：true=普通补读 / 'force'=强制补读 */
+    ledgerReads: { n: 0, retries: 0, fails: 0 }, /* 探针计数（ZF_BT76.state 直读） */
+    ledgerTimeoutMs: 0,  /* >0 时覆盖单次读取超时（冒烟/诊断用；0=走 sb.js 默认 18s） */
+    ledgerRetryDelays: [1200, 3000], /* 有界重试指数退避：1.2s → 3s，至多补 2 次 */
+    lastOpOkAt: 0,      /* 最近一次转出/撤回成功时刻（台账刷新失败文案分流：90s 内算「操作刚成功」） */
     adjustSig: '',      /* 微调面板签名 */
     rawSig: '',         /* 整篇入库按钮签名 */
     impactSel: null,    /* 待确认改动的选择器 */
@@ -214,6 +221,7 @@
       })
       .then(function () {
         U.close('zfB76Exit');
+        state.lastOpOkAt = Date.now();   /* BUG-320：转出已成功——台账随后刷新失败时文案按「操作已成功」口径 */
         toast('已转为「' + nodeLabel(nodeId) + '」的补充内容，原文标「已处理」，可撤回');
         return api().refresh();
       })
@@ -243,6 +251,7 @@
       })
       .then(function () {
         U.close('zfB76Exit');
+        state.lastOpOkAt = Date.now();   /* BUG-320：同上（新建为节点支路） */
         toast('已新建为节点「' + title + '」，原文标「已处理」，可撤回');
         return api().refresh();
       })
@@ -275,6 +284,7 @@
       });
     }).then(function () {
       U.close('zfB76Exit');
+      state.lastOpOkAt = Date.now();   /* BUG-320：同上（存为原始资料支路） */
       toast('已只存为原始资料：资料库 +1、节点数不变（不解析）');
       return api().refresh();
     }).catch(function (e) {
@@ -310,10 +320,63 @@
     return (d && typeof d === 'object') ? d : {};
   }
 
+  /* ---------- BUG-320（批413）：台账再读取超时治理 ---------- */
+  function isTimeoutErr(e) {
+    /* 只把「没等到响应」类错误纳入重试与纠偏文案——ZF_TIMEOUT（sb.js 18s 超时兜底）
+       与 status=0（网络层失败）；403/404/PGRST202 等是确定性失败，重试无意义，保持原提示。
+       （坑：sb.js request() 抛的错误对象只有 code+status+body，别查 message 内容分流。） */
+    return !!(e && (e.code === 'ZF_TIMEOUT' || e.status === 0));
+  }
+  function readLedgerOnce() {
+    var opts = state.ledgerTimeoutMs > 0 ? { timeout: state.ledgerTimeoutMs } : undefined;
+    return API().read('v_events', 'select=*&object_type=eq.pending&order=created_at.desc&limit=80', opts);
+  }
+  /* QA 线上实测（主任务评论 7723087497114160060）：初次载入读台账 5/5 成功，
+     点「刷新」或撤销触发的再读取 5 次失败 4 次，18 秒超时报「转出记录读取失败：
+     未收到服务响应…本次操作结果未确认」——而转出/撤回实际早已成功，纯读路径
+     沿用写路径的「结果未确认」口径属文案误导。三层修法：
+       ① 有界重试：超时/断网类错误按指数退避补读至多 2 次（1.2s → 3s），
+          v_events 只读幂等，重试零副作用；确定性失败（403/404/PGRST202）不重试。
+       ② 在途守卫：renderLedger 挂在 body 级 MutationObserver 的 sync 链上，
+          撤销/转出后的 renderAll 风暴会把同一条查询堆成并发扇出（旧版每次
+          sync 无条件发一条、18s 超时窗内可堆几十条并发读，打满后端连接池，
+          正是「再读取时机响应不稳」的自伤面）——busy 期间后续请求合并成
+          一次补读（ledgerWant），风暴收敛后至多再读一次。
+       ③ 文案纠偏：台账是纯读展示，刷新失败不覆盖操作结果——90 秒内刚有
+          转出/撤回成功时提示「台账刷新失败，操作本身已成功」；其余超时提示
+          只说「读取超时，点刷新重试」。两条路径均不再出现「操作结果未确认」。 */
+  function readLedgerWithRetry() {
+    var delays = state.ledgerRetryDelays || [];
+    var attempt = 0;
+    function run() {
+      state.ledgerReads.n++;
+      return readLedgerOnce().catch(function (e) {
+        if (attempt < delays.length && isTimeoutErr(e)) {
+          state.ledgerReads.retries++;
+          attempt++;
+          return new Promise(function (res) { setTimeout(res, delays[attempt - 1]); }).then(run);
+        }
+        throw e;
+      });
+    }
+    return run();
+  }
+
   function renderLedger(force) {
     var list = q('#zfB76LedgerList');
     if (!list) return;
-    API().read('v_events', 'select=*&object_type=eq.pending&order=created_at.desc&limit=80').then(function (rows) {
+    if (state.ledgerBusy) {
+      state.ledgerWant = (state.ledgerWant === 'force' || force) ? 'force' : (state.ledgerWant || true);
+      return;
+    }
+    state.ledgerBusy = true;
+    var settle = function () {
+      state.ledgerBusy = false;
+      var want = state.ledgerWant;
+      state.ledgerWant = null;
+      if (want) renderLedger(want === 'force');
+    };
+    readLedgerWithRetry().then(function (rows) {
       rows = (rows && rows.items) || rows || [];
       var keep = [];
       /* BUG-259（批次274）：旧口径按「pid 全历史是否存在过撤回」置灰（批次115 连坐判定）——
@@ -338,7 +401,7 @@
       });
       var sig = keep.map(function (r) { return r.id + ':' + r.action + ':' + (r.created_at || ''); }).join('|')
         + '#' + Object.keys(undoAt).map(function (k) { return k + ':' + undoAt[k]; }).join(',');
-      if (!force && sig === state.ledgerSig) return;
+      if (!force && sig === state.ledgerSig) { settle(); return; }
       state.ledgerSig = sig;
       list.innerHTML = '';
       if (!keep.length) {
@@ -346,6 +409,7 @@
         e.className = 'zf-b76-empty';
         e.textContent = '还没有转出记录。把收件箱条目用「出口」转成节点或原始资料后，这里会留下原文与撤回入口。';
         list.appendChild(e);
+        settle();
         return;
       }
       keep.forEach(function (r) {
@@ -393,8 +457,19 @@
         row.appendChild(b);
         list.appendChild(row);
       });
+      settle();
     }).catch(function (e) {
-      setText(list, '转出记录读取失败：' + errText(e));
+      /* BUG-320：纯读路径的失败文案不得借用写路径「本次操作结果未确认」口径 */
+      state.ledgerReads.fails++;
+      if (isTimeoutErr(e)) {
+        var recent = Date.now() - (state.lastOpOkAt || 0) < 90000;
+        setText(list, recent
+          ? '台账刷新失败（网络超时）：操作本身已成功，稍后点「刷新」即可看到最新记录'
+          : '台账读取超时（网络未响应）：点「刷新」重试即可；台账只是展示，不影响已保存的数据');
+      } else {
+        setText(list, '转出记录读取失败：' + errText(e));
+      }
+      settle();
     });
   }
 
@@ -432,6 +507,7 @@
       .then(function (res) {
         if (res && res.alreadyPending) {
           var done = { __b76Handled: true };
+          state.lastOpOkAt = Date.now();   /* BUG-320：条目确实已在收件箱——诉求已达成，算「操作已成功」 */
           toast('该条目此前已撤回，已在收件箱');
           state.ledgerSig = '';
           api().refresh();
@@ -461,6 +537,7 @@
         });
       })
       .then(function () {
+        state.lastOpOkAt = Date.now();   /* BUG-320：撤回已成功——台账随后刷新失败时文案按「操作已成功」口径 */
         toast(undoToast(mode, rolled));
         state.ledgerSig = '';
         return api().refresh();
@@ -468,6 +545,7 @@
       .catch(function (e) {
         if (e && e.__b76Handled) return;
         btn.disabled = false;
+        state.lastOpOkAt = reopened ? Date.now() : state.lastOpOkAt;   /* BUG-320：reopen 已成功=条目已回箱，按「操作已成功」口径 */
         toast(reopened
           ? '条目已回到收件箱，但新建内容撤销失败：' + errText(e)
           : '撤回失败：' + errText(e));
