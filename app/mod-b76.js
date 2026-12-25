@@ -222,6 +222,7 @@
       .then(function () {
         U.close('zfB76Exit');
         state.lastOpOkAt = Date.now();   /* BUG-320：转出已成功——台账随后刷新失败时文案按「操作已成功」口径 */
+        state.ledgerAt = 0;   /* 批413 补丁②：清零让随后 sync 读到新账 */
         toast('已转为「' + nodeLabel(nodeId) + '」的补充内容，原文标「已处理」，可撤回');
         return api().refresh();
       })
@@ -252,6 +253,7 @@
       .then(function () {
         U.close('zfB76Exit');
         state.lastOpOkAt = Date.now();   /* BUG-320：同上（新建为节点支路） */
+        state.ledgerAt = 0;   /* 批413 补丁②：清零让随后 sync 读到新账 */
         toast('已新建为节点「' + title + '」，原文标「已处理」，可撤回');
         return api().refresh();
       })
@@ -285,6 +287,7 @@
     }).then(function () {
       U.close('zfB76Exit');
       state.lastOpOkAt = Date.now();   /* BUG-320：同上（存为原始资料支路） */
+      state.ledgerAt = 0;   /* 批413 补丁②：清零让随后 sync 读到新账 */
       toast('已只存为原始资料：资料库 +1、节点数不变（不解析）');
       return api().refresh();
     }).catch(function (e) {
@@ -321,6 +324,12 @@
   }
 
   /* ---------- BUG-320（批413）：台账再读取超时治理 ---------- */
+  /* TTL 节流（批413 线上复验补丁②）：renderLedger 挂在 body 级 MO 的 sync 链上，
+     线上实测该链以 ~16/s 频率触发（批410 已证 body 突变风暴）——busy 守卫只能把
+     风暴压成「背靠背串行读」（线上复验实测 40s 内 1448 次 REST GET，仍不可接受），
+     故非强制读取在距上次成功读取 5s 内直接跳过；写操作成功时把 ledgerAt 清零，
+     让随后的 sync 一定读到新账（撤销/转出后台账立即可见不回退）。 */
+  var LEDGER_FRESH_MS = 5000;
   function isTimeoutErr(e) {
     /* 只把「没等到响应」类错误纳入重试与纠偏文案——ZF_TIMEOUT（sb.js 18s 超时兜底）
        与 status=0（网络层失败）；403/404/PGRST202 等是确定性失败，重试无意义，保持原提示。
@@ -369,6 +378,10 @@
       state.ledgerWant = (state.ledgerWant === 'force' || force) ? 'force' : (state.ledgerWant || true);
       return;
     }
+    /* BUG-320 批413 补丁②：TTL 节流——非强制读取距上次成功读取 5s 内直接跳过，
+       把 MO 风暴的读扇出从「每 RTT 一条」压到「每 5s 至多一条」；
+       busy 守卫（上一道闸）继续兜住在途窗口内的并发合并。 */
+    if (!force && Date.now() - (state.ledgerAt || 0) < LEDGER_FRESH_MS) return;
     state.ledgerBusy = true;
     var settle = function () {
       state.ledgerBusy = false;
@@ -377,6 +390,7 @@
       if (want) renderLedger(want === 'force');
     };
     readLedgerWithRetry().then(function (rows) {
+      state.ledgerAt = Date.now();   /* BUG-320 批413 补丁②：成功读取打点，TTL 节流基准 */
       rows = (rows && rows.items) || rows || [];
       var keep = [];
       /* BUG-259（批次274）：旧口径按「pid 全历史是否存在过撤回」置灰（批次115 连坐判定）——
@@ -508,6 +522,7 @@
         if (res && res.alreadyPending) {
           var done = { __b76Handled: true };
           state.lastOpOkAt = Date.now();   /* BUG-320：条目确实已在收件箱——诉求已达成，算「操作已成功」 */
+          state.ledgerAt = 0;   /* 批413 补丁②：清零让随后 sync 读到新账 */
           toast('该条目此前已撤回，已在收件箱');
           state.ledgerSig = '';
           api().refresh();
@@ -538,6 +553,7 @@
       })
       .then(function () {
         state.lastOpOkAt = Date.now();   /* BUG-320：撤回已成功——台账随后刷新失败时文案按「操作已成功」口径 */
+        state.ledgerAt = 0;   /* 批413 补丁②：清零让随后 sync 读到新账 */
         toast(undoToast(mode, rolled));
         state.ledgerSig = '';
         return api().refresh();
@@ -546,6 +562,7 @@
         if (e && e.__b76Handled) return;
         btn.disabled = false;
         state.lastOpOkAt = reopened ? Date.now() : state.lastOpOkAt;   /* BUG-320：reopen 已成功=条目已回箱，按「操作已成功」口径 */
+        state.ledgerAt = 0;   /* 批413 补丁②：撤销半程失败也清零——批次115 失败也刷新，条目真实去处须立即可见 */
         toast(reopened
           ? '条目已回到收件箱，但新建内容撤销失败：' + errText(e)
           : '撤回失败：' + errText(e));
