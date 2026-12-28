@@ -14,28 +14,30 @@
 
 ---
 
-## 二、真实目录结构（2026-12-17 按仓库实测；字节数与文件数以 `DEPLOY.md` 七 为唯一维护点，本表随实查同步）
+## 二、真实目录结构（2026-12-28 按仓库实测；字节数与文件数以 `DEPLOY.md` 一「现状速查」为唯一维护点，本表随实查同步）
 
 ```
-index.html            289,862 B   页面入口，冻结文件（配置/登录/主界面 三道屏）；只引 app/ 五件
+index.html            290,394 B   页面入口，冻结文件（配置/登录/主界面 三道屏）；只引 app/ 五件
 styles.css             37,458 B   全局样式
-app/                  63 个 .js   线上唯一生效的前端目录（2026-12-17 实查 = 5 基座 + 58 mod-*）
+app/                  72 个 .js   线上唯一生效的前端目录（2026-12-28 实查 = 6 基座 + 66 mod-*）
   ├ config.js            265 B    SUPABASE_URL + publishable key（公开可嵌入，不是秘密）
-  ├ sb.js             12,972 B    会话与 REST/Auth 裸调；请求层 18s 超时兜底（ZF_TIMEOUT）
+  ├ sb.js             13,105 B    会话与 REST/Auth 裸调；请求层 18s 超时兜底（ZF_TIMEOUT）
   ├ parser.js         10,497 B    模板解析纯函数（可单测）
-  ├ api.js            43,415 B    全部 RPC/视图包装，唯一数据口
-  ├ app.js           656,254 B    16 页面路由 + 渲染 + 启动链 + 模块加载器；尾部 ZF_MOD_FILES 注册表 57 项
-  └ mod-*.js          58 个文件   每个功能域一个 IIFE，用 ZM.define 注册；其中 mod-project.js 由 app.js 末尾单独 append，不在注册表内
-js/                                早期五文件结构（config/parser/sb/api/app）的遗留副本，index.html 已不再引用，线上零生效
-preview/                           早期静态预览副本（引 js/ 且带 ?v=20261205b），只作历史对照
-supabase/                          schema.sql / migration_v3.2.sql / seed.sql（建库与增量，执行链见 DATA_DICTIONARY 一）
+  ├ api.js            45,790 B    全部 RPC/视图包装，唯一数据口
+  ├ app.js           671,346 B    16 页面路由 + 渲染 + 启动链 + 模块加载器；尾部 ZF_MOD_FILES 注册表 65 项
+  ├ boot-b388.js      10,571 B    b388 多通道引导器（index.html 直引，装载 app.js 与模块清单校验）
+  └ mod-*.js          66 个文件   每个功能域一个 IIFE，用 ZM.define 注册；其中 mod-project.js 由 app.js 末尾单独 append，不在注册表内
+archive/                          早期停用目录归档区（批次 P0 · 2026-12-28）：preview/（静态预览副本）已从仓库根移入（零活引用扫描后 git mv），仅作历史对照，勿在其中施工
+js/                              旧五文件结构（零生效，线上只加载 app/）——暂留仓库根：tests/parser.test.cjs 仍引用其旧 parser 副本，归档动作按纪律暂停，接线方案待总调度拍板
+supabase/                          schema.sql / migration_v3.2.sql / seed.sql（历史基线与增量，重建依据已换快照，见 DATA_DICTIONARY 一）
+sql/                              #49–#53 补丁脚本 + snapshots/schema_4.35_20261228.sql（4.35 全量结构快照，现行重建唯一起点）
+courseware/                       课件等静态 HTML 托管目录（2026-12-16 起，Pages 直连公开可访问，不进模块加载链）
 tests/                             parser.test.cjs / api_versions.test.cjs / smoke/
 tools/                             冒烟与线上只读探针脚本（smoke_*.cjs / live_*.cjs）
-six-sigma-ch1.html  1,390,728 B    站内另一张独立单页（「六西格玛（红书）1-9章 · 8岁都能听懂的学习营」），不属于主应用
 docs/                              DEV_HANDBOOK（开发手册）/ DATA_DICTIONARY（数据字典）/ QA_HANDBOOK（测试手册）/ USER_GUIDE（给用户看的说明书）
 ```
 
-**新人最常撞的第一个坑**：`js/` 看着像源码，其实是不再生效的旧结构；改 `js/` 线上不会有任何变化。唯一生效的是 `app/`。
+**新人最常撞的第一个坑**：`js/` 看着像源码，其实是不再生效的旧结构（暂留仓库根，见上表说明）；`preview/` 已归档 `archive/preview/`。改这两处的任何文件线上都不会有变化。唯一生效的是 `app/`。
 
 ---
 
@@ -90,7 +92,7 @@ node tests/api_versions.test.cjs
 
 ## 七、新人最容易踩的五个坑（都有实测出处，详见手册）
 
-- 以为 `js/` 是活的 → 线上只有 `app/` 生效（见第二节）。
+- 以为 `js/` 是活的 → 线上只有 `app/` 生效，`js/` 是零生效旧结构（暂留原位，见第二节）、`preview/` 已归档 `archive/`。
 - 以为 Pages build 成功就发布完成 → 可能拿到旧文件或截断产物（DEV_HANDBOOK 四）。
 - 按函数名判断「库里有没有这个函数」→ 404 是「函数名 × 参数组合」的结论；`fn_material_delete` 必须二参 `(p_material, p_confirm)` 才是真函数（批278 / 批294）。
 - 指望服务端对 `v_*` 视图列做过过滤 → PostgREST 会**静默丢弃**条件、照回全表，曾因此误删 25 个节点（DEV_HANDBOOK 八·1「PostgREST 对视图列过滤静默失效」）。
@@ -102,12 +104,14 @@ node tests/api_versions.test.cjs
 
 | 事实 | 取值 | 来源 / 方式 |
 | --- | --- | --- |
-| 线上站点可达 | HTTP 200，返回 289,862 B | `curl https://mumu-work.github.io/personal-kb/`，2026-12-15 |
-| `index.html` 字节数 | 289,862 | `stat` 本地仓库 + 线上响应体长度，两者相等 |
-| `app/app.js` 字节数 | 643,959 | `stat` 本地 + 线上 `content-length`，两者相等 |
-| `app/` 文件构成 | 59 个 `.js` = 5 基座 + 54 `mod-*.js` | 目录列举 + 文件名分类计数，2026-12-15（含批302 新增 mod-b302.js） |
-| 注册表条目数 | 53 项 | 解析 `app/app.js` 的 `ZF_MOD_FILES` 数组（剥离 `/* */` 与 `//` 注释后计引号项；53 项各对应一个 `mod-<key>.js`，mod-project.js 另由末尾 append） |
-| 其余文件字节数 | `api.js` 41,678 / `sb.js` 12,972 / `parser.js` 10,497 / `config.js` 265 / `styles.css` 37,458 / `six-sigma-ch1.html` 1,390,728 | `stat`，2026-12-15 |
+| 线上站点可达 | HTTP 200，返回 290,394 B | `curl https://mumu-work.github.io/personal-kb/`，2026-12-28 |
+| `index.html` 字节数 | 290,394 | `stat` 本地仓库 + 线上响应体长度，两者相等 |
+| `app/app.js` 字节数 | 671,346 | `stat` 本地 + 线上 `content-length`，两者相等 |
+| `app/` 文件构成 | 72 个 `.js` = 6 基座 + 66 `mod-*.js`（另 `boot-b388.js` 见首屏加载链） | 目录列举 + 文件名分类计数，2026-12-28 |
+| 注册表条目数 | 65 项 | 解析 `app/app.js` 的 `ZF_MOD_FILES` 数组（剥离 `/* */` 与 `//` 注释后计引号项；65 项各对应一个 `mod-<key>.js`，mod-project.js 另由末尾 append；模块口径以 DEV_HANDBOOK 为准） |
+| 产库 schema 版本 | 不抄数值，以 `docs/DATA_DICTIONARY.md` §一 版本台账为准 | 单一事实源规则（批次 P0 · 2026-12-28 起执行）：README/DEPLOY 只链不抄 |
+| 其余文件字节数 | `api.js` 45,790 / `sb.js` 13,105 / `parser.js` 10,497 / `config.js` 265 / `styles.css` 37,458 / `boot-b388.js` 10,571 | `stat`，2026-12-28（`six-sigma-ch1.html` 已随 SQL #51 移入私有桶 kb-materials，不在仓库根） |
+| `js/`、`preview/` 状态 | `preview/` 早期停用目录，已归档 `archive/preview/`（批次 P0 · 2026-12-28，零活引用扫描后 `git mv`），勿在 `archive/` 中施工；`js/` 发现 1 处测试活引用（`tests/parser.test.cjs` 引用其旧副本）→ 停止移动、暂留仓库根，待总调度拍板 | 批次 P0 引用扫描记录 |
 | 架构红线、部署核验清单、各坑出处 | 定性描述，非引用数字 | DEV_HANDBOOK 五 / 四 / 附A / 附B，DATA_DICTIONARY 一·二 |
 
 数字只对「当日仓库快照」成立：仓库在改，字节数会变。**要核对当下值，按上表方式自己重跑一遍**；不要拿本文件的数字当断言基线。
