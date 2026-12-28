@@ -144,7 +144,7 @@ python3 -m http.server 8080    # 必须用 http 起服;file:// 双击会被 CORS
 │    · app.js     D 缓存、loadAll、renderAll、boot、登录门禁、模块加载器
 │
 ├─ 模块群（由 app.js 运行时 append，不进 index.html）
-│    注册表 ZF_MOD_FILES 共 57 条 → 对应 57 个已注册的 app/mod-*.js（仓库实有 58 个，多出的是未注册的 mod-project.js；2026-12-17 实查，模块数不在本手册抄死值，维护点见 DEPLOY.md 七）
+│    注册表 ZF_MOD_FILES 共 65 条 → 对应 65 个已注册的 app/mod-*.js（仓库实有 66 个，多出的是未注册的 mod-project.js；2026-12-28 实查，模块数不在本手册抄死值，维护点见 DEPLOY.md 一「现状速查」）
 │    · mod-core 最先加载，提供公共能力 ZM.u（样式注入、弹层、picker 守卫等）
 │    · 其余 mod-itNN（IT 功能点）、mod-bNNN（修缺陷带号）、mod-m6x / mod-tag …
 │    · 例外：mod-project.js 不在注册表里，由 app.js 末尾单独 append

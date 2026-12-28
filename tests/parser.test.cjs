@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const P = require(path.join(__dirname, '..', 'js', 'parser.js'));
+const P = require(path.join(__dirname, '..', 'app', 'parser.js'));
 
 const SAMPLE = `# 实测验证模块X
 ## 章节甲
@@ -34,7 +34,7 @@ test('自写模板：模块/节点/区块/关联全部来自输入', () => {
   assert.ok(b.some(x => x.type === '原大纲'));
   assert.ok(b.some(x => x.type === '自定义' && x.title === '口径备注' && x.content.includes('DELTA1163')));
   assert.ok(b.some(x => x.type === '待确认'));
-  assert.ok(b.some(x => x.title === '来源' && x.content.includes('测试来源文档D')));
+  assert.ok(b.some(x => x.type === '来源' && x.content.includes('测试来源文档D')));
 
   assert.equal(n1.status, '待确认', '有待确认块则节点状态为待确认');
 

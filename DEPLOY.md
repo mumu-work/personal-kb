@@ -1,7 +1,7 @@
 # 上线清单（部署与核验）
 
 > **口径基线（2026-12-15 · 批300 全篇对齐；2026-12-28 · 批次 P0 订正）**
-> 前端生效目录是 `app/`（`js/` 已零生效；`preview/` 已于 2026-12-28 归档至 `archive/preview/`，`js/` 因 `tests/parser.test.cjs` 仍引用旧副本暂留原位——见 §一 已停用目录行）。
+> 前端生效目录是 `app/`（`js/` 已零生效；`js/`、`preview/` 均已于 2026-12-28 归档至 `archive/js/`、`archive/preview/`——见 §一 已停用目录行）。
 > **产库 `schema_version` 以 `docs/DATA_DICTIONARY.md` §一 版本台账为准**——本文件不再抄版本号（此前抄写的旧值已漂移，批次 P0 起废止抄值、只留链接）；重建依据为全量结构快照 `sql/snapshots/schema_4.35_20261228.sql`（见第二节）。
 > 本文件此前多处仍写 `js/` 路径、`schema v3.1` 与「12 条探针」，与现网不符；现按实况改写，**旧写法一律废止**，历史建库记录改在第八节单独标注时点保留。
 
@@ -16,7 +16,7 @@
 | 前端代码 | `app/` 72 个 `.js` = 6 个基座（`api/app/config/parser/sb/boot-b388`）+ 66 个 `mod-*.js` | `ls app/*.js \| wc -l`、`ls app/mod-*.js \| wc -l` |
 | 模块注册表 | `ZF_MOD_FILES` 65 项（在 `app/app.js` 尾部；`mod-project.js` 由 `app.js` 末尾单独 append，不在注册表内） | 解析 `app/app.js` 数组去注释后计数 |
 | 运行配置 | `app/config.js` 265 B，键名 `SUPABASE_URL` / `SUPABASE_KEY` | `wc -c app/config.js`、读文件 |
-| 已停用目录 | `preview/` 7 个文件——2026-12-28 全仓 grep 零活引用后归档至 `archive/preview/`；`js/` 5 个文件**暂留仓库根**：存在 1 处测试活引用（`tests/parser.test.cjs:5` 仍 `require('../js/parser.js')` 旧停用副本），按纪律停止移动、待总调度拍板接线方案（该旧副本与活版 `app/parser.js` 内容不同，测试长期测的是死副本） | 批次 P0 引用扫描记录 |
+| 已停用目录 | `preview/` 7 个文件、`js/` 5 个文件——2026-12-28 已全量归档至 `archive/preview/`、`archive/js/`。扫描与接线过程：preview/ 全仓 grep 零活引用直接归档；js/ 曾发现 1 处测试活引用（`tests/parser.test.cjs` 引用旧副本，且该旧副本与活版 `app/parser.js` 内容不同、测试长期测死副本），按纪律停止移动并报总调度拍板——拍板接线方案①：单测改指活版 `app/parser.js` + 断言口径改 `x.type==='来源'`（BUG-117 修复后来源区块 type='来源'、title 不再写'来源'），复扫零引用后归档 | 批次 P0 引用扫描与接线记录 |
 | 仓库 SQL | `supabase/` 3 件：`schema.sql` 751 行（14 张表含 config / 13 个函数 / 1 视图 `v_module_stats`）、`migration_v3.2.sql` 951 行、`seed.sql` 145 行；另有 `sql/` 目录：#49–#53 补丁脚本 + `snapshots/schema_4.35_20261228.sql` 全量结构快照（725,652 B，含 config 台账种子） | `wc -l`、正则计数、`sha256sum` |
 | 产库版本 | **见 `docs/DATA_DICTIONARY.md` §一 版本台账**（单一事实源，本表不抄数值）；全量结构快照 = `sql/snapshots/schema_4.35_20261228.sql` | `docs/DATA_DICTIONARY.md` §一 |
 | 冒烟门禁 | `tests/smoke/smoke.cjs` 45 个 `check` 调用点，干净跑 **44 项**（`RUNTIME` 仅异常分支执行） | 源码逐行统计 |
@@ -53,7 +53,7 @@
 
 ## 四、发布到 GitHub Pages（约 2 分钟）
 
-1. 仓库根 push 上去的静态结构：`index.html`、`styles.css`、`app/` 必须在**仓库根**（`app/` 与 `index.html` 同级）；`docs/`、`tests/`、`tools/`、`supabase/`、`sql/` 带不带都无妨，Pages 只服务根下这几项。`preview/` 已归档至 `archive/preview/`（2026-12-28，零活引用）不在仓库根；`js/` 暂留仓库根但零生效（`tests/parser.test.cjs` 仍引用其旧副本），线上不加载它。
+1. 仓库根 push 上去的静态结构：`index.html`、`styles.css`、`app/` 必须在**仓库根**（`app/` 与 `index.html` 同级）；`docs/`、`tests/`、`tools/`、`supabase/`、`sql/` 带不带都无妨，Pages 只服务根下这几项。`js/`、`preview/` 已归档至 `archive/`（2026-12-28），不在仓库根、不再生效，无需部署。
 2. 仓库 → **Settings → Pages** → Source 选 **Deploy from a branch** → Branch `main`、目录 `/(root)` → Save。约 1 分钟出现网址 `https://<用户名>.github.io/<仓库名>`。
 3. 私有仓库：免费版 Pages 要求公开，先改 Public（公开的只是前端代码和 publishable key，不含任何笔记数据）。
 4. 之后每次改动**推送即部署**，没有 npm 构建步骤。
@@ -95,7 +95,7 @@ Pages 显示 build 绿 ≠ 产物完整（历史事故：build 成功但产物�
 - `supabase/schema.sql`：基线 v3.1，14 张表 + 1 视图（`v_module_stats`）+ 13 个事务函数，曾在真实 PostgreSQL 16 上完整执行通过（当时记录 738 行 / 80 条语句、连跑 3 轮含半执行状态 0 报错）。**当前仓库文件 751 行**（2026-12-28 `wc -l`），上述轮次结论本批未复跑。
 - `supabase/migration_v3.2.sql`：增量迁移，曾在真实 PostgreSQL 16 上按「schema → 迁移 → 迁移（第二遍幂等）→ seed」跑通 0 报错，83 项断言全过（含敏感段落默认无正文、查看后可见、导出排除、批次/版本无泄漏、模块列表可读）。**当前仓库文件 951 行**（2026-12-28 `wc -l`）。
 - 迁移第 10b 节补过一条视图授权：基础脚本里 `grant ... on all tables` 执行时 `v_module_stats` 尚未创建（grant 在前、view 在后），登录用户读模块列表会 `permission denied`；迁移补 `grant select on public.v_module_stats to authenticated`，幂等可重复执行。
-- 早期「`js/parser.js` v3.1 模板解析 6 个单测全绿」「`js/api.js` / `js/app.js` / `index.html` / `styles.css` 形态」这两条记录对应的文件现已搬到 `app/parser.js`、`app/api.js`、`app/app.js`，`js/` 副本零生效（`preview/` 已于 2026-12-28 批次 P0 归档至 `archive/preview/`；`js/` 暂留仓库根，因 `tests/parser.test.cjs` 仍引用其旧副本——该测试测的是停用副本而非活版，接线方案待总调度拍板）；单测入口现为 `tests/parser.test.cjs`、`tests/api_versions.test.cjs`。
+- 早期「`js/parser.js` v3.1 模板解析 6 个单测全绿」「`js/api.js` / `js/app.js` / `index.html` / `styles.css` 形态」这两条记录对应的文件现已搬到 `app/parser.js`、`app/api.js`、`app/app.js`，`js/` 副本零生效（2026-12-28 批次 P0 起整个 `js/`、`preview/` 目录归档于 `archive/`）；单测入口现为 `tests/parser.test.cjs`（改指活版 `app/parser.js`，断言口径按 BUG-117 后来源区块 `type='来源'` 判定）、`tests/api_versions.test.cjs`。
 
 > 旧文「跑通 12 条探针」「跨表真实读写与 12 条探针」已废止：现门禁是 `tests/smoke/smoke.cjs` 的 44 项检查（第七节），加 28 个专项冒烟与 11 个只读探针。
 
@@ -111,7 +111,7 @@ Pages 显示 build 绿 ≠ 产物完整（历史事故：build 成功但产物�
 | 关键文件字节数 | `app/app.js` 671,346 / `api.js` 45,790 / `sb.js` 13,105 / `parser.js` 10,497 / `config.js` 265 | 2026-12-28 | 仓库 `wc -c`（与 README §二/§八 同口径） |
 | 仓库 SQL 规模 | 751 / 951 / 145 行；14 表 / 13 函数 / 1 视图；另有 `sql/snapshots/schema_4.35_20261228.sql` 725,652 B | 2026-12-28 | 仓库 `wc -l`/`wc -c` + 正则在 `supabase/*.sql` 计数 |
 | 产库版本 | **不抄数值**——见 `docs/DATA_DICTIONARY.md` §一 版本台账（单一事实源）；结构快照 = `sql/snapshots/schema_4.35_20261228.sql` | 2026-12-28 · 批次 P0 | `docs/DATA_DICTIONARY.md` §一 |
-| 已停用目录 | `preview/`（7 文件）零活引用后归档至 `archive/preview/`；`js/`（5 文件）发现 1 处测试活引用（`tests/parser.test.cjs`）→ 按纪律停止移动、暂留仓库根，引用清单已报总调度 | 2026-12-28 · 批次 P0 | 全仓 grep 引用扫描（index.html / app/*.js / boot-b388 / tools / tests / courseware） |
+| 已停用目录 | `preview/`（7 文件）、`js/`（5 文件）零活引用后归档至 `archive/`（`js/` 的测试活引用已按拍板方案①接线：`tests/parser.test.cjs` 改指活版 `app/parser.js`，断言口径改 `x.type==='来源'`） | 2026-12-28 · 批次 P0 | 全仓 grep 引用扫描（index.html / app/*.js / boot-b388 / tools / tests / courseware） |
 | 冒烟项数 | 45 个调用点 / 干净跑 44 项 | 2026-12-15 | `tests/smoke/smoke.cjs` 源码统计（`RUNTIME` 在 catch 内） |
 | 脚本数量 | 28 专项冒烟 / 11 只读探针 / 1 核验脚本 | 2026-12-15 | `ls tools/` 分类计数 |
 | 历史行数与断言 | 738 行 / 80 条语句 / 83 项断言 | 当时批次记录 | 本文件第八节，属历史值，未在 2026-12-15 复跑 |
