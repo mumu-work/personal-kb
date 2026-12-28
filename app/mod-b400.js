@@ -121,8 +121,8 @@
       'body .zf-b400-catbox .zf-b400-boxhead strong{font-size:13px;color:var(--text,#20302a)}',
       'body .zf-b400-catbox .zf-b400-boxhead small{color:var(--muted,#7b8781);font-size:11.5px}',
       'body .zf-b400-catbox .zf-b400-boxchips{display:flex;flex-wrap:wrap;gap:8px}',
-      'body .zf-b400-catbox .zf-b400-boxempty{margin:0;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.65}',
-      'body .zf-b400-catbox .zf-b400-priv{display:inline-block;margin-right:2px;padding:1px 6px;border:1px solid #b7791f;border-radius:999px;color:#b7791f;font-size:10px;line-height:1.5}'
+      'body .zf-b400-catbox .zf-b400-boxempty{margin:0;color:var(--muted,#7b8781);font-size:11.5px;line-height:1.65}'
+      /* 批417（BUG-322）：删 .zf-b400-priv 自绘徽标样式——徽标统一归 b368 装饰层（.zf-b368-badge），本模块不再画 */
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -368,12 +368,11 @@
     } else {
       b.title = entry.desc ? entry.desc : '点开看详情';
     }
-    if (priv) {
-      var bd = document.createElement('span');
-      bd.className = 'zf-b400-priv';
-      bd.textContent = '私有';
-      b.appendChild(bd); /* 徽标在名字 span 之前（b368 锚位约束：b355 paintChips 认 span:last-child） */
-    }
+    /* 批417（BUG-322）：云端条目的「私有」徽标不再由本模块自绘——b368 装饰层（decorateEl）
+       会对 data-b355="1" 的 chip 统一插 .zf-b368-badge（公开/私有），此前本模块再画 zf-b400-priv
+       导致同一 chip 出现双「私有」。徽标归口后 chip 初建只有名字 span（b355 paintChips 的
+       span:last-child 锚位不受影响；b368 徽标插在名字 span 之前，同样不抢锚）。priv 仍用于
+       上方 data-b368-open/data-b355-open 打开分流，保留。 */
     var sp = document.createElement('span');
     sp.textContent = entry.name;
     b.appendChild(sp);

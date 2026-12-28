@@ -286,7 +286,10 @@
   async function loadAll() {
     var r = await Promise.all([
       API.modules(), API.nodes(), API.allBlocks(), API.relations(), API.pending(),
-      API.materials(), API.events(200), /* 批次三五二（BUG-296）：事件默认窗口 40 → 200 条，状态类事件不再被挤出窗口 */ API.stats(), API.versions(null, ZO_VER_LIMIT), API.batches(), API.links()
+      API.materials(), API.events(200), /* 批次三五二（BUG-296）：事件默认窗口 40 → 200 条，状态类事件不再被挤出窗口 */ API.stats(), API.versions(null, ZO_VER_LIMIT), API.batches(), API.links(),
+      /* BUG-321（批417）：总览项目卡数据源——v_projects 只读视图读（读纪律不破：读只走
+         v_* 视图/只读函数），失败降级空数组、不拖垮主装载（项目卡回落 0，与旧占位同观感） */
+      API.projects().catch(function () { return []; })
     ]);
     D.modules = r[0] || []; D.nodes = r[1] || [];
     D.blocks = {};
@@ -298,6 +301,7 @@
     D.relations = r[3] || []; D.pending = r[4] || []; D.materials = r[5] || [];
     D.events = r[6] || []; D.stats = r[7] || {}; D.versions = r[8] || [];
     D.batches = r[9] || []; D.links = r[10] || [];
+    D.projects = r[11] || []; /* BUG-321（批417）：总览项目卡数据源（活跃口径见 zoProjectActiveCount） */
     /* BUG-144（PM-36）：存量「标题=编号+空格+正文」的行在显示层剥离前缀（不写库；各处渲染同源生效） */
     D.nodes.forEach(function (n) {
       if (n && n.number && n.title) n.title = zoStripNumPrefix(n.number, n.title);
@@ -936,10 +940,18 @@
   }
 
   /* ---------- 首页 ---------- */
+  /* BUG-321（批417）：总览第三张卡「项目与实战案例」读真实项目计数——口径与项目页
+     「活跃 N」一致（!deleted_at && !archived_at，见 mod-project.js），数据源为 loadAll
+     新增的 v_projects 只读视图读（D.projects）。TR-758（2026-12-09）时代写死 '0' 是
+     「彼时无项目数据」的正确期望，项目数据接入后该占位已过期。 */
+  function zoProjectActiveCount() {
+    var rows = D.projects || [];
+    return rows.filter(function (p) { return !p.deleted_at && !p.archived_at; }).length;
+  }
   function renderDashboard() {
     var st = D.stats || {};
     var cards = qa('#page-dashboard .stats-grid .stat-card');
-    var vals = [String(st.nodes || D.active.length), String((st.statusCounts && st.statusCounts['已整理']) || 0), '0', String(st.pendingItems || D.pending.length)];
+    var vals = [String(st.nodes || D.active.length), String((st.statusCounts && st.statusCounts['已整理']) || 0), String(zoProjectActiveCount()), String(st.pendingItems || D.pending.length)];
     cards.forEach(function (c, i) { var s = q('strong', c); if (s && vals[i] != null) s.textContent = vals[i]; });
     var hp = q('#heroDonePct');
     if (hp) hp.textContent = '整理至 ' + pct((st.statusCounts && st.statusCounts['已整理']) || 0, st.nodes || D.active.length) + '%';
