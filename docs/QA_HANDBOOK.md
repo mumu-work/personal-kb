@@ -170,7 +170,7 @@ sha256sum index.html
 - **BUG-076（严重）**：编辑未保存切节点，内容静默消失全程零提示。
 - **BUG-077（一般）**：`.block-actions` 恒 opacity .68 非「移入出现」；六动作写死无动作表，启用态组合不全。
 - **BUG-212（一般）**：来源分区条目级删除三类故障注入（403 权限/404 函数缺失/网络 Failed to fetch）——删除失败路径的提示与数据一致性是固定复测项。
-- **缺 SQL 族的降级/就绪两态（批233 订正）**：`fn_node_move`/`fn_node_copy`/`fn_node_merge` 的探测码由「SQL #32 是否已执行」决定——未执行时产库 404 PGRST202，执行后为 **400 P0001（函数自身「p_node 必填」校验）**。SQL #30/#32 已于 2026-12-14 落地，现状为 400＝**就绪态**，mod-b91 probeAll 判非缺失即 `probe=true`，闸门开启、确认键可用。测试判据改为：<br>① 就绪态（当前）：移动/复制/合并不弹降级横幅，确认键可点，真实写库应成功并留痕；<br>② 降级态（未执行 SQL 的库/回滚环境）：入口可交互、确认置灰「待后台更新后可用」，不得报错。<br>判态口径：`ZF_B91.state.probe.move/copy/merge`（true 就绪 / false 降级 / null 未探测）。
+- **缺 SQL 族的降级/就绪两态（批233 订正）**：`fn_node_move`/`fn_node_copy`/`fn_node_merge` 的探测码由「SQL #32 是否已执行」决定——未执行时产库 404 PGRST202，执行后为 **400 P0001（函数自身「p_node 必填」校验）**。**口径订正（批421 · 2027-01-02 复核 · TR-1047 · BUG-REQ-04 定性）**：400 只在**用前端同款签名**（mod-b91 probeAll 的参数名集，如 fn_node_move `{p_node,p_new_parent,p_expect_rev}`）探测时才是就绪判据；空参 `{}` 对这类多空参函数**必返 PGRST202**——PGRST202 的真实语义是「该调用签名在 schema cache 无匹配」，**不等于函数不存在**；判缺失必须配一个必然不存在的**负控函数对照**，负控也得 PGRST202 才证明探法有效。SQL #30/#32 已于 2026-12-14 落地，现状为 400＝**就绪态**，mod-b91 probeAll 判非缺失即 `probe=true`，闸门开启、确认键可用。测试判据改为：<br>① 就绪态（当前）：移动/复制/合并不弹降级横幅，确认键可点，真实写库应成功并留痕；<br>② 降级态（未执行 SQL 的库/回滚环境）：入口可交互、确认置灰「待后台更新后可用」，不得报错。<br>判态口径：`ZF_B91.state.probe.move/copy/merge`（true 就绪 / false 降级 / null 未探测）。
 
 ### 夹具与对账
 
@@ -472,7 +472,7 @@ node tests/smoke/smoke.cjs
 以下非 2xx 是**设计内的降级探测**（源码可溯），不是缺陷：
 
 - 历史固有 3 项（DEV_HANDBOOK §8.3 干净基线实测）：`fn_node_bookmark_set:400`、`fn_link_delete:400`、`fn_type_keys:404`。
-- 缺 SQL 降级探测 12 项（批233 订正后共 16 条目；批238 补 `fn_project_field_upsert:404`，批135 挂账）：<br>`fn_node_move/copy/merge`（mod-b91 probeAll，SQL #32）与 `fn_project_deliverable_upsert`（mod-m6x，SQL #30）**404/400 双收**——404=函数缺失 PGRST202、400=P0001 空参必填（函数已存在）；<br>`fn_project_blind_list:404`（mod-m6x，SQL 已落地后实测已转 200，条目留作回滚环境兜底）；`fn_block_copy:400`、`fn_block_relocate:400`（mod-it21）、`fn_block_source_set:400`（mod-it20）；`fn_tag_parent_set:400`（mod-b94）；`fn_version_retention_get:404`（mod-b103，SQL #35）；`fn_material_delete:404`（mod-b112；**BUG-267 已断为二参签名问题**，非「批次111 契约未交付」，探针与修法见 M8 已知坑）；`fn_project_field_upsert:404`（api.js `projectFieldUpsert`，批135 待办挂账，批238 补入）。<br>**判码口径（批233 实证）**：未登录 anon 调这 4 个既有函数返回 `401 42501 permission denied for function <fn>`，调不存在函数返回 `404 PGRST202 Could not find the function …`——即 400 只会出现在「函数存在且被自身参数校验拒」的场景，与前端加载时序无关。
+- 缺 SQL 降级探测 12 项（批233 订正后共 16 条目；批238 补 `fn_project_field_upsert:404`，批135 挂账）：<br>`fn_node_move/copy/merge`（mod-b91 probeAll，SQL #32）与 `fn_project_deliverable_upsert`（mod-m6x，SQL #30）**404/400 双收**——404=函数缺失 PGRST202、400=P0001 空参必填（函数已存在）；**批421 订正（2027-01-02 复核 · TR-1047）**：404/400 双收的判据成立前提是「签名与前端 probeAll 一致」——PGRST202 只代表「该调用签名无匹配」，空参 `{}` 探测对多空参函数（如 fn_node_move/copy/merge）必返 PGRST202，**不得作为「函数缺失」结论**；判缺失必须同时跑一个必然不存在的负控函数对照，负控也返 PGRST202 才证明探法有效；<br>`fn_project_blind_list:404`（mod-m6x，SQL 已落地后实测已转 200，条目留作回滚环境兜底）；`fn_block_copy:400`、`fn_block_relocate:400`（mod-it21）、`fn_block_source_set:400`（mod-it20）；`fn_tag_parent_set:400`（mod-b94）；`fn_version_retention_get:404`（mod-b103，SQL #35）；`fn_material_delete:404`（mod-b112；**BUG-267 已断为二参签名问题**，非「批次111 契约未交付」，探针与修法见 M8 已知坑）；`fn_project_field_upsert:404`（api.js `projectFieldUpsert`，批135 待办挂账，批238 补入）。<br>**判码口径（批233 实证）**：未登录 anon 调这 4 个既有函数返回 `401 42501 permission denied for function <fn>`，调不存在函数返回 `404 PGRST202 Could not find the function …`——即 400 只会出现在「函数存在且被自身参数校验拒」的场景，与前端加载时序无关。
 
 **白名单外的任何非 2xx 都是新线索**，必须查源码定位后二选一：确属新降级探测 → 带源码出处扩白名单；否则按缺陷流程上报。
 
