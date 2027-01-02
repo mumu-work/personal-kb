@@ -19,6 +19,7 @@
 | `login_timeout_fallback_check.cjs` | 登录/请求层超时兜底（18s `ZF_TIMEOUT`、合成挂死 22s 内 lockError+busy 复位、慢 10s 504 不误触发、真实登录回归） | 只读（拦截只在页内 fetch 层；真实登录为既有账号正常会话） | `sb.js` 超时/刷新、登录流程、请求层改动后 | QA 手册 §十二-1；缺陷表 BUG-257 | BUG-257 |
 | `node_create_path_check.cjs` | M2 手动新建节点的结构路径口径（`p_path` 按「模块名 / 祖先链 / 自身」派生落库、「位置说明」文本绝不进 path、编号手填与标题提取等价）+ 批344 六检查点源码锚点可定位性 | 只读（全程本机 mock RPC，不碰产库、不打线上站；`M2_NO_FIX=1` 支持红绿双控） | 建节点链路、`app/mod-m2.js`、`app.js` 注册表改动后（可离线跑） | QA 手册 M2 目录树 / M2-F03；DEV 手册 二·开工自查 模块落点；DATA_DICTIONARY §7 nodes.path 单向口径 | BUG-278 / BUG-102 / BUG-105 / BUG-079 / BUG-087（旁证锚点） |
 | `boot_single_lane_check.cjs` | b388 引导器单车道运行（`ZF_B388_LANES` 覆写为单车道：无 start-error 降级、`degraded` 不置位、66 文件全走单车道、执行序保持注册序、多车道分派表达式源码锚保留） | 只读（全程本机静态服 + Supabase 桩 + 单通道桩，不碰产库、不打线上站，可离线跑；`SMOKE_DIST=<基线树>` 支持红控） | `app/boot-b388.js` 车道分派 / 引导器降级链改动后；批次收工复核 | DEV 手册 批次394 锚节；QA 手册 §十二-3；缺陷表 BUG-310 | BUG-310 |
+| `narrow_screen_no_overflow_check.cjs` | M3-F24 验收②窄屏无横向滚动（登录后模块页与节点详情页在 320×800 / 360×800 视口下 `scrollWidth - innerWidth === 0`） | 只读（真实登录为既有账号正常会话，仅导航与量测；openNode 带一条 app 固有 node_open 遥测，同 smoke.cjs M3 口径） | 响应式断点 / `.module-home-grid` 栅格 / `.module-banner` 横幅 / 窄屏布局改动后；批次收工复核 | QA 手册 M3-F24 验收②；DEV 手册 批次419 锚节；缺陷表 BUG-324（同族 BUG-161/183/294） | BUG-324 |
 
 ## 已移出本目录的写入型脚本
 
@@ -39,6 +40,7 @@ node tests/smoke/snapshot_window_count_check.cjs
 node tests/smoke/snapshot_window_tombstone_check.cjs
 node tests/smoke/snapshot_scope_mock_check.cjs
 node tests/smoke/login_timeout_fallback_check.cjs
+node tests/smoke/narrow_screen_no_overflow_check.cjs
 node tests/interactive/snapshot_save_button_check.cjs   # 写入型，确认可写再跑
 FIX_ROOT=. node tests/interactive/restore_retrash_and_source_bar_check.cjs fix     # 写入型：修复树，期望 21 项全绿
 PRE_ROOT=<修复前树> node tests/interactive/restore_retrash_and_source_bar_check.cjs pre  # 红控：BUG-268 字面复现红 + BUG-289 无来源条红
