@@ -25,7 +25,16 @@
      不破坏（明确不动的既有拍板项）：
        · ≤1380px 收起大纲（用户拍板，决策卡 7719842958358399943）——本模块不碰 .outline-panel / .knowledge-layout；
        · ≤1080px .module-home-grid 单列规则——右列钳制用 @media(min-width:1081px) 包住，不覆盖单列；
-       · 批次65 已验的 1440 第三列 sticky 布局——只改栅格列模板，不动 sticky/定位属性。 */
+       · 批次65 已验的 1440 第三列 sticky 布局——只改栅格列模板，不动 sticky/定位属性。
+
+   BUG-324（批419，M3-F24 验收②「320px 无横向滚动」）：
+     事实①：320px 模块页文档级横向滚动 +6px——≤1080 单列规则 `grid-template-columns:1fr`
+             轨道下限为子项 min-content（实测 310.4px）超过 288px 内容盒；
+     事实②：320px 节点页 +29px——.module-banner 弹性行 min-width:auto 不收缩
+             （copy 124 + meta 138 + gap 20 + padding 48 = 330 > 288）。
+     修法（同在 injectStyle，零 index.html 改动）：≤1080 补 minmax(0,1fr)、
+     ≤780 .module-banner 补 flex-wrap:wrap + .module-banner-copy{min-width:0}；
+     360/768/1440 布局零变化（规则只在溢出才生效的窗口内改写）。 */
 (function () {
   'use strict';
   var ZM = window.ZF_MOD; if (!ZM || !ZM.define) return;
@@ -97,7 +106,15 @@
       + '#page-snapshots .snapshot-layout{min-width:0}'
       + '#page-snapshots .snapshot-layout>*{min-width:0;max-width:100%}'
       /* BUG-294 ②：1440 右栏 325.6px → 钳到 320px（≤1080 的单列规则不覆盖） */
-      + '@media (min-width:1081px){.module-home-grid{grid-template-columns:minmax(0,1fr) 320px}}';
+      + '@media (min-width:1081px){.module-home-grid{grid-template-columns:minmax(0,1fr) 320px}}'
+      /* BUG-324 ①（批419）：320px 模块页 +6px——≤1080 单列规则写 `1fr`（=minmax(auto,1fr)），
+         轨道下限取子项 min-content（实测 310.4px > 288px 内容盒）撑破文档；
+         与 ② 同法补 minmax(0,1fr) 下限钳 0，360/768 内容可容时两写法同宽零变化 */
+      + '@media (max-width:1080px){.module-home-grid{grid-template-columns:minmax(0,1fr)}}'
+      /* BUG-324 ②（批419）：320px 节点页 +29px——.module-banner 弹性行两子项 min-width:auto
+         （copy min-content 124 + meta 138 + gap 20 + padding 48 = 330 > 288 内容盒）；
+         补 copy min-width:0 允许收缩 + flex-wrap 兜底换行；360/768 可容纳时 wrap 不触发零变化 */
+      + '@media (max-width:780px){.module-banner{flex-wrap:wrap}.module-banner-copy{min-width:0}}';
     /* 兜底弹层样式：仅当基座 mod-core 未就绪（无 U.openModal）时随附，DOM 形状与基座一致 */
     if (!hasBaseModal()) {
       css += '.zfmod-backdrop{position:fixed;inset:0;z-index:80;background:rgba(15,23,42,.34);display:flex;justify-content:flex-end}'
