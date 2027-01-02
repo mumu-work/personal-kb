@@ -14,7 +14,7 @@
 
 ---
 
-## 二、真实目录结构（2026-12-28 按仓库实测；字节数与文件数以 `DEPLOY.md` 一「现状速查」为唯一维护点，本表随实查同步）
+## 二、真实目录结构（2026-12-28 按仓库实测、2027-01-02 复测；字节数与文件数以 `DEPLOY.md` 一「现状速查」为唯一维护点，本表随实查同步）
 
 ```
 index.html            290,394 B   页面入口，冻结文件（配置/登录/主界面 三道屏）；只引 app/ 五件
@@ -24,7 +24,7 @@ app/                  72 个 .js   线上唯一生效的前端目录（2026-12-2
   ├ sb.js             13,105 B    会话与 REST/Auth 裸调；请求层 18s 超时兜底（ZF_TIMEOUT）
   ├ parser.js         10,497 B    模板解析纯函数（可单测）
   ├ api.js            45,790 B    全部 RPC/视图包装，唯一数据口
-  ├ app.js           671,346 B    16 页面路由 + 渲染 + 启动链 + 模块加载器；尾部 ZF_MOD_FILES 注册表 65 项
+  ├ app.js           672,385 B    16 页面路由 + 渲染 + 启动链 + 模块加载器；尾部 ZF_MOD_FILES 注册表 65 项
   ├ boot-b388.js      10,571 B    b388 多通道引导器（index.html 直引，装载 app.js 与模块清单校验）
   └ mod-*.js          66 个文件   每个功能域一个 IIFE，用 ZM.define 注册；其中 mod-project.js 由 app.js 末尾单独 append，不在注册表内
 archive/                          早期停用目录归档区（批次 P0 · 2026-12-28）：js/（旧五文件结构）、preview/（静态预览副本）已从仓库根移入（零活引用扫描后 git mv；js/ 的测试引用已接线到活版），仅作历史对照，勿在其中施工
@@ -103,13 +103,13 @@ node tests/api_versions.test.cjs
 
 | 事实 | 取值 | 来源 / 方式 |
 | --- | --- | --- |
-| 线上站点可达 | HTTP 200，返回 290,394 B | `curl https://mumu-work.github.io/personal-kb/`，2026-12-28 |
-| `index.html` 字节数 | 290,394 | `stat` 本地仓库 + 线上响应体长度，两者相等 |
-| `app/app.js` 字节数 | 671,346 | `stat` 本地 + 线上 `content-length`，两者相等 |
+| 线上站点可达 | HTTP 200，返回 290,394 B | `curl https://mumu-work.github.io/personal-kb/`，2026-12-28（2027-01-02 复测仍 200 / 290,394 B） |
+| `index.html` 字节数 | 290,394 | `stat` 本地仓库 + 线上响应体长度，两者相等（2026-12-28 与 2027-01-02 两次实测同值） |
+| `app/app.js` 字节数 | 672,385 | `stat` 本地 + 线上 `content-length`，两者相等（2027-01-02 实测；2026-12-28 记为 671,346 后，批417 commit `74103ac5` 改码 +1,039 B 未回写，批420 据实测订正） |
 | `app/` 文件构成 | 72 个 `.js` = 6 基座 + 66 `mod-*.js`（另 `boot-b388.js` 见首屏加载链） | 目录列举 + 文件名分类计数，2026-12-28 |
 | 注册表条目数 | 65 项 | 解析 `app/app.js` 的 `ZF_MOD_FILES` 数组（剥离 `/* */` 与 `//` 注释后计引号项；65 项各对应一个 `mod-<key>.js`，mod-project.js 另由末尾 append；模块口径以 DEV_HANDBOOK 为准） |
 | 产库 schema 版本 | 不抄数值，以 `docs/DATA_DICTIONARY.md` §一 版本台账为准 | 单一事实源规则（批次 P0 · 2026-12-28 起执行）：README/DEPLOY 只链不抄 |
-| 其余文件字节数 | `api.js` 45,790 / `sb.js` 13,105 / `parser.js` 10,497 / `config.js` 265 / `styles.css` 37,458 / `boot-b388.js` 10,571 | `stat`，2026-12-28（`six-sigma-ch1.html` 已随 SQL #51 移入私有桶 kb-materials，不在仓库根） |
+| 其余文件字节数 | `api.js` 45,790 / `sb.js` 13,105 / `parser.js` 10,497 / `config.js` 265 / `styles.css` 37,458 / `boot-b388.js` 10,571 / `mod-manifest-b388.json` 9,374 | `stat`，2026-12-28（2027-01-02 全量复测同值；`six-sigma-ch1.html` 已随 SQL #51 移入私有桶 kb-materials，不在仓库根） |
 | `js/`、`preview/` 状态 | 早期停用目录，已归档 `archive/`（批次 P0 · 2026-12-28，零活引用扫描后 `git mv`；`js/` 的测试引用已按拍板方案①接线到活版 `app/parser.js`），勿在 `archive/` 中施工 | 批次 P0 引用扫描与接线记录 |
 | 架构红线、部署核验清单、各坑出处 | 定性描述，非引用数字 | DEV_HANDBOOK 五 / 四 / 附A / 附B，DATA_DICTIONARY 一·二 |
 

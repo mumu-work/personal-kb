@@ -11,11 +11,11 @@
 | 函数 | 现行签名 / 现状 | 版本与来源 | 关键约束（再踩就是回归） | 仓库内锚 |
 | --- | --- | --- | --- | --- |
 | `fn_apply_import` | `(p_plan jsonb)` | SQL **#45**，4.26→4.27，2026-12-15 08:47 执行（随 TR-899 关闭 BUG-258） | **update 分支必须回登 tmp 映射**：update 分支拿 `targetId` 定节点后，也要把 `tmp` 登记进 `v_tmp_map`；否则同模板二次导入时 `[关联]` 行取不到源节点，抛 `P0001 关联来源节点不存在：<NULL>`。当前仓库版**只有 create 分支**登记（见右列锚），update 分支补齐属产库改动 | `supabase/schema.sql:343` 起；节点级登记行 `v_tmp_map := v_tmp_map \|\| jsonb_build_object(coalesce(r_node->>'tmp',''), v_node::text);`（`schema.sql:425`；**update 分支自 `:377` 起，425 落在 `else`=create 分支**）。注：同形状登记在模块段 `:372` 还有一处（`r_module->>'tmp'`），故**必须带 `r_node` 限定才能唯一命中** |
-| `fn_node_copy` | **5 参** `(p_node, p_target_parent, p_mode, p_renames, p_dry_run)`，**函数体内无 `p_expect_rev`** | 产库只读复探（批278 交付评论 · 2026-12-15，BUG-266） | 传第 6 参 `p_expect_rev` → **404 PGRST202**（不是权限、不是网络）；SQL #46 草稿（函数体内无 `WHERE` 的 `DELETE` 补 `where true`）**尚未执行**，执行前复制写路径保持关闸态 | **仓库 `schema.sql` 未含该函数体**（产库漂移，不能拿仓库当契约依据） |
-| `fn_material_delete` | **二参** `(p_material, p_confirm)` | 产库只读复探（批278，BUG-267） | `p_confirm` 必须**逐字等于**资料标题，传空/传 ID 被 400 拦下；探针 `{p_material:null, p_confirm:''}` 回 `200 {already:true}` 即就绪。旧版只传 `p_material` 的 404 是**签名问题**，不是「契约未交付」 | **仓库 `schema.sql` 未含该函数体**（漂移） |
-| `fn_node_move` / `fn_node_merge` | 带 `p_expect_rev` 乐观锁 | 批278 复探 | 二者与 `copy` 一样做循环拖拽防护；但**只有 move / merge 带 rev**，不要把 copy 也算进「三件套都带 rev」 | **仓库 `schema.sql` 未含函数体**（漂移） |
-| `fn_test_age_pending_item` | 已登记为落地项 | 本窗口任务清单登记（#28~#46 链） | 签名与返回体**本次未复探**，按待核验处理；首次调用前先按「判码口径」探一次 | 未在仓库出现 |
-| `pending_items` | 产库已有 `created_by` 列 | 本窗口任务清单登记 | **仓库 `create table ... pending_items`（`schema.sql:87`）未含 `created_by`**：拿仓库建库会少列，读产库不要以仓库 DDL 为准 | `supabase/schema.sql:87`（反证锚：该处只有 `id / source_type / source_id / node_id / text / resolved_at / created_at`） |
+| `fn_node_copy` | **5 参** `(p_node, p_target_parent, p_mode, p_renames, p_dry_run)`，**函数体内无 `p_expect_rev`** | 产库只读复探双证：批278 交付评论 · 2026-12-15（BUG-266）+ **2027-01-02 复探**（空参返 `400 P0001`「p_node 必填」，非 `PGRST202`）；函数体见快照右列锚 | 传第 6 参 `p_expect_rev` → **404 PGRST202**（不是权限、不是网络）；**SQL #46 已执行**（2026-12-15 13:10，4.27→4.28）：函数体内无 `WHERE` 的 `DELETE` 已补 `where true`，`dry_run` 返计划 JSON 已翻转，批286 QA 复验 BUG-266 通过——复制写路径**不再是关闸态** | `sql/snapshots/schema_4.35_20261228.sql:4874`（函数定义起，5 参签名逐字一致）；`#46` 执行痕迹 `:4963` `delete from _zf30_copy_map where true;`，改前备份见 `:16247` `sql46_fn_node_copy_backup`（其文本为无 `where true` 的 `delete from _zf30_copy_map;`） |
+| `fn_material_delete` | **二参** `(p_material, p_confirm)` | 产库只读复探双证：批278（2026-12-15，BUG-267）+ **2027-01-02 复探**（`{p_material:null,p_confirm:''}` 返 `200 {"already":true,"reason":"资料不存在或已删除"}`，与右侧判据一致）；函数体见快照右列锚 | `p_confirm` 必须**逐字等于**资料标题，传空/传 ID 被 400 拦下；探针 `{p_material:null, p_confirm:''}` 回 `200 {already:true}` 即就绪。旧版只传 `p_material` 的 404 是**签名问题**，不是「契约未交付」 | `sql/snapshots/schema_4.35_20261228.sql:4061`（函数定义起，二参签名逐字一致） |
+| `fn_node_move` / `fn_node_merge` | 带 `p_expect_rev` 乐观锁：`move` = `(p_node, p_new_parent, p_expect_rev)`、`merge` = `(p_source, p_target, p_keep_blocks, p_expect_rev)` | 批278 复探 + **2027-01-02 快照签名核对**（两份函数定义逐字比对，`DEFAULT` 形参亦计入） | 二者与 `copy` 一样做循环拖拽防护；但**只有 move / merge 带 rev**，不要把 copy 也算进「三件套都带 rev」 | `sql/snapshots/schema_4.35_20261228.sql:5380`（`fn_node_move` 定义起）、`:5169`（`fn_node_merge` 定义起）；仓库 `supabase/schema.sql` 未含这两个函数体（漂移），以快照为准 |
+| `fn_test_age_pending_item` | 存在，签名 `(p_item uuid, p_created_at timestamptz, p_reason text DEFAULT '')` `RETURNS jsonb`；体内含「仅限测试账号（2033855837@qq.com）」卫兵 + `created_by` 印章校验 | **2027-01-02 快照定义核对**（SQL #38，4.21→4.22）；空参探测返 `PGRST202` 是 3 个命名参数的**签名探测法必然结果**，不等于不存在 | 只允许测试账号调用，其他账号进函数即抛 exception；调用必须一次给齐 3 个参数（`p_reason` 可省） | `sql/snapshots/schema_4.35_20261228.sql:9041`（函数定义起，三参签名逐字一致）、`:9054`（测试账号卫兵 raise 语句）；仓库 `supabase/schema.sql` 未含该函数 |
+| `pending_items` | 产库有 `created_by uuid DEFAULT auth.uid()`；仓库 DDL 缺该列 | **2027-01-02 快照表定义核对**（SQL #38，4.21→4.22 补列）；REST 直查被 `42501` 拦是「业务表对浏览器零授权」的设计，**不代表列不存在** | **仓库 `create table ... pending_items`（`schema.sql:87`）未含 `created_by`**：拿仓库建库会少列，读产库不要以仓库 DDL 为准 | `sql/snapshots/schema_4.35_20261228.sql:10244`（表定义起）、`:10258` `created_by uuid DEFAULT auth.uid()`；反证锚 `supabase/schema.sql:87`（该处只有 `id / source_type / source_id / node_id / text / resolved_at / created_at`） |
 
 ---
 
@@ -61,8 +61,8 @@
 | 主张 | 事实状态 | 来源与限制 | 置信度 |
 | --- | --- | --- | --- |
 | `fn_apply_import` 仅 create 分支登记 `v_tmp_map` | 已核验事实 | 本次直接读仓库 `supabase/schema.sql:377`/`:425`（update 分支 377、节点级登记只在 425 的 create 分支；带 `r_node` 的锚唯一命中 1 处）；仅代表仓库版本，产库版本已漂移 | 高 |
-| `#45` 已执行、`schema_version = 4.27` | 已核验事实 | 本窗口任务口径与执行记账（2026-12-15 08:47）；本次**未连库复探** `schema_version` | 中高 |
-| `fn_node_copy` 5 参、`fn_material_delete` 二参 | 已核验事实 | 产库只读复探（批278，探测码 PGRST202 / P0001）；**本次未重探** | 中高 |
+| `#45` 已执行、`schema_version = 4.27` | 已核验事实（**版本号已被后续补丁推进**） | 本窗口任务口径与执行记账（2026-12-15 08:47）；**当前产库版本为 4.35**（2026-12-28 `pg_dump` 全量快照 + 连通验证，快照内 `config` 表 `schema_version = '"4.35"'`，见 `sql/snapshots/schema_4.35_20261228.sql:16230`）；「#45 已执行」这一条仍成立 | 高（版本现状）；#45 执行时点凭记账，中高 |
+| `fn_node_copy` 5 参、`fn_material_delete` 二参 | 已核验事实 | 产库只读复探：批278（2026-12-15，判码 `PGRST202` / `P0001`）+ **2027-01-02 复探**（`fn_node_copy` 空参返 `400 P0001`「p_node 必填」；`fn_material_delete` 探针返 `200 {"already":true}`），两次结论一致；函数体另经快照锚核对（`:4874` / `:4061`） | 高 |
 | 仓库 `pending_items` 缺 `created_by` | 已核验事实 | 本次读 `schema.sql:87` 建表语句 | 高 |
-| `fn_test_age_pending_item` 签名与返回体 | 待核验事实 | 仅见落地项登记，本次无调用记录 | 低 |
+| `fn_test_age_pending_item` 签名与返回体 | 签名：已核验事实；返回体：待核验事实 | 签名经 **2027-01-02** 快照定义核对（`sql/snapshots/schema_4.35_20261228.sql:9041` 三参定义 + `:9054` 测试账号卫兵 raise），`RETURNS jsonb` 逐字确认；**返回体本次无调用记录**（只允许测试账号 `2033855837@qq.com` 调用，本轮无该账号凭据） | 高（签名层面）；返回体中低 |
 | 冷启动 25.2s / 38.9s | 已核验事实（单次观测） | QA 实测两点，**不构成分布**，不能据此下阈值结论 | 中（结论层面低） |

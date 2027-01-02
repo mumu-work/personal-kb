@@ -7,7 +7,7 @@
 
 ---
 
-## 一、现状速查（数字均于 2026-12-28 在仓库实测，来源见表）
+## 一、现状速查（数字均于 2026-12-28 在仓库实测、2027-01-02 复测，来源见表）
 
 | 项 | 实况 | 取数来源（2026-12-28） |
 | --- | --- | --- |
@@ -64,7 +64,7 @@
 
 Pages 显示 build 绿 ≠ 产物完整（历史事故：build 成功但产物截断/线上拿到旧文件）。清单全文在 `DEV_HANDBOOK` 四·「流水扩窗(b205 族)」§5「Pages「built」≠产物完整」，核心四步：
 
-1. **逐文件比长度**：`curl -sI <站点>/app/app.js`、`/index.html` 等，线上 `content-length` 与仓库 `stat -c %s` 相等（本节 2026-12-28 仓库实测：`index.html` 290,394 B、`app/app.js` 671,346 B、`app/api.js` 45,790 B、`app/sb.js` 13,105 B、`app/parser.js` 10,497 B、`app/config.js` 265 B、`styles.css` 37,458 B）。
+1. **逐文件比长度**：`curl -sI <站点>/app/app.js`、`/index.html` 等，线上 `content-length` 与仓库 `stat -c %s` 相等（本节 2026-12-28 仓库实测、2027-01-02 全量复测：`index.html` 290,394 B、`app/app.js` 672,385 B、`app/api.js` 45,790 B、`app/sb.js` 13,105 B、`app/parser.js` 10,497 B、`app/config.js` 265 B、`styles.css` 37,458 B——`app.js` 在 2026-12-28 记为 671,346 B 后随批417 改码增至 672,385 B，批420 据复测订正）。
 2. **比哈希**：`curl` 落盘后 `sha256sum` 与仓库同名文件一致（只比长度只能证明长度一致，证不了内容一致）。
 3. **绕 CDN 缓存**：比长度/哈希时加 `?nocache=<纳秒>` 之类的查询串，且**不要用 `--compressed`**——压缩响应的 `size_download` 是传输字节、且偶发解压后仍被截断。
 4. **干净重载**：无缓存刷新后 `ZF_MOD.ready` 为真、能解锁、控制台零未捕获异常。
@@ -105,10 +105,10 @@ Pages 显示 build 绿 ≠ 产物完整（历史事故：build 成功但产物�
 
 | 数字/结论 | 值 | 取数时点 | 来源 |
 | --- | --- | --- | --- |
-| 入口/样式字节数 | 290,394 B / 37,458 B | 2026-12-28 | 仓库 `wc -c index.html styles.css` |
+| 入口/样式字节数 | 290,394 B / 37,458 B | 2026-12-28（2027-01-02 复测同值） | 仓库 `wc -c index.html styles.css` |
 | 前端文件数 | 72 个 `.js`（6 基座 + 66 `mod-*`；基座 = api/app/config/parser/sb/boot-b388） | 2026-12-28 | 仓库 `ls app/*.js`、`ls app/mod-*.js` |
 | 注册表项数 | 65 项（仓库另有 1 个未注册的 `mod-project.js`） | 2026-12-28 | 解析 `app/app.js` 的 `ZF_MOD_FILES` 数组（去注释后计数） |
-| 关键文件字节数 | `app/app.js` 671,346 / `api.js` 45,790 / `sb.js` 13,105 / `parser.js` 10,497 / `config.js` 265 | 2026-12-28 | 仓库 `wc -c`（与 README §二/§八 同口径） |
+| 关键文件字节数 | `app/app.js` 672,385 / `api.js` 45,790 / `sb.js` 13,105 / `parser.js` 10,497 / `config.js` 265 | 2026-12-28（`app.js` 于 2027-01-02 复测订正：批417 改码后为 672,385，旧记 671,346） | 仓库 `wc -c`（与 README §二/§八 同口径；2027-01-02 本地 `stat` + 线上 `content-length` 双测相等） |
 | 仓库 SQL 规模 | 751 / 951 / 145 行；14 表 / 13 函数 / 1 视图；另有 `sql/snapshots/schema_4.35_20261228.sql` 725,652 B | 2026-12-28 | 仓库 `wc -l`/`wc -c` + 正则在 `supabase/*.sql` 计数 |
 | 产库版本 | **不抄数值**——见 `docs/DATA_DICTIONARY.md` §一 版本台账（单一事实源）；结构快照 = `sql/snapshots/schema_4.35_20261228.sql` | 2026-12-28 · 批次 P0 | `docs/DATA_DICTIONARY.md` §一 |
 | 已停用目录 | `preview/`（7 文件）、`js/`（5 文件）零活引用后归档至 `archive/`（`js/` 的测试活引用已按拍板方案①接线：`tests/parser.test.cjs` 改指活版 `app/parser.js`，断言口径改 `x.type==='来源'`） | 2026-12-28 · 批次 P0 | 全仓 grep 引用扫描（index.html / app/*.js / boot-b388 / tools / tests / courseware） |
